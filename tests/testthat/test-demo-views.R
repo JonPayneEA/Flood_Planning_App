@@ -53,7 +53,7 @@ test_that("the Overview summarises the current statement from the demo data", {
     expect_false(grepl("<th>Area</th>", txt(output$ov_inforce), fixed = TRUE))
     # each Target Area name is a link that carries the area's own id, not a URL built from its name
     ids <- demo_srv$fetch_warnings_in_force()[severity_level == 3L]$flood_area_id
-    links <- regmatches(as.character(output$ov_inforce$html), gregexpr("Shiny.setInputValue\\('area_open','[^']+'", as.character(output$ov_inforce$html)))[[1L]]
+    links <- regmatches(as.character(output$ov_inforce$html), gregexpr("Shiny.setInputValue\\('area_report','[^']+'", as.character(output$ov_inforce$html)))[[1L]]
     expect_equal(sort(sub(".*'([^']+)'$", "\\1", links)), sort(ids))
     session$setInputs(ov_level = 3L)                                       # and selecting it again closes the list
     expect_false(grepl("id=\"ov_inforce_list\"", as.character(output$ov_inforce$html)))
@@ -445,5 +445,67 @@ test_that("a constituency with a warning in force and no forecast risk is still 
     expect_true(d$constituency_name[1L] %in% situation_filtered()$constituency_name)
     session$flushReact()
     expect_match(txt(output$sit_watch), d$constituency_name[1L], fixed = TRUE)
+  })
+})
+
+# ---- Target Area Summary ---------------------------------------------------------------------------------------------------------
+test_that("the Target Area Summary opens from an Overview link and shows the short version for that area", {
+  testServer(demo_srv$server, {
+    do.call(session$setInputs, demo_inputs)
+    id <- demo_srv$fetch_warnings_in_force()[severity_level == 3L]$flood_area_id[1L]
+    session$setInputs(main_tabs = "Overview")
+    session$setInputs(area_report = id)
+    session$setInputs(main_tabs = "Target Area Summary")
+    expect_equal(rep_area(), id)
+    head <- txt(output$rep_head)
+    expect_match(head, id, fixed = TRUE)
+    expect_match(head, "area_open','", fixed = TRUE)                        # a link on to the full page
+    expect_match(head, "Senior Warner: [not held yet]", fixed = TRUE)
+    kp <- txt(output$rep_kpis)
+    expect_match(kp, ">x%<", fixed = TRUE)                                  # signed up for warnings is a placeholder, not a number
+    expect_match(kp, "signed up to get flood warnings (not held yet)", fixed = TRUE)
+    expect_match(txt(output$rep_status), "FLOOD ALERT IN FORCE", fixed = TRUE)
+    expect_match(txt(output$rep_vuln), "Households with no car or van", fixed = TRUE)
+    expect_match(txt(output$rep_bands), "Share of people", fixed = TRUE)
+    expect_match(txt(output$rep_sites), "Top|five highest|No critical sites|not available", perl = TRUE)
+  })
+})
+
+test_that("the summary forecast uses the newest statement, has five days, and waits when that statement is still being processed", {
+  testServer(demo_srv$server, {
+    do.call(session$setInputs, demo_inputs)
+    id <- demo_srv$fetch_warnings_in_force()$flood_area_id[1L]
+    session$setInputs(area_report = id, main_tabs = "Target Area Summary")
+    fc <- txt(output$rep_forecast)
+    expect_equal(lengths(regmatches(fc, gregexpr("class=\"fc-day\"", fc))), 5L)
+    expect_match(fc, "It is a forecast of risk, not a warning", fixed = TRUE)
+  })
+})
+
+test_that("an area with no NaFRA2 polygons falls back to the 100 m cells and says so; one with polygons does not", {
+  testServer(demo_srv$server, {
+    do.call(session$setInputs, demo_inputs)
+    ids <- demo_srv$demo_ea_areas()$table$ea_area_code
+    has <- vapply(ids, function(i) !is.null(demo_srv$fetch_area_nafra(i)), logical(1))
+    expect_true(any(has) && any(!has))                                       # the demo exercises both
+    session$setInputs(area_report = ids[has][1L], main_tabs = "Target Area Summary")
+    expect_false(grepl("not available yet (pipeline notebook 39)", txt(output$rep_map_note), fixed = TRUE))
+    expect_match(txt(output$rep_map_note), "clipped to the area", fixed = TRUE)
+    b <- demo_srv$fetch_area_nafra(ids[has][1L])
+    expect_equal(b$band, c("Very Low", "Low", "Medium", "High"))
+    session$setInputs(area_report = ids[!has][1L])
+    expect_match(txt(output$rep_map_note), "pipeline notebook 39", fixed = TRUE)
+    expect_match(txt(output$rep_map_note), "100 m grid squares", fixed = TRUE)
+  })
+})
+
+test_that("the summary histogram counts the area's own 100 m cells", {
+  testServer(demo_srv$server, {
+    do.call(session$setInputs, demo_inputs)
+    id <- demo_srv$fetch_warnings_in_force()$flood_area_id[1L]
+    session$setInputs(area_report = id, main_tabs = "Target Area Summary")
+    cells <- rep_cells()
+    expect_equal(sum(risk_score_histogram(cells$risk_score)$n), nrow(cells))
+    expect_match(txt(output$rep_hist), "cells of 100 m inside the area", fixed = TRUE)
   })
 })

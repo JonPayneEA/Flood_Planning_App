@@ -1138,6 +1138,28 @@ fetch_area_shape <- function(area_id) {
   sf::st_sf(dt, geometry = geom, crs = 4326)
 }
 
+# fetch_area_nafra(): the NaFRA2 rivers and sea band polygons clipped to one area (FGS_Notebooks job 39), as sf in longitude and latitude with band and band_rank.
+#   NULL when the table is missing or holds nothing for the area; the Target Area Summary then falls back to the 100 m cells. The id is reduced to safe characters.
+fetch_area_nafra <- function(area_id) {
+  id <- gsub("[^A-Za-z0-9_.-]", "", as.character(area_id))
+  dt <- db_query(sprintf("SELECT band, band_rank, geojson FROM %s WHERE area_id = '%s' AND geojson IS NOT NULL ORDER BY band_rank", TBL_AREA_NAFRA, id))
+  if (is.null(dt) || nrow(dt) == 0L) return(NULL)
+  geom <- geojsonsf::geojson_sfc(dt$geojson)
+  sf::st_sf(data.frame(band = dt$band, band_rank = as.integer(dt$band_rank), stringsAsFactors = FALSE), geometry = geom, crs = 4326)
+}
+
+# fetch_area_forecast(): one area's rows in the FGS intersections for ONE statement, every day: day_index, source, risk_level, impact_label, likelihood_label,
+#   intersection_pct. Rows only where a polygon covers the area, so a day with none is absent (area_forecast_days() turns that into "No risk flagged").
+fetch_area_forecast <- function(statement_id, area_id) {
+  id <- gsub("[^A-Za-z0-9_.-]", "", as.character(area_id))
+  db_query(sprintf("
+    SELECT day_index, forecast_date, source, risk_level, impact_label, likelihood_label, intersection_pct
+    FROM %s
+    WHERE statement_id = %d AND geometry_source = '%s' AND ea_area_code = '%s'
+    ORDER BY day_index
+  ", TBL_EA_INTERSECT, as.integer(statement_id), GEOMETRY_SOURCE, id))
+}
+
 # fetch_area_shapes(): the boundaries (sf, longitude and latitude) of these warning and alert areas, for the icons on the Overview map. At most 2000 ids, reduced to
 #   safe characters. An id with no boundary is simply absent. NULL when none is found.
 fetch_area_shapes <- function(area_ids) {

@@ -1848,6 +1848,12 @@ band_bar_html <- function(x) {
 }
 
 # A link that opens an area's detail page (the server handles input$area_open).
+# The same link, but to the short Target Area Summary in Current Situation. The Overview list and map use this one; the full page keeps area_open_link().
+area_report_link <- function(id, label) {
+  sprintf("<a href=\"#\" onclick=\"Shiny.setInputValue('area_report','%s',{priority:'event'});return false;\">%s</a>",
+          gsub("[^A-Za-z0-9_.-]", "", id), htmltools::htmlEscape(label))
+}
+
 area_open_link <- function(id, label) {
   sprintf("<a href=\"#\" onclick=\"Shiny.setInputValue('area_open','%s',{priority:'event'});return false;\">%s</a>",
           gsub("[^A-Za-z0-9_.-]", "", id), htmltools::htmlEscape(label))
@@ -2488,7 +2494,7 @@ inforce_marker_popup <- function(m) {
          "<small>", htmltools::htmlEscape(ifelse(is.na(m$river_or_sea), "", m$river_or_sea)), ifelse(is.na(m$county) | !nzchar(m$county), "", paste0(" &middot; ", htmltools::htmlEscape(m$county))), "</small><br>",
          "<small>Raised ", fmt(m$time_raised), ". At this level since ", fmt(m$time_severity_changed), ".</small><br>",
          "<small>Target Area ID: ", htmltools::htmlEscape(m$ea_area_code), "</small><br>",
-         vapply(m$ea_area_code, function(id) area_open_link(id, "Open the Target Area page"), character(1)))
+         vapply(m$ea_area_code, function(id) area_report_link(id, "Open the Target Area summary"), character(1)))
 }
 
 
@@ -2584,3 +2590,75 @@ add_fgs_shapes <- function(proxy, shape, group = "polygons", palette = get("RISK
 
 # TRUE only where the value is TRUE; NA and non-logical values count as FALSE. For filters over a logical column that may hold NA.
 isTRUE_vec <- function(x) !is.na(x) & as.logical(x)
+
+
+# ---- Target Area Summary ---------------------------------------------------------------------------------------------------------
+# risk_score_histogram(): how an area's 100 m cells spread across the risk score classes (the same classes and colours as the risk grid map). `scores` are the
+# cells' risk scores. Always five rows, so an empty class shows as an empty bar and the shape of the spread is plain. n is cells, share is of all cells.
+risk_score_histogram <- function(scores) {
+  s <- suppressWarnings(as.numeric(scores)); s <- s[!is.na(s)]
+  i <- findInterval(s, GRID_BREAKS, rightmost.closed = FALSE)
+  i <- pmin(pmax(i, 1L), length(GRID_LABELS))
+  n <- tabulate(i, nbins = length(GRID_LABELS))
+  data.frame(label = GRID_LABELS, colour = GRID_COLOURS, n = n, share = if (length(s)) n / length(s) else rep(0, length(n)), stringsAsFactors = FALSE)
+}
+
+# The histogram as plain HTML bars (no plotting package): a label, a bar as wide as the class's share of the busiest class, the count and the share.
+risk_histogram_html <- function(h) {
+  if (is.null(h) || sum(h$n) == 0L) return(htmltools::tags$p(class = "text-muted", "No 100 m cells to count."))
+  top <- max(h$n)
+  rows <- lapply(seq_len(nrow(h)), function(i) htmltools::tags$div(
+    class = "hist-row",
+    htmltools::tags$span(class = "hist-label", h$label[i]),
+    htmltools::tags$span(class = "hist-track", htmltools::tags$span(class = "hist-bar", style = sprintf("width:%.1f%%;background:%s;", 100 * h$n[i] / top, h$colour[i]))),
+    htmltools::tags$span(class = "hist-n", formatC(h$n[i], format = "d", big.mark = ","), htmltools::tags$small(sprintf(" (%.0f%%)", 100 * h$share[i])))))
+  htmltools::tags$div(class = "hist", role = "img",
+                      `aria-label` = paste("Number of 100 m cells in each risk score class:", paste(sprintf("%s, %d", h$label, h$n), collapse = "; ")), rows)
+}
+
+# area_forecast_days(): the worst forecast risk over one area on each of the five days, from its rows in fgs_ea_area_intersections for ONE statement
+# (day_index, source, risk_level, impact_label, likelihood_label). Always five rows. A day with no polygon over the area has rank 0 ("No risk flagged").
+# The impact and likelihood are those of the worst-risk rows on the day, joined where sources differ.
+area_forecast_days <- function(rows) {
+  out <- data.frame(day = 1:5, rank = 0L, level = "No risk flagged", impact = NA_character_, likelihood = NA_character_, sources = NA_character_, stringsAsFactors = FALSE)
+  if (is.null(rows) || nrow(rows) == 0L) return(out)
+  r <- as.data.frame(rows)
+  r$rk <- match(r$risk_level, RANK_LABELS) - 1L
+  r <- r[!is.na(r$rk) & r$rk >= 1L & as.integer(r$day_index) %in% 1:5, , drop = FALSE]
+  for (d in unique(as.integer(r$day_index))) {
+    x <- r[as.integer(r$day_index) == d, , drop = FALSE]
+    w <- x[x$rk == max(x$rk), , drop = FALSE]
+    j <- match(d, out$day)
+    uniq <- function(v) { v <- unique(as.character(v[!is.na(v) & nzchar(as.character(v))])); if (length(v)) paste(v, collapse = " / ") else NA_character_ }
+    out$rank[j] <- as.integer(max(x$rk)); out$level[j] <- RANK_LABELS[max(x$rk) + 1L]
+    out$impact[j] <- uniq(w$impact_label); out$likelihood[j] <- uniq(w$likelihood_label)
+    out$sources[j] <- uniq(tools::toTitleCase(as.character(w$source)))
+  }
+  out
+}
+
+# The five-day strip as HTML: one block per day, coloured by the risk level, with the impact and likelihood underneath. `dates` are the five dates (or NULL).
+forecast_strip_html <- function(days, dates = NULL) {
+  blocks <- lapply(seq_len(nrow(days)), function(i) {
+    colour <- RANK_HEX[days$rank[i] + 1L]
+    dark <- days$rank[i] >= 3L
+    htmltools::tags$div(
+      class = "fc-day", style = sprintf("background:%s;color:%s;", colour, if (dark) "#fff" else "#0B0C0C"),
+      htmltools::tags$div(class = "fc-name", if (i == 1L) "Day 1 (today)" else paste("Day", days$day[i]),
+                          if (!is.null(dates) && !is.na(dates[i])) htmltools::tags$small(format(as.Date(dates[i]), " %a %d %b"))),
+      htmltools::tags$div(class = "fc-level", days$level[i]),
+      htmltools::tags$div(class = "fc-matrix", if (is.na(days$impact[i])) "" else sprintf("%s impact, %s likelihood", days$impact[i], tolower(days$likelihood[i]))))
+  })
+  htmltools::tags$div(class = "fc-strip", blocks)
+}
+
+# The NaFRA2 band polygons of one area (sf with band and band_rank), drawn Very Low first so the worst band shows on top. `m` is a leaflet map.
+add_nafra_bands <- function(m, bands) {
+  bands <- bands[order(bands$band_rank), , drop = FALSE]
+  for (i in seq_len(nrow(bands))) {
+    k <- match(bands$band[i], FLOOD_BANDS$band)
+    m <- leaflet::addPolygons(m, data = bands[i, ], stroke = FALSE, fillColor = FLOOD_BANDS$fill[k], fillOpacity = 0.85,
+                              popup = sprintf("<strong>%s</strong> flood risk band (NaFRA2)<br><small>%s</small>", bands$band[i], FLOOD_BANDS$range[k]))
+  }
+  m
+}

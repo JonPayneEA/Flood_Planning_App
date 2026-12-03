@@ -822,6 +822,31 @@ fetch_constituency_exposure <- function() demo_with_seed(3519, {
              sites = rpois(n, 12), sites_health = rpois(n, 4), sites_education = rpois(n, 5), sites_emergency = rpois(n, 1), sites_utilities = rpois(n, 1), sites_rs_high_medium = rpois(n, 2))
 })
 
+# Demo bands: nested shrinks of the area (Very Low is the whole area, High the smallest core). One area in five has none, so the 100 m fallback is exercised too.
+fetch_area_nafra <- function(area_id) {
+  a <- demo_ea_areas()
+  i <- match(area_id, a$table$ea_area_code)
+  if (is.na(i) || sum(utf8ToInt(area_id)) %% 5L == 0L) return(NULL)
+  g <- sf::st_geometry(a$geom4326)[i]
+  cen <- sf::st_coordinates(sf::st_centroid(sf::st_geometry(sf::st_transform(g, 3857))))
+  gm <- sf::st_transform(g, 3857)
+  band <- function(f) sf::st_set_crs((gm - cen) * f + cen, 3857)
+  geoms <- sf::st_transform(sf::st_sfc(lapply(c(1, .75, .5, .25), function(f) sf::st_geometry(band(f))[[1L]]), crs = 3857), 4326)
+  sf::st_sf(data.frame(band = c("Very Low", "Low", "Medium", "High"), band_rank = 1:4, stringsAsFactors = FALSE), geometry = geoms)
+}
+
+# Demo forecast rows for one area: every day of the statement, from the same overlaps the maps use. Labels come from the matrix cell.
+fetch_area_forecast <- function(statement_id, area_id) {
+  rows <- rbindlist(lapply(1:5, function(d) {
+    x <- demo_ea_inter(demo_current()$scenario, as.integer(statement_id), d)[ea_area_code == area_id]
+    if (nrow(x) == 0L) return(NULL)
+    x[, .(day_index = d, forecast_date = as.character(Sys.Date() + d - 1L), source, risk_level,
+          impact_label = IMPACT_LABELS[pmin(pmax(risk_x, 1L), 4L)], likelihood_label = LIKELIHOOD_LABELS[pmin(pmax(risk_y, 1L), 4L)], intersection_pct)]
+  }))
+  if (is.null(rows) || nrow(rows) == 0L) data.table(day_index = integer(), forecast_date = character(), source = character(), risk_level = character(),
+                                                    impact_label = character(), likelihood_label = character(), intersection_pct = numeric()) else rows
+}
+
 fetch_area_shape <- function(area_id) {
   a <- demo_ea_areas()
   i <- match(area_id, a$table$ea_area_code)
