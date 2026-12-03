@@ -1628,3 +1628,9 @@ test_that("River and Tidal Levels keeps gauges that are further from a threshold
   expect_equal(g$area_id[g$measure_uri == "m1"], "A1")               # the row with the nearest threshold
   expect_equal(g$measure_uri[1L], "m3")                              # at or above first
 })
+
+test_that("isTRUE_vec counts NA as not in force, so a warned constituency passes a minimum-risk filter on its own", {
+  expect_equal(isTRUE_vec(c(TRUE, FALSE, NA)), c(TRUE, FALSE, FALSE))
+  d <- data.table::data.table(fgs_worst_rank = c(0L, 0L, 3L), has_active_warning = c(TRUE, FALSE, FALSE))
+  expect_equal(d$fgs_worst_rank >= 3L | isTRUE_vec(d$has_active_warning), c(TRUE, FALSE, TRUE))
+})

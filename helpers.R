@@ -1160,7 +1160,7 @@ empty_situation_message <- function(ranks, floor, other_filters = FALSE) {
   if (other_filters || floor <= 0L) return(generic)
   lower <- sum(ranks >= 1L & ranks < floor, na.rm = TRUE)
   if (lower == 0L) {
-    return(sprintf("Nothing in this statement is forecast at %s or above, and no constituency is flagged at any risk.",
+    return(sprintf("Nothing in this statement is forecast at %s or above, and no constituency is flagged at any risk or has a warning or alert in force.",
                    RANK_LABELS[floor + 1L]))
   }
   sprintf("Nothing in this statement is forecast at %s or above. %d constituenc%s forecast at a lower risk: lower \"Minimum forecast risk\" to see %s.",
@@ -2581,3 +2581,6 @@ add_fgs_shapes <- function(proxy, shape, group = "polygons", palette = get("RISK
   }
   proxy
 }
+
+# TRUE only where the value is TRUE; NA and non-logical values count as FALSE. For filters over a logical column that may hold NA.
+isTRUE_vec <- function(x) !is.na(x) & as.logical(x)

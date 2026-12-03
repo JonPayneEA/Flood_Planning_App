@@ -433,3 +433,17 @@ test_that("Hydrometrics reads thresholds only when ticked, and explains when it 
   })
   expect_equal(demo_srv$warehouse_calls, 0L)
 })
+
+test_that("a constituency with a warning in force and no forecast risk is still listed and shown on the Watch list", {
+  testServer(demo_srv$server, {
+    do.call(session$setInputs, demo_inputs)
+    session$setInputs(demo_scenario = "quiet", sit_min_rank = "3")
+    d <- data.table::copy(situation_rv())
+    expect_true(all(d$fgs_worst_rank == 0L | d$fgs_worst_rank < 3L))
+    d[1L, `:=`(fgs_worst_rank = 0L, has_active_warning = TRUE, warnings = 1L)]
+    situation_rv(d)
+    expect_true(d$constituency_name[1L] %in% situation_filtered()$constituency_name)
+    session$flushReact()
+    expect_match(txt(output$sit_watch), d$constituency_name[1L], fixed = TRUE)
+  })
+})

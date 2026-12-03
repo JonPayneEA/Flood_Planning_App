@@ -1088,13 +1088,16 @@ server <- function(input, output, session) {
       return(tags$div(class = "alert alert-warning", "The latest statement could not be read. Check the pipeline status above."))
     }
     worst <- if (is.null(d$sit)) NA_integer_ else max(d$sit$fgs_worst_rank, 0L, na.rm = TRUE)
+    n_active <- if (is.null(d$sit)) 0L else sum(isTRUE_vec(d$sit$has_active_warning))
     colour <- if (is.na(worst)) "#dee2e6" else if (worst == 0L) APP_PALETTE$bright else RANK_HEX[worst + 1L]
     tags$div(
       class = "ov-headline", style = paste0("border-left-color:", colour, ";"),
       tags$div(class = "ov-kicker",
                sprintf("Flood Guidance Statement #%s, issued %s", d$stmt$statement_id, fmt_statement_time(d$stmt$issued_at, "%Y-%m-%d %H:%M"))),
       tags$p(class = "ov-text", field_or_dash(d$stmt$headline)),
-      tags$div(class = "ov-risk", "Highest forecast risk in any constituency: ", if (is.na(worst)) tags$span(class = "text-muted", "not yet available") else rank_chip(worst))
+      tags$div(class = "ov-risk", "Highest forecast risk in any constituency: ", if (is.na(worst)) tags$span(class = "text-muted", "not yet available") else rank_chip(worst)),
+      if (!is.na(worst) && worst == 0L && n_active > 0L)
+        tags$div(class = "ov-risk", sprintf("No forecast risk in this statement, but %d constituenc%s warning or alert in force.", n_active, if (n_active == 1L) "y has a" else "ies have a"))
     )
   })
 
@@ -1191,9 +1194,10 @@ server <- function(input, output, session) {
   output$sit_watch <- renderUI({
     d <- tryCatch(situation_latest_clean(), error = function(e) NULL)
     if (is.null(d)) return(NULL)
-    top <- d[fgs_worst_rank >= 2L][order(-fgs_worst_rank, -severe_warnings, -warnings, -fgs_escalated, constituency_name)]
+    # Forecast risk at Low or above, or any warning or alert in force: a constituency with warnings out and no forecast polygon is still active.
+    top <- d[fgs_worst_rank >= 2L | isTRUE_vec(has_active_warning)][order(-fgs_worst_rank, -severe_warnings, -warnings, -alerts, -fgs_escalated, constituency_name)]
     n_all <- nrow(top); top <- head(top, 8L)
-    if (nrow(top) == 0L) return(tags$p(class = "text-muted", "No constituency is forecast at Low risk or above."))
+    if (nrow(top) == 0L) return(tags$p(class = "text-muted", "No constituency is forecast at Low risk or above, and none has a warning or alert in force."))
     rows <- lapply(seq_len(nrow(top)), function(i) {
       r <- top[i]
       flags <- c(if (isTRUE(r$fgs_escalated)) "Escalated",
@@ -1211,7 +1215,7 @@ server <- function(input, output, session) {
       tags$table(class = "ov-table",
                  tags$thead(tags$tr(tags$th("Constituency"), tags$th("Worst risk"), tags$th("In force or changed"))),
                  tags$tbody(rows)),
-      tags$div(class = "ov-foot", sprintf("Showing %d of %d at Low or above. Click a row to see it on the map. ", nrow(top), n_all),
+      tags$div(class = "ov-foot", sprintf("Showing %d of %d at Low or above or with a warning or alert in force. Click a row to see it on the map. ", nrow(top), n_all),
                tags$span("The full table is below."))
     )
   })
@@ -1741,7 +1745,9 @@ server <- function(input, output, session) {
 
   situation_filtered <- reactive({
     d <- situation_clean()
-    keep <- d$fgs_worst_rank >= as.integer(input$sit_min_rank)
+    # A warning or alert in force is operational activity whatever the forecast says, so it passes the minimum-risk filter on its own.
+    # Choosing a flood source or an impact level asks about the forecast, so those filters still need forecast risk.
+    keep <- d$fgs_worst_rank >= as.integer(input$sit_min_rank) | isTRUE_vec(d$has_active_warning)
     # With "Any" risk every constituency is listed, quiet ones too. Choosing a flood source means
     # "those with risk from it", so constituencies with nothing under those sources drop out.
     if (length(input$sit_sources) > 0L && !is.null(situation_inter())) keep <- keep & d$fgs_worst_rank >= 1L
@@ -1794,6 +1800,8 @@ server <- function(input, output, session) {
         sprintf("%s statement: id %s, issued %s. ", if (behind) "Latest complete" else "Current",
                 d$fgs_statement_id[1L], fmt_statement_time(d$fgs_issued_at[1L], "%Y-%m-%d %H:%M")),
         "Forecast and warnings are separate measures and are not combined. ",
+        if (any(d$fgs_worst_rank > 0L, na.rm = TRUE)) NULL else "This statement has no forecast risk for any constituency. ",
+        "A constituency with a warning or alert in force is always listed, whatever its forecast. ",
         "Warning and alert areas under the forecast are potential: places where one could be issued. ",
         if (isTRUE(suppressWarnings(as.integer(input$sit_min_rank)) > 0L))
           sprintf("They are counted under polygons at %s risk or above, following the minimum forecast risk filter.", RANK_LABELS[as.integer(input$sit_min_rank) + 1L]))
