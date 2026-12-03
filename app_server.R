@@ -1208,7 +1208,7 @@ server <- function(input, output, session) {
         tags$td(tags$a(href = "#", onclick = "return false;", tags$strong(r$constituency_name)), tags$br(),
                 tags$span(class = "demo-note", if (is.na(r$mp_name)) "Seat vacant" else r$mp_name)),
         tags$td(rank_chip(r$fgs_worst_rank), tags$br(),
-                tags$span(class = "demo-note", format(as.Date(r$fgs_worst_date), "%a %d %b"))),
+                tags$span(class = "demo-note", if (is.na(r$fgs_worst_date)) "No forecast risk" else format(as.Date(r$fgs_worst_date), "%a %d %b"))),
         tags$td(if (length(flags)) paste(flags, collapse = "; ") else tags$span(class = "demo-note", "None")))
     })
     tagList(

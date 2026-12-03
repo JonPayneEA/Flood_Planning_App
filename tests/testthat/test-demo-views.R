@@ -445,5 +445,6 @@ test_that("a constituency with a warning in force and no forecast risk is still 
     expect_true(d$constituency_name[1L] %in% situation_filtered()$constituency_name)
     session$flushReact()
     expect_match(txt(output$sit_watch), d$constituency_name[1L], fixed = TRUE)
+    expect_false(grepl(">NA<", txt(output$sit_watch), fixed = TRUE))
   })
 })
