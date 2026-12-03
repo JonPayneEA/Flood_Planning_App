@@ -1162,8 +1162,8 @@ server <- function(input, output, session) {
   output$ov_exposure <- renderUI({
     s <- tryCatch(ov_exposure_data(), error = function(e) NULL)
     if (is.null(s) || nrow(s) == 0L) return(NULL)
-    # Rounded to the nearest 10 from 50 upwards. Below 50 the figure is shown as it is: rounding 2 people to "about 0" contradicts the Target Area page.
-    n <- function(v) { v <- as.numeric(v); formatC(ifelse(v < 50, round(v), round(v, -1L)), format = "d", big.mark = ",") }
+    # Rounded to the nearest 10 above 100. At 100 or less the figure is shown as it is: rounding 2 people to "about 0" contradicts the Target Area page.
+    n <- function(v) { v <- as.numeric(v); formatC(ifelse(v <= 100, round(v), round(v, -1L)), format = "d", big.mark = ",") }
     line <- function(r) {
       what <- if (r$kind == "flood_warning") "flood warning" else "flood alert"
       tags$li(sprintf("In the %d %s area%s in force: about %s people in about %s households, of whom about %s are in a High or Medium band for rivers and the sea.%s",
@@ -1173,7 +1173,7 @@ server <- function(input, output, session) {
     tags$div(class = "ov-exposure",
       tags$h3("Who is in these areas"),
       tags$ul(lapply(seq_len(nrow(s)), function(i) line(s[i, ]))),
-      tags$p(class = "app-caption", "Counted from the address points inside each area. Warnings are counted against warnings and alerts against alerts. People in more than one area are counted once, and figures of 50 or more are rounded to the nearest 10. Rivers and the sea only."))
+      tags$p(class = "app-caption", "Counted from the address points inside each area. Warnings are counted against warnings and alerts against alerts. People in more than one area are counted once, and figures above 100 are rounded to the nearest 10. Rivers and the sea only."))
   })
 
   output$ov_outlook <- renderUI({
