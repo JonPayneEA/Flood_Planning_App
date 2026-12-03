@@ -512,6 +512,31 @@ table.dataTable thead th { color: var(--app-ink); border-bottom: 2px solid var(-
 .ov-day .rank-chip { margin-top: 6px; min-width: 70px; }
 .ov-cols { display: grid; grid-template-columns: 3fr 2fr; gap: 14px; }
 .currency-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 10px 14px; background: var(--app-tint); border: 1px solid var(--app-line); margin: 0 0 14px 0; }
+.rep-grid { display: grid; grid-template-columns: 1fr; gap: 0 32px; }
+@media (min-width: 992px) { .rep-grid { grid-template-columns: 1fr 1fr; } }
+.rep-col { min-width: 0; }
+.rep-area { margin: 0 0 4px; }
+.rep-placeholder b, .rep-placeholder span { color: var(--app-muted); }
+.rep-placeholder b { font-style: italic; }
+.rep-status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 12px 16px; border-left: 6px solid var(--app-line); background: var(--gov-grey); }
+.rep-status { margin-bottom: 16px; }
+.rep-page .kpi-row { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.rep-status strong { font-size: 18px; }
+.rep-status .warn-icon { height: 32px; width: auto; }
+.rep-status-severe { border-left-color: rgb(139, 0, 0); }
+.rep-status-warning { border-left-color: rgb(212, 53, 28); }
+.rep-status-alert { border-left-color: rgb(255, 152, 0); }
+.fc-strip { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+@media (max-width: 575px) { .fc-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.fc-day { padding: 8px; min-height: 92px; }
+.fc-name { font-weight: 700; font-size: 13px; }
+.fc-name small { display: block; font-weight: 400; }
+.fc-level { font-size: 16px; font-weight: 700; margin-top: 4px; }
+.fc-matrix { font-size: 12px; margin-top: 2px; }
+.hist-row { display: grid; grid-template-columns: 84px 1fr 118px; align-items: center; gap: 8px; margin: 4px 0; }
+.hist-track { background: var(--gov-grey); height: 18px; display: block; }
+.hist-bar { display: block; height: 100%; }
+.hist-n { text-align: right; font-variant-numeric: tabular-nums; }
 .currency-chip { background: var(--app-bright); color: white; font-weight: 700; text-transform: uppercase; font-size: 12px; letter-spacing: 0.06em; padding: 2px 8px; }
 .ov-map-row { margin-top: 6px; }
 .historic-banner { border-left: 6px solid var(--app-muted); }
@@ -1282,6 +1307,46 @@ make_areas_tab <- function() tags$div(
 # the people by band, what it overlaps, and the constituencies it lies in.
 # -----------------------------------------------------------------------------
 
+# -----------------------------------------------------------------------------
+# Target Area Summary (Current Situation).
+#
+# One flood warning or alert area at a glance: who lives in it, who is vulnerable, the critical sites, what is in force now, the five-day forecast over it, the
+# NaFRA2 bands on a map and the spread of 100 m risk scores. It is the short version of the Target Area page, which keeps the detail (economics, gauges, history,
+# who responds). The Overview's warning and alert links open this page; it links on to the full one.
+# -----------------------------------------------------------------------------
+make_area_report_tab <- function() tags$div(
+  class = "areas-page rep-page",
+  tags$h1(class = "app-title", "Target Area Summary"),
+  tags$div(class = "filter-row",
+           selectizeInput("rep_pick", "Area", choices = NULL, width = "460px", options = list(placeholder = "Choose an area"))),
+  uiOutput("rep_empty"),
+  uiOutput("rep_head"),
+  uiOutput("rep_kpis"),
+  tags$div(
+    class = "rep-grid",
+    tags$div(
+      class = "rep-col",
+      tags$h2("Latest"),
+      uiOutput("rep_status"),
+      tags$h2("Five-day forecast over the area"),
+      uiOutput("rep_forecast"),
+      tags$h2("Who is vulnerable"),
+      uiOutput("rep_vuln"),
+      tags$h2("Top 5 critical sites"),
+      uiOutput("rep_sites")),
+    tags$div(
+      class = "rep-col",
+      tags$h2("Flood risk in the area"),
+      leaflet::leafletOutput("rep_map", height = "380px"),
+      uiOutput("rep_map_note"),
+      tags$h2("Risk across the area's 100 m cells"),
+      uiOutput("rep_hist"),
+      tags$h2("Flood risk by NaFRA2 band"),
+      tags$p(class = "app-caption", "Rivers and the sea. Surface water is not counted."),
+      uiOutput("rep_bands")))
+)
+
+
 make_area_detail_tab <- function() tags$div(
   class = "areas-page",
   tags$div(class = "filter-row",
@@ -1480,6 +1545,7 @@ ui <- function(request) {
     tabPanel("Constituency situation", make_situation_tab()),
     tabPanel("LRF Situation",          make_lrf_tab()),
     tabPanel("River and Tidal Levels", make_levels_tab()),
+    tabPanel("Target Area Summary",    make_area_report_tab()),
     tabPanel("Warning areas",          make_areas_tab()),
     tabPanel("Target Area",            make_area_detail_tab()),
     tabPanel("Constituency exposure",  make_const_exposure_tab()),

@@ -1551,7 +1551,7 @@ test_that("inforce_markers joins the areas in force to their points, by the area
   expect_equal(nrow(inforce_markers(NULL, pts)), 0L)
   pop <- inforce_marker_popup(m)
   expect_length(pop, 3L)
-  expect_match(pop[3L], "area_open','A2'", fixed = TRUE)             # the link carries the id
+  expect_match(pop[3L], "area_report','A2'", fixed = TRUE)             # the link carries the id
   expect_match(pop[3L], "Severe flood warning", fixed = TRUE)
   expect_match(pop[1L], "Flood alert", fixed = TRUE)
 })
@@ -1633,4 +1633,37 @@ test_that("isTRUE_vec counts NA as not in force, so a warned constituency passes
   expect_equal(isTRUE_vec(c(TRUE, FALSE, NA)), c(TRUE, FALSE, FALSE))
   d <- data.table::data.table(fgs_worst_rank = c(0L, 0L, 3L), has_active_warning = c(TRUE, FALSE, FALSE))
   expect_equal(d$fgs_worst_rank >= 3L | isTRUE_vec(d$has_active_warning), c(TRUE, FALSE, TRUE))
+})
+
+# ---- Target Area Summary ---------------------------------------------------------------------------------------------------------
+test_that("the risk score histogram counts cells in the risk grid's own classes, always five rows", {
+  h <- risk_score_histogram(c(0, 5, 12, 30, 30, 60, 80, 100, NA))
+  expect_equal(h$label, GRID_LABELS)
+  expect_equal(h$n, c(2L, 1L, 2L, 1L, 2L))
+  expect_equal(sum(h$share), 1)
+  e <- risk_score_histogram(numeric())
+  expect_equal(e$n, rep(0L, 5L)); expect_equal(e$share, rep(0, 5))
+  expect_match(as.character(risk_histogram_html(e)), "No 100 m cells to count")
+  html <- as.character(risk_histogram_html(h))
+  expect_match(html, "aria-label=\"Number of 100 m cells in each risk score class: Under 10, 2", fixed = TRUE)
+})
+
+test_that("the five day forecast takes the worst risk per day and says No risk flagged where nothing covers the area", {
+  rows <- data.frame(day_index = c(1, 1, 2, 4), source = c("river", "surface", "river", "coastal"),
+                     risk_level = c("Low", "Medium", "Very Low", "High"),
+                     impact_label = c("Minor", "Moderate", "Minor", "Significant"), likelihood_label = c("Low", "Medium", "Low", "High"), stringsAsFactors = FALSE)
+  d <- area_forecast_days(rows)
+  expect_equal(d$day, 1:5)
+  expect_equal(d$level, c("Medium", "Very Low", "No risk flagged", "High", "No risk flagged"))
+  expect_equal(d$impact[1L], "Moderate")                      # the labels of the worst row, not of the Low river row
+  expect_equal(d$sources[4L], "Coastal")
+  expect_true(all(is.na(d$impact[c(3L, 5L)])))
+  expect_equal(area_forecast_days(NULL)$level, rep("No risk flagged", 5L))
+  html <- as.character(forecast_strip_html(d, as.Date("2026-12-03") + 0:4))
+  expect_match(html, "Day 1 (today)", fixed = TRUE); expect_match(html, "Moderate impact, medium likelihood", fixed = TRUE)
+})
+
+test_that("the summary link carries the area's own id and its own input, apart from the full page link", {
+  expect_match(area_report_link("011FWFN<1>", "x"), "Shiny.setInputValue('area_report','011FWFN1'", fixed = TRUE)
+  expect_false(grepl("area_open", area_report_link("A1", "x")))
 })

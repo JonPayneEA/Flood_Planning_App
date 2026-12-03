@@ -838,7 +838,7 @@ server <- function(input, output, session) {
       "Target Area ID: ", htmltools::htmlEscape(id), "<br>",
       if (nrow(a)) paste0("Risk: ", a$risk_level[1], "<br>Intersection: ", intersection_label(a$intersection_pct[1])),
       area_exposure_popup(id, area_exposure_for_popup(), area_cons_for_popup()),
-      "<br>", area_open_link(id, "Open the Target Area page")
+      "<br>", area_report_link(id, "Open the Target Area summary")
     )
 
     proxy <- leaflet::leafletProxy("live_map")
@@ -1038,7 +1038,7 @@ server <- function(input, output, session) {
   # ---------------------------------------------------------------------------
 
   observeEvent(input$nav_to, {
-    req(input$nav_to %in% c("Overview", "Previous forecasts", "Rapid Flood Guidance", "Constituency situation", "River and Tidal Levels", "Exposure history", "Guide"))
+    req(input$nav_to %in% c("Overview", "Previous forecasts", "Rapid Flood Guidance", "Constituency situation", "River and Tidal Levels", "Target Area Summary", "Exposure history", "Guide"))
     updateTabsetPanel(session, "main_tabs", selected = input$nav_to)
   })
 
@@ -1138,7 +1138,7 @@ server <- function(input, output, session) {
             tags$tbody(lapply(seq_len(nrow(rows)), function(i) {
               r <- rows[i]
               # The link goes by the area's own id (flood_area_id), never by its name.
-              tags$tr(tags$td(HTML(area_open_link(r$flood_area_id, if (is.na(r$description) || !nzchar(r$description)) r$flood_area_id else r$description))),
+              tags$tr(tags$td(HTML(area_report_link(r$flood_area_id, if (is.na(r$description) || !nzchar(r$description)) r$flood_area_id else r$description))),
                       tags$td(field_or_dash(r$river_or_sea)), tags$td(field_or_dash(r$county)),
                       tags$td(fmt(r$time_raised)), tags$td(fmt(r$time_severity_changed)))
             }))))
@@ -1368,7 +1368,7 @@ server <- function(input, output, session) {
     "refresh_data", "show_health", "goto_constituency", "exp_pick", "nav_to",
     "rv_reviewed", "rv_sent", "rv_rejected", "demo_reset",
     "area_row_click", "download_ea_areas", "download_situation",
-    "copy_link_click", "goto_gauge", "area_open", "areas_open_selected", "download_exp_links", "download_exp_cons", "download_exp_mail", "download_exp_areas",
+    "copy_link_click", "goto_gauge", "area_open", "area_report", "rep_pick", "areas_open_selected", "download_exp_links", "download_exp_cons", "download_exp_mail", "download_exp_areas",
     "download_areas", "download_const_exp", "download_const_brief", "download_exp_bands", "download_exp_responders", "download_area_cells", "download_area_issues",
     "download_area_brief", "download_area_sites", "download_brief_pdf", "download_briefs_csv", "download_tb", "download_ah", "download_ah_detail", "download_eh", "download_eh_areas", "download_gv",
     "econ_try_open_a", "econ_try_open_t", "econ_try_open_g", "econ_try_open_a_clear", "econ_try_open_t_clear", "econ_try_open_g_clear", "econ_try_apply",
@@ -2648,7 +2648,7 @@ server <- function(input, output, session) {
   }))
 
   # ---- Warning areas (FGS_Notebooks job 35) --------------------------------------------------------------
-  areas_started <- reactive(input$main_tabs %in% c("Warning areas", "Target Area"))
+  areas_started <- reactive(input$main_tabs %in% c("Warning areas", "Target Area", "Target Area Summary"))
 
 
   areas_all <- reactive({
@@ -2938,8 +2938,8 @@ server <- function(input, output, session) {
              tile(area_n(a$sites), "critical sites"))
   })
 
-  output$area_bands <- renderUI({
-    a <- tryCatch(area_sel(), error = function(e) NULL); req(a)
+  # The rivers and sea band table of one area (a one-row table of exposure): used by the full Target Area page and the summary.
+  area_bands_ui <- function(a) {
     rows <- lapply(seq_len(nrow(FLOOD_BANDS)), function(i) {
       cc <- FLOOD_BANDS$col[i]
       p <- a[[paste0("people_", cc)]]; h <- a[[paste0("households_", cc)]]
@@ -2952,6 +2952,10 @@ server <- function(input, output, session) {
       tags$tbody(rows)),
       tags$p(class = "app-caption", sprintf("%s people live outside every band. Unique to this area, not shared with another area of its kind: %s people; split evenly across overlaps: %s.",
                                             area_n(none), area_n(a$people_unique), area_n(a$people_split))))
+  }
+  output$area_bands <- renderUI({
+    a <- tryCatch(area_sel(), error = function(e) NULL); req(a)
+    area_bands_ui(a)
   })
 
   output$area_econ <- renderUI({
@@ -2970,8 +2974,8 @@ server <- function(input, output, session) {
       tags$p(class = "app-caption", sprintf("Households by band: High %s, Medium %s, Low %s, Very Low %s. ", n(a$households_rs_high), n(a$households_rs_medium), n(a$households_rs_low), n(a$households_rs_very_low)), econ_basis_text(p)))
   })
 
-  output$area_vuln <- renderUI({
-    a <- tryCatch(area_sel(), error = function(e) NULL); req(a)
+  # Who is vulnerable in one area: Census counts, and how many of them sit in a High or Medium band. Used by the full page and the summary.
+  area_vuln_ui <- function(a) {
     if (is.null(a$no_car_households) || is.na(a$no_car_households))
       return(tags$p(class = "text-muted", "Not available yet. It needs the Census vulnerability counts (pipeline notebooks 29, 33 and 35)."))
     hh <- max(a$households, 1); pp <- max(a$people, 1)
@@ -2983,6 +2987,10 @@ server <- function(input, output, session) {
                    row("People in bad or very bad health", a$people_bad_health, pp, a$people_bad_health_rs_high_medium),
                    row("People whose day-to-day activities are limited a lot", a$people_limited_lot, pp, a$people_limited_lot_rs_high_medium))),
       tags$p(class = "app-caption", "Census 2021, shared out to the addresses of each output area, so they are estimates. Households share their base of households; people share their base of people. The last column counts those inside a High or Medium rivers and sea band."))
+  }
+  output$area_vuln <- renderUI({
+    a <- tryCatch(area_sel(), error = function(e) NULL); req(a)
+    area_vuln_ui(a)
   })
 
   output$area_sw <- renderUI({
@@ -3397,6 +3405,9 @@ server <- function(input, output, session) {
   area_shape <- reactive({ req(input$area_pick); tryCatch(fetch_area_shape(input$area_pick), error = function(e) NULL) })
   area_cells <- reactive({
     shp <- area_shape(); req(shp)
+    cells_for_shape(shp)
+  })
+  cells_for_shape <- function(shp) {
     bb <- sf::st_bbox(shp)
     # Read at 100 m where the box is small, and in larger squares (worst band wins) where it is not, so a big estuary is whole, not cut off.
     n <- tryCatch(fetch_risk_grid_count(bb[["xmin"]], bb[["ymin"]], bb[["xmax"]], bb[["ymax"]]), error = function(e) NA_real_)
@@ -3407,6 +3418,170 @@ server <- function(input, output, session) {
     out <- cells_in_shape(grid_cell_corners(as.data.frame(d), step), shp)
     attr(out, "step") <- step
     out
+  }
+
+  # ---- Target Area Summary (Current Situation) ------------------------------------------------------------------------------------
+  # The short version of the Target Area page: the questions answered at a glance. The Overview links open it; it links on to the full page. It has its own
+  # area, so choosing one here never moves the full page's picker.
+  rep_area <- reactiveVal(NULL)
+  rep_open <- reactive(identical(input$main_tabs, "Target Area Summary"))
+
+  observeEvent(input$area_report, {
+    id <- gsub("[^A-Za-z0-9_.-]", "", input$area_report)
+    x <- tryCatch(areas_all(), error = function(e) NULL)
+    if (is.null(x)) x <- safe_fetch(fetch_area_exposure)
+    req(x, id %in% x$area_id)
+    rep_area(id)
+    updateTabsetPanel(session, "main_tabs", selected = "Target Area Summary")
+    updateSelectizeInput(session, "rep_pick", selected = id, server = TRUE, choices = area_choices_of(x))
+  })
+  observeEvent(input$rep_pick, if (nzchar(input$rep_pick %||% "")) rep_area(input$rep_pick), ignoreInit = TRUE)
+
+  # Fill the picker once the figures are in. With no area chosen yet, open the severest area in force (a warning before an alert), so the page is never empty
+  # in an event: nothing is invented, it is the first row of the in-force list that has figures.
+  rep_picker_ready <- reactiveVal(FALSE)
+  observe({
+    x <- areas_all(); req(x, rep_open())
+    if (isolate(rep_picker_ready())) return()
+    rep_picker_ready(TRUE)
+    x <- as.data.table(x)
+    if (is.null(isolate(rep_area()))) {
+      f <- isolate(inforce_rv())
+      if (!is.null(f) && nrow(f)) {
+        f <- as.data.table(f)[order(severity_level, -time_raised)]
+        hit <- f$flood_area_id[f$flood_area_id %in% x$area_id]
+        if (length(hit)) rep_area(hit[1L])
+      }
+    }
+    updateSelectizeInput(session, "rep_pick", selected = isolate(rep_area()), server = TRUE, choices = area_choices_of(x))
+  })
+
+  rep_sel <- reactive({
+    id <- rep_area(); req(id)
+    x <- as.data.table(areas_all()); r <- x[area_id == id]
+    req(nrow(r) == 1L)
+    r
+  })
+  rep_shape <- reactive({ id <- rep_area(); req(id); tryCatch(fetch_area_shape(id), error = function(e) NULL) })
+  rep_cells <- reactive({ shp <- rep_shape(); req(shp); cells_for_shape(shp) })
+  rep_nafra <- reactive({ id <- rep_area(); req(id); tryCatch(fetch_area_nafra(id), error = function(e) NULL) })
+  rep_sites <- reactive({ id <- rep_area(); req(id); tryCatch(fetch_area_sites(id), error = function(e) NULL) })
+
+  output$rep_empty <- renderUI({
+    if (!is.null(rep_area())) return(NULL)
+    tags$p(class = "text-muted", "Choose an area above, or open one from the warnings and alerts in force on the Overview.")
+  })
+
+  output$rep_head <- renderUI({
+    a <- tryCatch(rep_sel(), error = function(e) NULL); req(a)
+    cur <- current_statement()
+    ot <- area_owner_text(tryCatch(area_owners_d(), error = function(e) NULL), a$area_id)
+    tags$div(class = "rep-head",
+             tags$h2(class = "rep-area", a$area_name),
+             tags$p(class = "app-lead", sprintf("%s %s.", a$type_text, a$area_id), if (nzchar(ot)) paste0(" ", ot)),
+             tags$p(class = "app-caption",
+                    if (is.null(cur)) "No statement loaded." else sprintf("Flood Guidance Statement #%s, issued %s. ", cur$statement_id, fmt_statement_time(cur$issued_at, "%d %B %Y %H:%M")),
+                    "Senior Warner: [not held yet]. ",
+                    HTML(area_open_link(a$area_id, "See the full picture for this area"))))
+  })
+
+  output$rep_kpis <- renderUI({
+    a <- tryCatch(rep_sel(), error = function(e) NULL); req(a)
+    tile <- function(big, small, placeholder = FALSE) tags$div(class = if (placeholder) "rep-placeholder", tags$b(big), tags$span(small))
+    tags$div(class = "kpi-row",
+             tile(area_n(a$people), "people"),
+             tile(area_n(a$over65), "aged 65 or over"),
+             tile(area_n(a$households), "households"),
+             tile("x%", "of households signed up to get flood warnings (not held yet)", TRUE),
+             tile(sprintf("%.0f%%", 100 * a$share_people_imd_1_2), "live in the most deprived 20% of neighbourhoods"),
+             tile(area_n(a$sites), "critical sites"))
+  })
+
+  # The latest word on this area: what is in force now. Observed from the Environment Agency's warning feed, not inferred from the forecast.
+  output$rep_status <- renderUI({
+    a <- tryCatch(rep_sel(), error = function(e) NULL); req(a)
+    f <- inforce_rv()
+    if (is.null(f)) return(tags$p(class = "text-muted", "The warnings in force could not be read."))
+    r <- as.data.table(f)[flood_area_id == a$area_id]
+    if (nrow(r) == 0L) return(tags$div(class = "rep-status rep-status-none", tags$strong("Nothing in force"), tags$span("No flood warning or alert is in force for this area.")))
+    r <- r[order(severity_level)][1L]
+    icon <- c("1" = "severe", "2" = "warning", "3" = "alert")[[as.character(r$severity_level)]]
+    tags$div(class = paste("rep-status", paste0("rep-status-", icon)), warning_icon(icon),
+             tags$strong(toupper(IN_FORCE_LABELS[[as.character(r$severity_level)]]), " IN FORCE"),
+             tags$span(sprintf("Raised %s. At this level since %s.",
+                               format(as.POSIXct(r$time_raised, tz = "UTC"), "%a %d %b %H:%M"), format(as.POSIXct(r$time_severity_changed, tz = "UTC"), "%a %d %b %H:%M"))))
+  })
+
+  output$rep_vuln <- renderUI({ a <- tryCatch(rep_sel(), error = function(e) NULL); req(a); area_vuln_ui(a) })
+  output$rep_bands <- renderUI({ a <- tryCatch(rep_sel(), error = function(e) NULL); req(a); area_bands_ui(a) })
+
+  output$rep_sites <- renderUI({
+    a <- tryCatch(rep_sel(), error = function(e) NULL); req(a)
+    s <- rep_sites()
+    if (is.null(s)) return(tags$p(class = "text-muted", "The list of named sites is not available yet (pipeline notebook 35 writes it)."))
+    s <- as.data.table(s)
+    if (nrow(s) == 0L) return(tags$p(class = "text-muted", "No critical sites are inside this area."))
+    top <- head(s[order(-rofrs_rank, name)], 5L)
+    chip <- function(b) if (!is.na(b) && b %in% FLOOD_BANDS$band) band_chip(b) else "<span class=\"text-muted\">Outside the bands</span>"
+    tags$div(
+      tags$table(tags$thead(tags$tr(tags$th("Site"), tags$th("Type"), tags$th("NaFRA2 flood risk"))),
+                 tags$tbody(lapply(seq_len(nrow(top)), function(i) tags$tr(tags$td(site_display_name(top$name[i], top$site_type[i])), tags$td(top$site_type[i]), tags$td(HTML(chip(top$band[i]))))))),
+      tags$p(class = "app-caption", sprintf("The five highest of %s critical sites, worst band first.", a$sites)))
+  })
+
+  # Five days of forecast over this area, from the newest statement only. While that statement is still being processed its rows for this area do not exist
+  # yet, and saying "No risk flagged" then would be wrong, so the page says it is waiting.
+  output$rep_forecast <- renderUI({
+    a <- tryCatch(rep_sel(), error = function(e) NULL); req(a)
+    cur <- current_statement()
+    if (is.null(cur)) return(tags$p(class = "text-muted", "No statement is loaded."))
+    if (identical(situation_alignment(), "behind"))
+      return(tags$p(class = "text-muted", sprintf("Statement #%s has been imported and is still being processed. The forecast for this area appears when it finishes.", cur$statement_id)))
+    rows <- tryCatch(fetch_area_forecast(cur$statement_id, a$area_id), error = function(e) NULL)
+    if (is.null(rows)) return(tags$p(class = "text-muted", "The forecast for this area could not be read."))
+    days <- area_forecast_days(rows)
+    base <- tryCatch(as.Date(substr(cur$issued_at, 1L, 10L)), error = function(e) NA)
+    tagList(forecast_strip_html(days, if (is.na(base)) NULL else base + 0:4),
+            tags$p(class = "app-caption", "The worst forecast risk over this area on each day, with the impact and likelihood from the Flood Guidance Statement risk matrix. ",
+                   "It is a forecast of risk, not a warning."))
+  })
+
+  output$rep_hist <- renderUI({
+    cells <- tryCatch(rep_cells(), error = function(e) NULL)
+    if (is.null(cells)) return(tags$p(class = "text-muted", "The 100 m grid is not available (pipeline notebook 34)."))
+    tagList(risk_histogram_html(risk_score_histogram(cells$risk_score)),
+            tags$p(class = "app-caption", sprintf("%s cells of 100 m inside the area, by composite risk score. ", formatC(nrow(cells), format = "d", big.mark = ","),
+                                                  if (identical((attr(cells, "step") %||% 100), 100)) "" else "Cells are larger than 100 m here because the area is big. "),
+                   HTML(guide_link_html("risk-grid", "How the risk score is calculated"))))
+  })
+
+  output$rep_map <- leaflet::renderLeaflet({
+    shp <- rep_shape()
+    m <- leaflet::leaflet(options = leaflet::leafletOptions(zoomSnap = 0.25))
+    m <- leaflet::addProviderTiles(m, leaflet::providers$Esri.WorldGrayCanvas)
+    if (is.null(shp)) return(m)
+    bb <- sf::st_bbox(shp)
+    bands <- rep_nafra()
+    if (!is.null(bands) && nrow(bands) > 0L) {
+      m <- add_nafra_bands(m, bands)
+    } else {
+      cells <- tryCatch(rep_cells(), error = function(e) NULL)
+      if (!is.null(cells) && nrow(cells) > 0L) {
+        sq <- grid_cells_sf(cells, attr(cells, "step") %||% 100); fill <- grid_band_colour(cells$haz_rs)
+        m <- leaflet::addPolygons(m, data = sq, stroke = TRUE, weight = 0.6, color = fill, opacity = 0.85, fillColor = fill, fillOpacity = 0.85, popup = grid_popup(sq))
+      }
+    }
+    m <- leaflet::addPolygons(m, data = shp, fill = FALSE, color = "#BE0553", weight = 2.5, dashArray = "6 5", opacity = 1)
+    m <- leaflet::fitBounds(m, bb[["xmin"]], bb[["ymin"]], bb[["xmax"]], bb[["ymax"]])
+    leaflet::addLegend(m, position = "bottomleft", colors = c(FLOOD_BANDS$fill, "#F3F2F1"), labels = c(FLOOD_BANDS$band, "None"), title = "NaFRA2 flood risk", opacity = 0.9)
+  })
+
+  output$rep_map_note <- renderUI({
+    req(rep_area())
+    b <- rep_nafra()
+    if (!is.null(b) && nrow(b) > 0L)
+      return(tags$p(class = "app-caption", "The NaFRA2 rivers and sea bands as mapped, clipped to the area, with the area outlined. Surface water is not shown."))
+    tags$p(class = "app-caption rep-fallback", "The band polygons for this area are not available yet (pipeline notebook 39), so the map shows 100 m grid squares coloured by their NaFRA2 band. The area is outlined.")
   })
 
   area_map <- function(mode) {

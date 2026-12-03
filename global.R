@@ -133,6 +133,7 @@ RESTRICTED_SCH <- Sys.getenv("FGS_RESTRICTED_SCHEMA", unset = if (DEMO_MODE) "de
 TBL_STATEMENTS      <- paste(CAT, SCH, "fgs_statements",                 sep = ".")
 TBL_RISK_POLYGONS   <- paste(CAT, SCH, "fgs_risk_polygons",              sep = ".")
 TBL_EA_INTERSECT    <- paste(CAT, SCH, "fgs_ea_area_intersections",      sep = ".")
+TBL_AREA_NAFRA      <- paste(CAT, SCH, "ea_area_nafra_bands",            sep = ".")   # job 39: NaFRA2 band polygons clipped to each warning and alert area (GeoJSON)
 TBL_CONST_INTERSECT <- paste(CAT, SCH, "fgs_constituency_intersections", sep = ".")
 
 # Geometry source tables. The intersection tables hold the join records
@@ -259,7 +260,7 @@ CONTACT_MIN_PCT <- env_number("FGS_CONTACT_MIN_PCT", 0.01)
 # pipeline's WARNING_CONTACT_MIN_PCT in config.py (0.01 = 1%).
 # The newest change merged into this app (the pull request number and date), shown in the footer with how shared links are saved, so what is running on
 # Connect can be told from a glance. Update it with each merge to main.
-APP_BUILD <- "PR 120, 03 Dec 2026"
+APP_BUILD <- "PR 121, 03 Dec 2026"
 
 TARGET_AREA_MIN_PCT <- env_number("FGS_WARNING_CONTACT_MIN_PCT", 0.01)
 

@@ -48,12 +48,12 @@ GUIDE_TABLES <- data.frame(
             "ea_area_constituency_lookup", "mp_contact_details",
             "fgs_constituency_changes", "fgs_changes_log", "constituency_flood_situation", "mp_briefing_drafts",
             "fgs_constituency_exposure", "pipeline_health", "ea_warning_episodes",
-            "ea_rt_measure_register", "ea_rt_readings_all", "ea_rt_readings_bronze", "ea_warning_fgs_coverage", "ea_rt_measures_mapped", "ea_rt_latest", "flood_warnings_current", "ea_fw_threshold_gauge_links", "ea_area_exposure", "ea_area_overlaps", "ea_area_coverage", "constituency_flood_exposure", "exposure_grid_100m", "ea_area_sites", "ea_area_geographies", "constituency_sites", "rfg_updates", "rfg_polygons", "rfg_polygon_exposure", "rfg_polygon_constituencies", "rfg_polygon_areas", "rfg_polygon_sites", "economics_assumptions", "rfg_checks"),
-  notebook = c("01", "01", "07", "07", "03", "03", "05", "06", "04", "18", "18", "19", "20", "21", "22", "25", "09", "23", "10", "26", "16", "23", "11", "28", "35", "35", "35", "35", "34", "35", "35", "35", "36", "36", "37", "37", "37", "37", "38", "36"),
+            "ea_rt_measure_register", "ea_rt_readings_all", "ea_rt_readings_bronze", "ea_warning_fgs_coverage", "ea_rt_measures_mapped", "ea_rt_latest", "flood_warnings_current", "ea_fw_threshold_gauge_links", "ea_area_exposure", "ea_area_overlaps", "ea_area_coverage", "constituency_flood_exposure", "exposure_grid_100m", "ea_area_sites", "ea_area_geographies", "constituency_sites", "rfg_updates", "rfg_polygons", "rfg_polygon_exposure", "rfg_polygon_constituencies", "rfg_polygon_areas", "rfg_polygon_sites", "economics_assumptions", "rfg_checks", "ea_area_nafra_bands"),
+  notebook = c("01", "01", "07", "07", "03", "03", "05", "06", "04", "18", "18", "19", "20", "21", "22", "25", "09", "23", "10", "26", "16", "23", "11", "28", "35", "35", "35", "35", "34", "35", "35", "35", "36", "36", "37", "37", "37", "37", "38", "36", "39"),
   refresh = c("Each FGS issue or amendment", "Each FGS issue or amendment", "Each FGS issue", "Each FGS issue",
               "Weekly", "Weekly", "Quarterly, or after an election", "Weekly and quarterly", "Weekly",
               "Every poll", "Every poll", "Every poll", "Every poll", "Daily", "Every poll", "Every poll",
-              "Weekly", "Every 15 minutes", "Daily", "Daily", "When the mapping file changes", "Every 15 minutes", "Every poll", "Manual, when the mapping or thresholds change", "Manual, when the hazard maps or address points change", "Manual, with the table above", "Manual, with the table above", "Manual, with the table above", "Manual, after notebooks 30 to 33", "Manual, with the table above", "Manual, with the table above", "Manual, with the table above", "Every poll, all day", "Every poll, all day", "When an update is stored", "When an update is stored", "When an update is stored", "When an update is stored", "By hand; job 38 only adds missing rows", "Every poll, all day"),
+              "Weekly", "Every 15 minutes", "Daily", "Daily", "When the mapping file changes", "Every 15 minutes", "Every poll", "Manual, when the mapping or thresholds change", "Manual, when the hazard maps or address points change", "Manual, with the table above", "Manual, with the table above", "Manual, with the table above", "Manual, after notebooks 30 to 33", "Manual, with the table above", "Manual, with the table above", "Manual, with the table above", "Every poll, all day", "Every poll, all day", "When an update is stored", "When an update is stored", "When an update is stored", "When an update is stored", "By hand; job 38 only adds missing rows", "Every poll, all day", "Weekly, when the flood areas change"),
   holds = c("One row per statement: the headline and the forecast text.",
             "One row per risk polygon, flood source and day, with impact, likelihood and risk level.",
             "Each FGS shape that overlaps an EA flood warning or alert area.",
@@ -93,7 +93,8 @@ GUIDE_TABLES <- data.frame(
             "The people of each polygon inside each warning or alert area. A person in two areas of one kind is in both. Restricted schema.",
             "The critical sites inside each polygon, with their rivers and sea band. Restricted schema.",
             "The probability of each flood band and the damage per household per flood event, each low, central and high, behind the indicative expected annual damage. The damage figures are set by hand.",
-            "One row, overwritten every run: when the polling job last checked the rapid flood guidance feed and how the run ended. It shows a quiet feed from a stopped poll."),
+            "One row, overwritten every run: when the polling job last checked the rapid flood guidance feed and how the run ended. It shows a quiet feed from a stopped poll.",
+            "The NaFRA2 rivers and sea band polygons clipped to each flood warning and alert area, one row per area and band, as GeoJSON. Rivers and sea only. An area with no row has no band inside it. Open data: no addresses."),
   stringsAsFactors = FALSE
 )
 
@@ -488,8 +489,10 @@ guide_products <- function(s) {
     list(
       id = "target-area-panels", title = "Target Area page: what each panel shows", where = "Target Area",
       answers = "What does each panel on the Target Area page and the Target Areas table show, and where does its figure come from?",
-      tables = c("ea_area_exposure", "ea_area_sites", "ea_area_geographies"),
+      tables = c("ea_area_exposure", "ea_area_sites", "ea_area_geographies", "ea_area_nafra_bands"),
       steps = c(
+        "Target Area Summary, under Current Situation, is the short version: people, vulnerability, the five highest critical sites, what is in force now, the five-day forecast over the area, the NaFRA2 bands on a map and the spread of 100 m risk scores. The warning and alert links on the Overview open it, and it links on to this page. The signed up for flood warnings figure is a placeholder until that data is held.",
+        "On the summary map the bands are the NaFRA2 polygons clipped to the area (notebook 39, run weekly when the areas change). Until notebook 39 has been run for an area the map shows 100 m squares coloured by band instead, and says so.",
         "Download a one-page brief on the Target Area page for a printable page of the figures, the band split, the critical sites in a High or Medium band, who responds and the constituencies. It is a PDF, ready to print or send, and is marked restricted.",
         "Select an area for its figures, the 100 m grid inside it, its people by band, the named critical sites in a High or Medium band, and the areas that share people with it.",
         "Linked gauges on the Target Area page lists every Observed flood warning threshold that notebook 28 linked to a gauge for the area, with the gauge's newest level, how far below or above each threshold it is, the trend and a status. Select a gauge name to open River levels and flows at that gauge's station with the thresholds drawn. A reading older than three hours is shown as no recent reading.",
