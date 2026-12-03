@@ -269,71 +269,41 @@ test_that("every other tab renders from the demo data", {
   expect_equal(demo_srv$warehouse_calls, 0L)
 })
 
-test_that("POC look-back: an earlier statement is rebuilt, flagged, read-only and has no warnings", {
+test_that("Previous forecast statements: an earlier statement is rebuilt, flagged as history, and leaves the current pages alone", {
   testServer(demo_srv$server, {
     do.call(session$setInputs, demo_inputs)
     live <- situation_clean()
-    expect_null(poc_past_id())
-    expect_match(txt(output$situation_note), "Latest complete statement")
+    expect_equal(unique(live$fgs_statement_id), 4812L)
+    expect_match(txt(output$situation_note), "Current statement")
+    head_before <- txt(output$ov_headline)
 
-    session$setInputs(sit_statement = "4808", sit_min_rank = "0")
-    expect_equal(poc_past_id(), 4808L)
-    past <- situation_clean()
+    session$setInputs(statement_id = "4808")
+    past <- arch_situation()
     expect_equal(unique(past$fgs_statement_id), 4808L)
     expect_false(identical(past$fgs_worst_rank, live$fgs_worst_rank))
-    expect_true(all(is.na(past$has_active_warning)))
-    n <- txt(output$situation_note)
-    expect_match(n, "Look-back (proof of concept)", fixed = TRUE)
-    expect_match(n, "not kept for past statements")
-    expect_match(txt(output$situation_kpis), "n/a")
+    b <- txt(output$arch_banner)
+    expect_match(b, "Historic"); expect_match(b, "#4808"); expect_match(b, "not the current situation")
 
-    # The Overview and the live reviews are untouched by looking back.
-    expect_equal(txt(output$ov_headline), {session$setInputs(sit_statement = "latest"); txt(output$ov_headline)})
-    session$setInputs(sit_statement = "4808", sit_min_rank = "3")
-    session$setInputs(situation_table_rows_selected = 1L)
-    expect_false(grepl("rv_reviewed", txt(output$briefing_panel), fixed = TRUE))
-    session$setInputs(rv_reviewed = 1)
-    expect_length(review_status(), 0L)
+    # The Overview, the constituency page and the map are untouched by looking back.
+    expect_equal(txt(output$ov_headline), head_before)
+    expect_equal(unique(situation_clean()$fgs_statement_id), 4812L)
+    expect_equal(as.integer(filters()$statement_id), 4812L)
+    expect_false(grepl("4808", txt(output$ov_currency)))
   })
   expect_equal(demo_srv$warehouse_calls, 0L)
 })
 
-test_that("POC look-back: choosing the newest statement is the live table, and a bad id falls back", {
+test_that("Previous forecast statements: choosing the newest says it is the current statement, and a bad id shows nothing", {
   testServer(demo_srv$server, {
     do.call(session$setInputs, demo_inputs)
-    session$setInputs(sit_statement = "4812"); expect_null(poc_past_id())     # newest = the live table, with its warnings
-    session$setInputs(sit_statement = "99999"); expect_null(poc_past_id())
-    session$setInputs(sit_statement = "latest"); expect_null(poc_past_id())
+    session$setInputs(statement_id = "4812"); expect_match(txt(output$arch_banner), "This is the current statement")
+    session$setInputs(statement_id = "99999"); expect_null(selected_statement()); expect_null(output$arch_banner)
   })
 })
 
-test_that("POC look-back: briefing drafts for the past statement are shown when they exist", {
-  testServer(demo_srv$server, {
-    do.call(session$setInputs, demo_inputs)
-    session$setInputs(sit_statement = "4811", sit_min_rank = "3")
-    d <- situation_filtered()
-    skip_if(nrow(d) == 0L)
-    session$setInputs(situation_table_rows_selected = 1L)
-    h <- txt(output$briefing_panel)
-    expect_match(h, "briefing draft for")
-    expect_match(h, "Warnings in force at the time are not held for this statement")
-  })
-})
-
-test_that("POC look-back switches off completely with FGS_POC_FEATURES=0", {
-  env <- new.env(parent = globalenv())
+test_that("Previous forecast statements: the constituency rebuild is a proof-of-concept feature and switches off with FGS_POC_FEATURES=0", {
   consts <- load_app_constants()
-  for (n in ls(consts, all.names = TRUE)) assign(n, get(n, consts), envir = env)
-  assign("DEMO_MODE", TRUE, envir = env); assign("AUTO_REFRESH_SECONDS", 0, envir = env); assign("CACHE_TTL_SECONDS", 0, envir = env)
-  assign("POC_FEATURES", FALSE, envir = env)
   old <- setwd(app_root); on.exit(setwd(old))
-  source("app_ui.R", local = env)
-  expect_false(grepl("sit_statement", as.character(env$make_situation_tab()), fixed = TRUE))
-  assign("POC_FEATURES", TRUE, envir = env)
-  expect_true(grepl("sit_statement", as.character(env$make_situation_tab()), fixed = TRUE))
-  expect_true(grepl("POC only", as.character(env$make_situation_tab()), fixed = TRUE))
-
-  # And the server ignores a look-back request when the switch is off.
   src <- new.env(parent = globalenv())
   for (n in ls(consts, all.names = TRUE)) assign(n, get(n, consts), envir = src)
   assign("DEMO_MODE", TRUE, envir = src); assign("AUTO_REFRESH_SECONDS", 0, envir = src); assign("CACHE_TTL_SECONDS", 0, envir = src)
@@ -343,9 +313,11 @@ test_that("POC look-back switches off completely with FGS_POC_FEATURES=0", {
   source("app_server.R", local = src)
   testServer(src$server, {
     do.call(session$setInputs, demo_inputs)
-    session$setInputs(sit_statement = "4808")
-    expect_null(poc_past_id())
-    expect_match(txt(output$situation_note), "Latest complete statement")
+    session$setInputs(statement_id = "4808")
+    expect_null(arch_situation())                                          # the rebuild is off
+    expect_match(txt(output$arch_banner), "Historic")                      # the page itself, the map and the banner, still work
+    session$setInputs(statement_id = "4812")
+    expect_gt(nrow(arch_polys()), 0L)
   })
 })
 
@@ -369,7 +341,7 @@ test_that("every piece of look-back code is tagged so it can be found and remove
 test_that("a quiet statement's empty table tells the user why, not just 'no match'", {
   testServer(demo_srv$server, {
     do.call(session$setInputs, demo_inputs)
-    session$setInputs(sit_statement = "4805", sit_min_rank = "3")
+    session$setInputs(demo_scenario = "quiet", sit_min_rank = "3")
     expect_equal(nrow(situation_filtered()), 0L)
     ranks <- situation_clean()$fgs_worst_rank
     msg <- empty_situation_message(ranks, 3L)
@@ -385,7 +357,7 @@ test_that("the Guide renders on the demo server with a worked example from the d
     g <- txt(output$guide_body)
     expect_match(g, "This demonstration")
     expect_match(g, paste0("Take ", top$constituency_name), fixed = TRUE)
-    expect_match(g, "Statement look-back")
+    expect_match(g, "Previous statements: constituencies at risk")
     expect_match(g, "Demonstration, on generated data")
     expect_false(grepl("Reading the warehouse|Tables read from", g))        # a demo has no warehouse to describe
     session$setInputs(demo_scenario = "quiet")

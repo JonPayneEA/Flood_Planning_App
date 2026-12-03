@@ -1088,7 +1088,7 @@ server <- function(input, output, session) {
       return(tags$div(class = "alert alert-warning", "The latest statement could not be read. Check the pipeline status above."))
     }
     worst <- if (is.null(d$sit)) NA_integer_ else max(d$sit$fgs_worst_rank, 0L, na.rm = TRUE)
-    colour <- if (is.na(worst)) APP_PALETTE$line else if (worst == 0L) APP_PALETTE$bright else RANK_HEX[worst + 1L]
+    colour <- if (is.na(worst)) "#dee2e6" else if (worst == 0L) APP_PALETTE$bright else RANK_HEX[worst + 1L]
     tags$div(
       class = "ov-headline", style = paste0("border-left-color:", colour, ";"),
       tags$div(class = "ov-kicker",
@@ -1488,6 +1488,7 @@ server <- function(input, output, session) {
   # ---------------------------------------------------------------------------
 
   changes <- reactive({
+    data_version()                                  # a refresh re-reads it, even when the statement is the same
     sid <- sit_statement_id()
     req(!is.na(sid))
     x <- safe_fetch(fetch_changes, sid)
@@ -1499,6 +1500,7 @@ server <- function(input, output, session) {
   # there (older pipeline), which falls back to trusting an empty result. Never
   # a data gap: the panel still works without it.
   changes_log <- reactive({
+    data_version()
     sid <- sit_statement_id()
     req(!is.na(sid))
     tryCatch(fetch_changes_log(sid), error = function(e) NULL)
