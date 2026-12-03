@@ -433,7 +433,10 @@ app_masthead <- function() {
               "window.fgsCopyTimer=setTimeout(function(){window.fgsCopy(window.location.origin+window.location.pathname,'Copied app link');},4000);",
               "Shiny.setInputValue('copy_link_click',Date.now(),{priority:'event'});"),
             icon("link"), " Copy link"),
-          uiOutput("health_badge"))
+          uiOutput("health_badge"),
+          tags$button(type = "button", id = "theme_toggle", class = "btn btn-sm btn-outline-secondary theme-toggle", `aria-pressed` = "false",
+                      title = "Switch between light and dark mode",
+                      tags$span(class = "tt-light", "Dark mode"), tags$span(class = "tt-dark", "Light mode")))
       )
     )
   )
@@ -545,7 +548,7 @@ make_styleguide_tab <- function() {
 # Styles for the Warning areas pages: the band bar and chips, the figure tiles, the two-column detail and the popup table.
 areas_css <- function() {
   paste0(r"---(
-.ov-exposure { margin: 18px 0 8px; max-width: 60em; }
+.ov-exposure { margin: 18px 0 8px; }
 .ov-exposure h3 { font-size: 19px; margin: 0 0 6px; }
 .band-bar { display: flex; height: 18px; width: 200px; background: #F3F2F1; }
 .band-bar i { display: block; height: 100%; }
@@ -584,4 +587,117 @@ areas_css <- function() {
 .score-bar i { display: block; height: 100%; background: linear-gradient(90deg, #E3A9CB, #7A0E5A); }
 @media (max-width: 900px) { .kpi-row { grid-template-columns: repeat(2, 1fr); } .area-cols { grid-template-columns: 1fr; } }
 )---")
+}
+
+
+# -----------------------------------------------------------------------------
+# Readable tables, and the light/dark switch.
+# -----------------------------------------------------------------------------
+
+# Tables wrap their text instead of running columns together: a header or a cell breaks onto a second line, rows align to the top, and every
+# cell has room either side. Later than the rules above, so it wins.
+table_css <- function() {
+  r"---(
+.rep-page table, .area-grid table, .area-wide table, .area-cols table, .ov-table, table.dataTable { width: 100%; table-layout: auto; border-collapse: collapse; }
+.rep-page table th, .rep-page table td, .area-grid table:not(.dataTable) th, .area-grid table:not(.dataTable) td,
+.area-wide table:not(.dataTable) th, .area-wide table:not(.dataTable) td, .area-cols th, .area-cols td, .ov-table th, .ov-table td,
+table.dataTable thead th, table.dataTable tbody td {
+  white-space: normal; overflow-wrap: break-word; word-break: normal; vertical-align: top; line-height: 1.3; padding: 8px 14px 8px 0; text-align: left;
+}
+.rep-page table th { font-weight: 700; border-bottom: 2px solid var(--gov-text); }
+.rep-page table td { border-bottom: 1px solid var(--gov-border); }
+.rep-page table td:first-child, .rep-page table th:first-child { min-width: 9em; }
+.rep-page table td.n, .rep-page table th.n, .ov-table td.n, .ov-table th.n { text-align: right; padding-left: 14px; padding-right: 0; min-width: 4.5em; }
+.rep-page table th.n { min-width: 6em; }
+.ov-table td:last-child, .ov-table th:last-child { padding-right: 0; }
+.dataTables_wrapper table.dataTable { white-space: normal; }
+)---"
+}
+
+# Dark mode: the tokens are redefined under [data-theme="dark"], then the few colours written straight into rules are overridden. The masthead
+# stays navy in both modes. The page sets data-theme (and Bootstrap's data-bs-theme) from a saved choice, else from the browser's setting.
+dark_css <- function() {
+  r"---(
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --gov-text: #E8EDF2; --gov-secondary: #B4BFCB; --gov-border: #4A5766; --gov-grey: #1D2B3D; --gov-grey-hover: #2B3D54;
+  --gov-link: #7DBBF5; --gov-link-hover: #B5D9FA; --gov-error: #FF8A78; --gov-success: #55C98F;
+  --app-navy: #9CCBF6; --app-navy-deep: #01306C; --app-blue: #7DBBF5; --app-bright: #4AA8F5; --app-ice: #2F5A80; --app-tint: #1B2D45;
+  --app-ink: #E8EDF2; --app-muted: #B4BFCB; --app-line: #2E4059; --app-line-strong: #4C6482; --app-bg: #0D1623; --app-surface: #142238;
+  --bs-body-bg: #0D1623; --bs-body-color: #E8EDF2; --bs-link-color: #7DBBF5;
+}
+[data-theme="dark"] body, [data-theme="dark"] .app-context, [data-theme="dark"] .app-nav { background: #0D1623; color: var(--gov-text); }
+[data-theme="dark"] .app-masthead { background: #01306C; }
+[data-theme="dark"] a { color: var(--gov-link); }
+[data-theme="dark"] .app-nav a { color: var(--gov-text); }
+[data-theme="dark"] .selectize-input, [data-theme="dark"] .form-control, [data-theme="dark"] .form-select, [data-theme="dark"] .selectize-dropdown
+  { background-color: #142238; color: var(--gov-text); border-color: var(--gov-text); }
+[data-theme="dark"] .selectize-input > input { color: var(--gov-text); }
+[data-theme="dark"] .btn-outline-secondary { background: var(--gov-grey); color: var(--gov-text); box-shadow: 0 2px 0 #000; }
+[data-theme="dark"] .btn-primary { background: #1F6FBF; border-color: #1F6FBF; color: #FFFFFF; box-shadow: 0 2px 0 #01306C; }
+[data-theme="dark"] .masthead-meta .btn-outline-secondary { background: transparent; color: #FFFFFF; box-shadow: none; }
+[data-theme="dark"] .masthead-meta .btn-outline-secondary:hover { background: #FFFFFF; color: #01306C; }
+[data-theme="dark"] .band-bar, [data-theme="dark"] .score-bar { background: #22344B; border-color: var(--gov-border); }
+[data-theme="dark"] .band-legend i { border-color: var(--gov-border); }
+[data-theme="dark"] .kpi-row > div { border-top-color: var(--app-bright); }
+[data-theme="dark"] .kpi-row span, [data-theme="dark"] .app-caption, [data-theme="dark"] .text-muted { color: var(--gov-secondary) !important; }
+[data-theme="dark"] .area-cols th, [data-theme="dark"] .area-grid table th, [data-theme="dark"] .area-wide table th, [data-theme="dark"] .responder-table th { border-bottom-color: var(--gov-text); }
+[data-theme="dark"] .area-cols td, [data-theme="dark"] .area-grid table td, [data-theme="dark"] .area-wide table td, [data-theme="dark"] .responder-table td, [data-theme="dark"] .popup-figs td { border-bottom-color: var(--gov-border); }
+[data-theme="dark"] .health-ok   { color: #8EDB9A; background: #12301C; }
+[data-theme="dark"] .health-warn { color: #F2C16B; background: #35260A; }
+[data-theme="dark"] .health-fail { color: #FF9B9B; background: #3A1414; }
+[data-theme="dark"] .stale-bad  { background: #3A1414; color: #FFC9C9; }
+[data-theme="dark"] .stale-warn { background: #35260A; color: #FFE0A8; }
+[data-theme="dark"] .changes-strip .chg-up { color: #FF8A78; }
+[data-theme="dark"] .changes-strip .chg-down { color: #7BD88F; }
+[data-theme="dark"] .ov-day, [data-theme="dark"] .rep-status { background: var(--gov-grey); }
+[data-theme="dark"] table.dataTable, [data-theme="dark"] table.dataTable tbody tr, [data-theme="dark"] table.dataTable tbody td { background: transparent !important; color: var(--gov-text); }
+[data-theme="dark"] table.dataTable tbody tr:hover td { background: var(--gov-grey) !important; }
+[data-theme="dark"] .dataTables_wrapper .dataTables_info, [data-theme="dark"] .dataTables_wrapper .dataTables_length, [data-theme="dark"] .dataTables_wrapper .dataTables_filter,
+[data-theme="dark"] .dataTables_wrapper .dataTables_paginate .paginate_button { color: var(--gov-text) !important; }
+[data-theme="dark"] .dataTables_wrapper .dataTables_paginate .paginate_button.current { background: var(--gov-grey) !important; border-color: var(--gov-border) !important; }
+[data-theme="dark"] .dataTables_wrapper input, [data-theme="dark"] .dataTables_wrapper select { background: #142238; color: var(--gov-text); border: 1px solid var(--gov-border); }
+[data-theme="dark"] .leaflet-popup-content-wrapper, [data-theme="dark"] .leaflet-popup-tip, [data-theme="dark"] .leaflet-control, [data-theme="dark"] .info.legend
+  { background: #142238; color: var(--gov-text); }
+[data-theme="dark"] .leaflet-control a { color: var(--gov-text); }
+[data-theme="dark"] .modal-content, [data-theme="dark"] .dropdown-menu, [data-theme="dark"] .card { background: #142238; color: var(--gov-text); }
+[data-theme="dark"] .econ-notes-body pre, [data-theme="dark"] pre { background: #142238; color: var(--gov-text); }
+[data-theme="dark"] .selectize-control.single .selectize-input, [data-theme="dark"] .selectize-control .selectize-input, [data-theme="dark"] .selectize-input.full,
+[data-theme="dark"] .selectize-control.single .selectize-input.input-active { background-color: #142238 !important; color: var(--gov-text) !important; }
+[data-theme="dark"] .selectize-control.single .selectize-input .item, [data-theme="dark"] .selectize-input input, [data-theme="dark"] .selectize-input input::placeholder { color: var(--gov-text) !important; }
+[data-theme="dark"] .selectize-dropdown .option { color: var(--gov-text); }
+[data-theme="dark"] .selectize-dropdown .active { background: #1F6FBF; color: #FFFFFF; }
+.fc-day small, .fc-day .fc-matrix { color: inherit !important; }
+[data-theme="dark"] div.stat-card .stat-num, [data-theme="dark"] div.stat-card .stat-num.accent { color: var(--gov-text); }
+.theme-toggle { display: inline-flex; align-items: center; gap: 6px; }
+.theme-toggle .tt-dark { display: none; }
+[data-theme="dark"] .theme-toggle .tt-light { display: none; }
+[data-theme="dark"] .theme-toggle .tt-dark { display: inline; }
+)---"
+}
+
+# Runs in the head, before the page is drawn, so there is no flash of the wrong mode. A saved choice wins, else the browser's setting.
+theme_js <- function() {
+  r"---(
+(function () {
+  var KEY = 'fgs-theme';
+  function saved() { try { return localStorage.getItem(KEY); } catch (e) { return null; } }
+  function apply(mode) {
+    var r = document.documentElement;
+    r.setAttribute('data-theme', mode); r.setAttribute('data-bs-theme', mode);
+    var b = document.getElementById('theme_toggle');
+    if (b) { b.setAttribute('aria-pressed', mode === 'dark' ? 'true' : 'false'); }
+  }
+  var start = saved() || (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  apply(start);
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('#theme_toggle');
+    if (!b) { return; }
+    var next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    try { localStorage.setItem(KEY, next); } catch (err) { }
+    apply(next);
+  });
+  document.addEventListener('DOMContentLoaded', function () { apply(document.documentElement.getAttribute('data-theme') || start); });
+})();
+)---"
 }
