@@ -384,7 +384,7 @@ exp_email_table <- function(b) {
   d[order(-worst_rank, constituency_name), .(
     Constituency = constituency_name, MP = mp_name, `To (MP email)` = mp_email, Subject = subject, Body = body,
     `Constituency ID` = constituency_id, Nation = nation_label(constituency_id), `Statement` = statement_id, `Worst risk` = worst_level,
-    `On` = format(as.Date(worst_date), "%Y-%m-%d"),
+    `On` = ifelse(is.na(worst_date) | !nzchar(as.character(worst_date)), "", format(as.Date(worst_date), "%Y-%m-%d")),
     Escalated = data.table::fifelse(is.na(is_escalation), "", data.table::fifelse(as.logical(is_escalation), "Yes", "No")),
     `Warning in force` = data.table::fifelse(is.na(has_active_warning), "", data.table::fifelse(as.logical(has_active_warning), "Yes", "No")),
     Status = status)]
