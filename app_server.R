@@ -1162,8 +1162,8 @@ server <- function(input, output, session) {
   output$ov_exposure <- renderUI({
     s <- tryCatch(ov_exposure_data(), error = function(e) NULL)
     if (is.null(s) || nrow(s) == 0L) return(NULL)
-    # Rounded to the nearest 10 from 100 upwards. Below 100 the figure is shown as it is: rounding 2 people to "about 0" contradicts the Target Area page.
-    n <- function(v) { v <- as.numeric(v); formatC(ifelse(v < 100, round(v), round(v, -1L)), format = "d", big.mark = ",") }
+    # Rounded to the nearest 10 from 50 upwards. Below 50 the figure is shown as it is: rounding 2 people to "about 0" contradicts the Target Area page.
+    n <- function(v) { v <- as.numeric(v); formatC(ifelse(v < 50, round(v), round(v, -1L)), format = "d", big.mark = ",") }
     line <- function(r) {
       what <- if (r$kind == "flood_warning") "flood warning" else "flood alert"
       tags$li(sprintf("In the %d %s area%s in force: about %s people in about %s households, of whom about %s are in a High or Medium band for rivers and the sea.%s",
@@ -1173,7 +1173,7 @@ server <- function(input, output, session) {
     tags$div(class = "ov-exposure",
       tags$h3("Who is in these areas"),
       tags$ul(lapply(seq_len(nrow(s)), function(i) line(s[i, ]))),
-      tags$p(class = "app-caption", "Counted from the address points inside each area. Warnings are counted against warnings and alerts against alerts. People in more than one area are counted once, and figures of 100 or more are rounded to the nearest 10. Rivers and the sea only."))
+      tags$p(class = "app-caption", "Counted from the address points inside each area. Warnings are counted against warnings and alerts against alerts. People in more than one area are counted once, and figures of 50 or more are rounded to the nearest 10. Rivers and the sea only."))
   })
 
   output$ov_outlook <- renderUI({
@@ -3465,7 +3465,22 @@ server <- function(input, output, session) {
   })
   rep_shape <- reactive({ id <- rep_area(); req(id); tryCatch(fetch_area_shape(id), error = function(e) NULL) })
   rep_cells <- reactive({ shp <- rep_shape(); req(shp); cells_for_shape(shp) })
-  rep_nafra <- reactive({ id <- rep_area(); req(id); tryCatch(fetch_area_nafra(id), error = function(e) NULL) })
+  # NULL when there are no polygons for the area. The reason is kept so the page can say why it fell back to the grid (a permission or missing table is not the same as an area job 39 did not cover).
+  rep_nafra_why <- reactiveVal("")
+  rep_nafra <- reactive({
+    id <- rep_area(); req(id)
+    tryCatch({
+      r <- fetch_area_nafra(id)
+      if (is.null(r)) {
+        n <- tryCatch(db_query(sprintf("SELECT COUNT(DISTINCT area_id) AS n FROM %s", TBL_AREA_NAFRA))$n[1L], error = function(e) NA)
+        rep_nafra_why(if (is.na(n)) "The table could not be read." else sprintf("The table holds %s areas and none of them is this one.", format(n, big.mark = ",")))
+      } else rep_nafra_why("")
+      r
+    }, error = function(e) {
+      rep_nafra_why(paste("The table could not be read:", substr(gsub("\\s+", " ", conditionMessage(e)), 1L, 160L)))
+      NULL
+    })
+  })
   rep_sites <- reactive({ id <- rep_area(); req(id); tryCatch(fetch_area_sites(id), error = function(e) NULL) })
 
   output$rep_empty <- renderUI({
@@ -3582,7 +3597,8 @@ server <- function(input, output, session) {
     b <- rep_nafra()
     if (!is.null(b) && nrow(b) > 0L)
       return(tags$p(class = "app-caption", "The NaFRA2 rivers and sea bands as mapped, clipped to the area, with the area outlined. Surface water is not shown."))
-    tags$p(class = "app-caption rep-fallback", "The band polygons for this area are not available yet (pipeline notebook 39), so the map shows 100 m grid squares coloured by their NaFRA2 band. The area is outlined.")
+    tags$p(class = "app-caption rep-fallback", "The band polygons for this area are not available yet (pipeline notebook 39), so the map shows 100 m grid squares coloured by their NaFRA2 band. The area is outlined.",
+      if (nzchar(rep_nafra_why())) tags$span(class = "rep-why", paste("", rep_nafra_why())))
   })
 
   area_map <- function(mode) {
