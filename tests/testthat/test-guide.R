@@ -32,7 +32,7 @@ test_that("every section has the fields its card needs, and ids are unique", {
 
 test_that("every app tab that shows a product has an entry in the Guide", {
   where <- vapply(guide_env$guide_products(settings()), function(p) p$where, character(1))
-  expect_true(all(c("Overview", "FGS Interrogator", "Constituency situation", "Exposure history") %in% where))
+  expect_true(all(c("Overview", "Constituency situation", "Previous forecasts", "River and Tidal Levels", "LRF Situation", "Exposure history") %in% where))
 })
 
 # ---- truth ------------------------------------------------------------------------
@@ -117,9 +117,9 @@ test_that("the body renders every section, and every contents link has a target"
 
 test_that("the look-back and demonstration sections appear only when those modes are on", {
   live <- html(guide_env$guide_body_ui(settings(poc = FALSE, demo = FALSE)))
-  expect_false(grepl("Statement look-back", live)); expect_false(grepl("This demonstration", live))
+  expect_false(grepl("Previous statements: constituencies at risk", live)); expect_false(grepl("This demonstration", live))
   poc <- html(guide_env$guide_body_ui(settings(poc = TRUE, demo = FALSE)))
-  expect_match(poc, "Statement look-back"); expect_match(poc, "POC only"); expect_false(grepl("This demonstration", poc))
+  expect_match(poc, "Previous statements: constituencies at risk"); expect_match(poc, "POC only"); expect_false(grepl("This demonstration", poc))
   demo <- html(guide_env$guide_body_ui(settings(poc = FALSE, demo = TRUE)))
   expect_match(demo, "This demonstration"); expect_match(demo, "example.invalid")
 })

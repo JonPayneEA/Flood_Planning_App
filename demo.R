@@ -1213,7 +1213,31 @@ fetch_threshold_board <- function() {
   data.table(measure_uri = sprintf("demo:measure:%d", 1:14), target_area = d$area_id[k], type = ifelse(seq_len(14L) %% 5 == 0, "ACTCON", "RES"), label_prefix = "RES FW",
              value_in_measure_unit = thr, unit_name = "mAOD", unit_match = "match", link_status = "linked", last_value = last,
              last_time = now - sample(c(300, 900, 1200, 600), 14L, TRUE), value_3h_ago = round(last - c(0.12, -0.05, 0.2, 0.0, 0.15, 0.1, 0.02, -0.1, 0.08, 0.05, 0, 0.3, 0.06, 0.25), 2),
-             gauge_station = sprintf("%s gauge", sub(" at .*", "", d$area_name[k])), gauge_river = sub(" at .*", "", d$area_name[k]))
+             gauge_station = sprintf("%s gauge", sub(" at .*", "", d$area_name[k])), gauge_river = sub(" at .*", "", d$area_name[k]),
+             max_24h = round(last + c(0.3, 0.1, 0.25, 0.05, 0.2, 0.15, 0.1, 0.0, 0.12, 0.08, 0.02, 0.4, 0.1, 0.3), 2),
+             gauge_qualifier = ifelse(seq_len(14L) %% 4 == 0, "Tidal Level", "Stage"))
+}
+
+# Demo traces for the last 24 hours: hourly levels that end at the gauge's newest level. Invented, for the demonstration only.
+fetch_level_traces <- function(measure_uris) {
+  b <- fetch_threshold_board()
+  b <- b[measure_uri %in% measure_uris]
+  if (nrow(b) == 0L) return(data.table(measure_uri = character(), hour = as.POSIXct(character(), tz = "UTC"), value = numeric()))
+  now <- as.POSIXct(format(Sys.time(), "%Y-%m-%d %H:00:00", tz = "UTC"), tz = "UTC")
+  rbindlist(lapply(seq_len(nrow(b)), function(i) {
+    set.seed(sum(utf8ToInt(b$measure_uri[i])))
+    h <- 0:23
+    v <- b$last_value[i] - (23 - h) * (b$last_value[i] - b$value_3h_ago[i]) / 3 / 4 + rnorm(24L, 0, 0.02)
+    data.table(measure_uri = b$measure_uri[i], hour = now - (23 - h) * 3600, value = round(v, 2))
+  }))
+}
+
+# Demo boundaries for the areas in force, for the icons on the Overview map.
+fetch_area_shapes <- function(area_ids) {
+  a <- demo_ea_areas()
+  i <- match(unique(area_ids), a$table$ea_area_code); i <- i[!is.na(i)]
+  if (length(i) == 0L) return(NULL)
+  sf::st_sf(ea_area_code = a$table$ea_area_code[i], geometry = sf::st_geometry(a$geom4326)[i], crs = 4326)
 }
 
 # Demo assumptions: the probabilities as the app expects them, and invented damage figures so the pound figures can be seen working. NOT real figures.

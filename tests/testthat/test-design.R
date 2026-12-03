@@ -80,3 +80,28 @@ test_that("the plain tables on the Target Area page are styled where they sit, n
   expect_match(css, ".area-wide table:not(.dataTable)", fixed = TRUE)
   expect_match(css, ".area-grid td.n", fixed = TRUE)                       # numbers right-aligned there too
 })
+
+
+test_that("the navigation puts the current situation first, in the agreed order, and history apart", {
+  secs <- app_sections(FALSE, TRUE)
+  expect_equal(secs[[1L]]$label, "Current Situation")
+  expect_equal(vapply(secs[[1L]]$views, function(v) v$label, ""),
+               c("Overview", "Rapid Flood Guidance", "Constituency Situation", "LRF Situation", "River and Tidal Levels"))
+  expect_false(any(vapply(secs, function(s) identical(s$label, "Constituencies and briefings"), logical(1))))   # no longer a main item
+  expect_false("Now" %in% vapply(secs, function(s) s$label, ""))
+  hist <- secs[[which(vapply(secs, function(s) s$id, "") == "history")]]
+  expect_true("Previous forecasts" %in% vapply(hist$views, function(v) v$value, ""))
+  expect_false("Previous forecasts" %in% vapply(secs[[1L]]$views, function(v) v$value, ""))   # earlier statements are not in the current section
+  expect_false("FGS Interrogator" %in% app_view_values(TRUE)); expect_false("Gauges near thresholds" %in% app_view_values(TRUE))
+})
+
+test_that("the masthead carries the NFWS logo with a text alternative", {
+  expect_true(file.exists(file.path(app_root, "www", "nfws-logo.png")))
+  w <- getwd(); on.exit(setwd(w)); setwd(app_root)
+  html <- as.character(app_logo())
+  expect_match(html, "nfws-logo.png", fixed = TRUE)
+  expect_match(html, "alt=\"NFWS", fixed = FALSE)
+  css <- paste(readLines(file.path(app_root, "design.R"), warn = FALSE), collapse = "\n")
+  expect_match(css, ".masthead-brand .nfws-logo", fixed = TRUE)
+  expect_match(css, "max-width: 40.0525em) { .masthead-brand .nfws-logo", fixed = TRUE)   # smaller on a narrow screen
+})

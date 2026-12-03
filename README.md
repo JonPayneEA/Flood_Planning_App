@@ -6,13 +6,28 @@ to Posit Connect. It only reads: nothing is written back to the warehouse.
 
 Tabs:
 
-- **Overview**: the latest statement at a glance (headline, counts at Medium or
-  above, escalations, the five-day outlook, constituencies to watch, what changed).
-- **FGS Interrogator**: the map and filters, with the flood warning and alert
-  areas under the forecast listed beneath ("Affected Target Areas").
-- **Constituency situation**: one row per constituency (forecast, areas under the
-  forecast, warnings in force, MP) with the MP briefing draft, and a statement
-  look-back (proof of concept).
+Current Situation (what is happening now; built on the newest Flood Guidance Statement and the latest observations):
+
+- **Overview**: the current statement's headline, the five-day outlook, the alerts and warnings in
+  force (counts, who is in those areas, and a list whose Target Area names link to their pages), and
+  the forecast map. The map shows the current statement only. Alerts and warnings in force are drawn
+  as their icon at the centre of each Target Area, not as polygons. Beside the map, "Target Areas under
+  the forecast" lists the areas the forecast polygons reach.
+- **Rapid Flood Guidance**: the Flood Forecasting Centre's rapid flooding guidance and what lies under it.
+- **Constituency Situation**: one row per constituency (forecast, areas under the forecast, warnings in
+  force, MP), constituencies to watch, what changed since the previous statement, and the MP briefing
+  drafts, each downloadable as a PDF, with all drafts as one mail-merge CSV.
+- **LRF Situation**: a placeholder. The Local Resilience Forum data are not in the pipeline yet.
+- **River and Tidal Levels**: observed levels at the gauges linked to flood warning thresholds, with
+  trend, nearest threshold and the last 24 hours. Observed data only: there are no forecast levels.
+
+History holds earlier statements and past situations, so they are never mixed into the above:
+
+- **Previous forecast statements**: an earlier Flood Guidance Statement, its map and its constituencies.
+- **Warning history**, **EA Area history**, **Constituency history**, **Warnings vs FGS**.
+
+Other tabs:
+
 - **Exposure history**: how often each constituency has been at each risk level.
 - **Warnings vs FGS**: for each alert and warning, whether an FGS polygon covered its
   area and whether that forecast was issued before, on the day or after, and the share
@@ -274,7 +289,7 @@ Anything that exists only because this is a proof of concept is tagged
 
 | Feature | Where | What it does |
 |---|---|---|
-| **Statement look-back** | Constituency situation tab, "Statement" picker | Shows an earlier statement's constituency table, so a quiet day today can still be compared with a busier one. |
+| **Statement look-back** | Previous forecast statements (History), the constituencies table | Shows an earlier statement's constituency table, so a quiet day today can still be compared with a busier one. |
 
 How the look-back works, and what it cannot do:
 
@@ -292,7 +307,7 @@ How the look-back works, and what it cannot do:
 - **MP details are today's**, matched to constituencies on a normalised name.
 - Briefing drafts come from `mp_briefing_drafts`, which keeps older statements'
   batches as history. Reviews can only be recorded against the live batch.
-- The Overview always shows the latest statement, whatever is picked here.
+- The Overview always shows the current (newest imported) statement. Earlier statements are under History.
 - `FGS_CONTACT_MIN_PCT` (default `0.01`) should match the pipeline's
   `config.py`, so a rebuilt table counts polygons the same way.
 
@@ -378,8 +393,8 @@ added after the older rules in `app_ui.R`, so it overrides them one component at
 time. Colour tokens are in `GOV_COLOURS`; `tests/testthat/test-design.R` checks their
 contrast. The FGS risk colours are not touched.
 
-Navigation is a masthead, five sections (Now, Constituencies and briefings, Observed,
-History, Help) and a row of views for the section you are in. `APP_SECTIONS` is the one
+Navigation is a masthead carrying the NFWS logo, and sections (Current Situation, Target Areas, Observed,
+History, Exports, Help) and a row of views for the section you are in. `APP_SECTIONS` is the one
 list of what sits where. The views are the same `tabPanel`s as before, and Shiny's own
 tab strip is hidden: the links click it, so `input$main_tabs`, bookmarked links and the
 server code are unchanged. Adding a view means adding its `tabPanel` in `app_ui.R` and
@@ -534,7 +549,7 @@ Pipeline products (FGS_Notebooks jobs 18 to 22), all plain tables:
 | Table | Used for |
 |---|---|
 | `pipeline_health` | Status badge in the header; click for each check. |
-| `fgs_constituency_changes` | "Since the previous statement" strip on the Interrogator and the Overview. Follows the statement picker. |
+| `fgs_constituency_changes` | "Changed since the previous statement" on Constituency Situation, for the statement the constituency figures are built on. |
 | `fgs_changes_log` | Says whether notebook 18 compared a statement, and the headline counts for both statements. Optional: the app works without it. |
 | `constituency_flood_situation` | Constituency situation tab: one row per constituency. Always the pipeline's latest complete statement. |
 | `mp_briefing_drafts` | Briefing draft shown when a constituency row is selected. Read only: nothing is sent. |

@@ -105,16 +105,14 @@ test_that("an unreadable health table says so instead of showing a healthy badge
   })
 })
 
-test_that("the changes strip groups by constituency and links to the map", {
+test_that("the changes list groups by constituency and links to the map", {
   env <- make_server_env()
   testServer(env$server, {
     do.call(session$setInputs, base_inputs)
-    h <- html_of(output$changes_strip)
-    expect_match(h, "1 up")
-    expect_match(h, "1 down")
+    h <- html_of(output$sit_changes)
+    expect_match(h, "<strong>1</strong> up, <strong>1</strong> down")
     expect_match(h, "goto_constituency")
     expect_equal(lengths(regmatches(h, gregexpr("Alpha", h))), 1L)     # one row for Alpha, not two
-    expect_match(h, "\\+1 more")
   })
 })
 
@@ -256,11 +254,11 @@ test_that("in the live app the briefing review buttons do nothing and are not sh
 test_that("a map layer that errors cannot leave the spinner on, and the reason is shown", {
   # The failure behind a map that "always spins": a layer's query or geometry parse
   # throws, the observer stops partway, and its busy flag is never cleared.
-  env <- make_server_env(list(fetch_ea_geometry = function(...) stop("geometry parse failed")))
+  env <- make_server_env(list(fetch_risk_polygons = function(...) stop("geometry parse failed"),
+                              fetch_area_shapes = function(...) stop("boundaries failed")))
   testServer(env$server, {
-    do.call(session$setInputs, c(base_inputs, list(layer_ea_areas = TRUE, layer_polygons = TRUE)))
+    do.call(session$setInputs, c(base_inputs, list(layer_polygons = TRUE, layer_inforce = TRUE, inforce_severe = TRUE, inforce_warning = TRUE, inforce_alert = TRUE)))
     session$setInputs(day_index = "2")                     # a change that makes every layer re-fetch
-    expect_false(busy_ea())
     expect_false(busy_polygons())
     expect_false(busy_const())
   })
@@ -288,13 +286,12 @@ test_that("a missing changes table is explained on screen, not silently dropped"
   env <- make_server_env(list(fetch_changes = function(sid) stop(missing_changes)))
   testServer(env$server, {
     do.call(session$setInputs, base_inputs)
-    expect_match(html_of(output$changes_strip), "Change tracking unavailable")
-    expect_match(html_of(output$changes_strip), "fgs_constituency_changes")
-    expect_match(html_of(output$changes_strip), "notebook 18")
-    expect_match(html_of(output$ov_changes), "Change tracking unavailable")
-    expect_false(grepl("No change", html_of(output$ov_changes)))                # not claimed as 'no change'
+    expect_match(html_of(output$sit_changes), "Change tracking unavailable")
+    expect_match(html_of(output$sit_changes), "fgs_constituency_changes")
+    expect_match(html_of(output$sit_changes), "notebook 18")
+    expect_false(grepl("No change", html_of(output$sit_changes)))                # not claimed as 'no change'
     expect_match(html_of(output$data_gaps_banner), "fgs_constituency_changes \\(pipeline notebook 18\\)")
-    expect_match(html_of(output$data_gaps_banner), "Refresh statements")
+    expect_match(html_of(output$data_gaps_banner), "Check for a new statement")
   })
 })
 
@@ -319,7 +316,7 @@ test_that("Refresh clears the gaps, and they reappear only if still missing", {
     built <<- TRUE
     session$setInputs(refresh_data = 1)
     expect_null(output$data_gaps_banner)
-    expect_match(html_of(output$changes_strip), "1 up")
+    expect_match(html_of(output$sit_changes), "<strong>1</strong> up")
   })
 })
 
@@ -333,7 +330,7 @@ test_that("an unreachable warehouse is not reported as a missing table", {
   testServer(env$server, {
     do.call(session$setInputs, base_inputs)
     expect_null(output$data_gaps_banner)
-    expect_match(html_of(output$changes_strip), "could not be loaded")
+    expect_match(html_of(output$sit_changes), "could not be loaded")
   })
 })
 
@@ -344,7 +341,7 @@ test_that("the console names the fetch that failed, once, not 'fn'", {
     testServer(env$server, {
       do.call(session$setInputs, base_inputs)
       session$setInputs(statement_id = "6"); session$setInputs(statement_id = "7")      # switch back and forth
-      invisible(html_of(output$changes_strip))
+      invisible(html_of(output$sit_changes))
     }),
     message = function(m) { msgs <<- c(msgs, conditionMessage(m)); invokeRestart("muffleMessage") })
   failed <- grep("failed:", msgs, value = TRUE)
@@ -353,22 +350,17 @@ test_that("the console names the fetch that failed, once, not 'fn'", {
   expect_lte(sum(grepl("fetch_changes failed", failed)), 1L)                 # logged once, however often it is asked
 })
 
-test_that("the look-back still works when the changes table is missing", {
-  env <- make_server_env(list(
-    fetch_changes = function(sid) stop(missing_changes),
-    fetch_all_constituencies = function() data.table(constituency_id = c("c1", "c2"), constituency_name = c("Alpha", "Beta")),
-    fetch_mp_lookup = function() data.table(constituency_name = "Alpha", mp_name = "A MP", mp_party = "P", mp_email = "e", mp_phone = "t"),
-    fetch_constituency_intersections = function(sid) data.table(constituency_id = "c1", constituency_name = "Alpha",
-      forecast_date = "2026-10-02", day_index = 1L, source = "river", risk_level = "Medium", intersection_pct = 1)))
+test_that("the Constituency Situation page stays on the current statement, whatever statement the History picker holds", {
+  env <- make_server_env()
   testServer(env$server, {
     do.call(session$setInputs, modifyList(base_inputs, list(sit_min_rank = "0")))
-    session$setInputs(sit_statement = "6")
-    expect_equal(poc_past_id(), 6L)
-    s <- situation_clean()
-    expect_equal(nrow(s), 2L)
-    expect_equal(s[constituency_id == "c1", fgs_worst_rank], 3L)
-    expect_true(all(is.na(s$fgs_escalated)))                                  # unknown, not 'none'
-    expect_match(html_of(output$situation_kpis), "n/a")
+    cur <- current_statement()
+    session$setInputs(statement_id = "6")                                 # an earlier statement picked under History
+    expect_equal(as.integer(selected_statement()$statement_id), 6L)
+    expect_equal(as.integer(current_statement()$statement_id), as.integer(cur$statement_id))
+    expect_equal(sit_statement_id(), 7L)                                  # the table the page shows is still the current statement's
+    expect_equal(unique(situation_clean()$fgs_statement_id), 7L)
+    expect_equal(as.integer(filters()$statement_id), as.integer(cur$statement_id))   # and so is the map
   })
 })
 
@@ -400,7 +392,7 @@ changes_text <- function(log) {
   out <- NULL
   testServer(env$server, {
     do.call(session$setInputs, base_inputs)
-    out <<- c(ov = html_of(output$ov_changes), strip = html_of(output$changes_strip))
+    out <<- c(ov = html_of(output$sit_changes))
   })
   out
 }
@@ -408,13 +400,12 @@ changes_text <- function(log) {
 test_that("a logged comparison with no differences says nothing moved, and against what", {
   t <- changes_text(log_row(0L))
   expect_match(t[["ov"]], "No change since statement #6 \\(issued Wed 14 Oct 09:30, Thu 15 to Sun 18\\)")
-  expect_match(t[["strip"]], "No change since statement #6")
 })
 
 test_that("no log row means the comparison has not run, and the panel says so", {
   t <- changes_text(log_row()[0])
   expect_match(t[["ov"]], "Not yet compared with statement #6")
-  expect_match(t[["strip"]], "Notebook 18 has not run")
+  expect_match(t[["ov"]], "Notebook 18 has not run")
   expect_false(grepl("No change since", t[["ov"]]))
 })
 
@@ -426,7 +417,7 @@ test_that("an unavailable log table falls back to trusting the empty result, wit
   env <- make_server_env(list(fetch_changes = no_changes, fetch_changes_log = function(sid) stop(sub("fgs_constituency_changes", "fgs_changes_log", missing_changes))))
   testServer(env$server, {
     do.call(session$setInputs, base_inputs)
-    expect_match(html_of(output$ov_changes), "No change since statement #6")
+    expect_match(html_of(output$sit_changes), "No change since statement #6")
     expect_false(any(grepl("fgs_changes_log", html_of(output$data_gaps_banner))))
   })
 })
@@ -476,7 +467,6 @@ test_that("the Overview shows 30 to none beside a no-change result, and nothing 
   t <- changes_text(lg)
   expect_match(t[["ov"]], "No change since statement #6")
   expect_match(t[["ov"]], "30 in statement #6, none in this one")
-  expect_match(t[["strip"]], "30 in statement #6, none in this one")
   expect_false(grepl("forecast risk: ", changes_text(log_row(0L))[["ov"]]))       # an older log: no counts line
 })
 
@@ -627,7 +617,6 @@ test_that("the EA area filter on Gauge value keeps a gauge's whole value across 
     expect_setequal(gv_data()$measure_uri, c("g1", "g2", "g3"))
     session$setInputs(gv_ea = "Nowhere")
     expect_equal(nrow(gv_data()), 0L)
-    expect_equal(gv_value_of(c("g1", "g2")), round(all_g$split_central[match(c("g1", "g2"), all_g$measure_uri)]))   # the board is not narrowed by the filter
   })
 })
 
@@ -768,4 +757,69 @@ test_that("a missing coverage table is named on screen", {
     expect_match(html_of(output$cov_note), "ea_warning_fgs_coverage")
     expect_match(html_of(output$cov_note), "notebook 26")
   })
+})
+
+
+# ---- Current means current ------------------------------------------------------------------------------------------------------
+
+test_that("the Current Situation pages are built on the newest imported statement and nothing older", {
+  env <- make_server_env()
+  testServer(env$server, {
+    do.call(session$setInputs, base_inputs)
+    expect_equal(as.integer(current_statement()$statement_id), 7L)
+    expect_equal(situation_alignment(), "same")
+    expect_equal(unique(ov_data()$sit$fgs_statement_id), 7L)
+    expect_equal(as.integer(filters()$statement_id), 7L)                   # the map
+    expect_match(html_of(output$ov_currency), "Flood Guidance Statement #7")
+    expect_match(html_of(output$ov_headline), "#7")
+    expect_false(grepl("still being prepared", html_of(output$ov_currency)))
+    expect_match(output$data_asof$html, "Current statement #7")            # the masthead names the current statement
+  })
+})
+
+test_that("when the newest statement has no constituency figures yet, the page says so and shows no older figures beside it", {
+  behind <- function() { d <- fake$situation(); d[, `:=`(fgs_statement_id = 6L, fgs_issued_at = "2026-10-14T09:30:00")]; d }
+  env <- make_server_env(list(fetch_situation = behind))
+  testServer(env$server, {
+    do.call(session$setInputs, base_inputs)
+    expect_equal(as.integer(current_statement()$statement_id), 7L)
+    expect_equal(situation_alignment(), "behind")
+    expect_null(ov_data()$sit)                                             # the previous statement's table is not used on the Overview
+    expect_match(html_of(output$ov_outlook), "still being prepared")
+    h <- html_of(output$ov_headline)
+    expect_match(h, "#7"); expect_match(h, "not yet available")            # the headline is the new statement's; the figure that needs the table waits
+    expect_match(html_of(output$ov_currency), "still being prepared")
+    n <- html_of(output$situation_note)
+    expect_match(n, "Statement #7"); expect_match(n, "still being processed"); expect_match(n, "#6")   # the constituency page names both
+    expect_equal(as.integer(filters()$statement_id), 7L)                   # and the map stays on the current statement
+    expect_no_error(session$setInputs(layer_const_risk = TRUE))            # the constituency risk layer is held back, not drawn from #6
+  })
+})
+
+test_that("drafts built for a different statement than the constituency table are not shown beside it", {
+  other <- function(statement_id = NULL) { b <- fake$briefings(); b[, statement_id := 6L]; b }
+  env <- make_server_env(list(fetch_briefing_drafts = other))
+  testServer(env$server, {
+    do.call(session$setInputs, base_inputs)
+    session$setInputs(situation_table_rows_selected = 1L)
+    h <- html_of(output$briefing_panel)
+    expect_match(h, "briefing drafts held are for statement #6")
+    expect_false(grepl("Status:", h))
+  })
+})
+
+test_that("the Previous forecast statements page says it is history, and the current page does not offer an earlier statement", {
+  env <- make_server_env()
+  testServer(env$server, {
+    do.call(session$setInputs, base_inputs)
+    expect_match(html_of(output$arch_banner), "This is the current statement")           # the picker starts on the newest
+    session$setInputs(statement_id = "6")
+    b <- html_of(output$arch_banner)
+    expect_match(b, "Historic"); expect_match(b, "#6"); expect_match(b, "not the current situation")
+    expect_equal(as.integer(filters()$statement_id), 7L)                                  # the Overview map did not move
+  })
+  ui <- paste(readLines(file.path(app_root, "app_ui.R"), warn = FALSE), collapse = "\n")
+  between <- function(a, b) { i <- regexpr(a, ui, fixed = TRUE); j <- regexpr(b, ui, fixed = TRUE); substr(ui, i, j - 1L) }
+  expect_false(grepl('"statement_id"', between("make_sidebar <- function", "make_centre <- function"), fixed = TRUE))     # the current map has no statement picker
+  expect_true(grepl('"statement_id"', between("make_archive_tab <- function", "make_warning_history_tab <- function"), fixed = TRUE))
 })

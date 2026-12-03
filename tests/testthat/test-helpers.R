@@ -222,7 +222,7 @@ test_that("gaps_message lists every missing table with its notebook", {
   expect_equal(gaps_message(list()), "")
   m <- gaps_message(list(fgs_constituency_changes = 18L, mp_briefing_drafts = 20L), "prd.sch")
   expect_match(m, "not in prd.sch yet"); expect_match(m, "fgs_constituency_changes \\(pipeline notebook 18\\)")
-  expect_match(m, "mp_briefing_drafts \\(pipeline notebook 20\\)"); expect_match(m, "Refresh statements")
+  expect_match(m, "mp_briefing_drafts \\(pipeline notebook 20\\)"); expect_match(m, "Check for a new statement")
   expect_match(gaps_message(list(odd_table = NA_integer_)), "odd_table")
 })
 
@@ -1505,4 +1505,126 @@ test_that("add_ea_area puts the EA area after the id column, and leaves a table 
   expect_identical(add_ea_area(d, "Area id", NULL), d)
   expect_identical(add_ea_area(d, "Nope", o), d)
   expect_equal(nrow(add_ea_area(data.table(), "Area id", o)), 0L)
+})
+
+
+# ---- Current Situation: the current statement, the icons, the drafts, the levels ----------------------------------------------------
+
+test_that("newest_statement picks the newest by issue time, then by id, and says nothing for an empty list", {
+  r <- data.table(statement_id = c(7L, 9L, 8L), issued_at = c("2026-10-15T09:30:00", "2026-10-14T09:30:00", "2026-10-15T09:30:00"), headline = c("a", "b", "c"))
+  n <- newest_statement(r)
+  expect_equal(n$statement_id, 8L)                                   # 7 and 8 share a time: the higher id wins; 9 is older
+  expect_equal(n$headline, "c")
+  expect_null(newest_statement(NULL)); expect_null(newest_statement(r[0]))
+  expect_equal(newest_statement(data.table(statement_id = 3L, issued_at = NA_character_))$statement_id, 3L)
+})
+
+test_that("statement_alignment says whether a table belongs to the current statement", {
+  expect_equal(statement_alignment(7L, 7L), "same")
+  expect_equal(statement_alignment(8L, 7L), "behind")               # the pipeline has not finished the newest
+  expect_equal(statement_alignment(7L, 8L), "ahead")
+  expect_equal(statement_alignment(7L, NA), "unknown"); expect_equal(statement_alignment(NULL, 7L), "unknown")
+})
+
+test_that("area_marker_points puts one point at the centre of each Target Area and reports a centre that falls outside", {
+  skip_if_not_installed("sf")
+  square <- sf::st_polygon(list(rbind(c(-2, 53), c(-1.9, 53), c(-1.9, 53.1), c(-2, 53.1), c(-2, 53))))
+  u_shape <- sf::st_polygon(list(rbind(c(-1.5, 53), c(-1.3, 53), c(-1.3, 53.2), c(-1.35, 53.2), c(-1.35, 53.02), c(-1.45, 53.02), c(-1.45, 53.2), c(-1.5, 53.2), c(-1.5, 53))))
+  shape <- sf::st_sf(ea_area_code = c("A1", "U1"), geometry = sf::st_sfc(square, u_shape, crs = 4326))
+  p <- area_marker_points(shape)
+  expect_equal(p$ea_area_code, c("A1", "U1"))
+  expect_equal(p$lng[1L], -1.95, tolerance = 0.01); expect_equal(p$lat[1L], 53.05, tolerance = 0.01)
+  expect_equal(p$centroid_inside, c(TRUE, FALSE))                    # the U's centre is in its notch: reported, not worked around
+  expect_equal(nrow(area_marker_points(NULL)), 0L)
+  expect_equal(nrow(area_marker_points(shape[0, ])), 0L)
+})
+
+test_that("inforce_markers joins the areas in force to their points, by the area's id, severest last, and counts what it cannot place", {
+  f <- data.frame(flood_area_id = c("A1", "A2", "A3", "A4"), severity_level = c(3L, 1L, 2L, 3L), description = c("One", "Two", "Three", "Four"),
+                  river_or_sea = "R", county = "K", time_raised = "2026-10-15 09:00:00", time_severity_changed = "2026-10-15 10:00:00", stringsAsFactors = FALSE)
+  pts <- data.frame(ea_area_code = c("A1", "A2", "A3"), lng = c(-1, -2, -3), lat = c(52, 53, 54), centroid_inside = c(TRUE, TRUE, FALSE), stringsAsFactors = FALSE)
+  m <- inforce_markers(f, pts)
+  expect_equal(m$ea_area_code, c("A1", "A3", "A2"))                  # alert, warning, severe: the most serious is drawn last, on top
+  expect_equal(attr(m, "unplaced"), 1L)                               # A4 has no boundary
+  expect_equal(m$lng[m$ea_area_code == "A2"], -2)
+  expect_equal(inforce_markers(f, pts, levels = 3L)$ea_area_code, "A1")
+  expect_equal(nrow(inforce_markers(NULL, pts)), 0L)
+  pop <- inforce_marker_popup(m)
+  expect_length(pop, 3L)
+  expect_match(pop[3L], "area_open','A2'", fixed = TRUE)             # the link carries the id
+  expect_match(pop[3L], "Severe flood warning", fixed = TRUE)
+  expect_match(pop[1L], "Flood alert", fixed = TRUE)
+})
+
+test_that("a briefing draft becomes a PDF with its own layout, and its text is kept in paragraphs", {
+  d <- data.table(statement_id = 7L, constituency_id = "c1", constituency_name = "Alpha", mp_name = "A MP", mp_party = "P", mp_email = "a@x.test",
+                  subject = "Flood risk, Alpha: \"Medium\"", body = "Dear A MP,\n\nThe Flood Guidance Statement says...\nSecond line.\n\nYours,\n[Sender]", status = "draft")
+  k <- email_draft_content(d)
+  expect_equal(k$title, "Briefing draft: Alpha")
+  expect_match(k$subtitle, "For A MP (P)", fixed = TRUE); expect_match(k$subtitle, "To: a@x.test", fixed = TRUE); expect_match(k$subtitle, "Statement #7", fixed = TRUE)
+  expect_equal(k$subject, "Flood risk, Alpha: \"Medium\"")
+  expect_length(k$paragraphs, 3L)                                    # split on blank lines
+  expect_match(k$paragraphs[2L], "Second line", fixed = TRUE)
+  expect_match(k$footer, "Nothing has been sent", fixed = TRUE)
+  expect_match(email_draft_content(d[, mp_email := NA_character_])$subtitle, "No email address held", fixed = TRUE)
+  f <- tempfile(fileext = ".pdf")
+  email_draft_pdf(f, k)
+  expect_true(file.exists(f)); expect_gt(file.size(f), 1500)
+  expect_equal(rawToChar(readBin(f, "raw", 5L)), "%PDF-")
+  expect_equal(attr(email_draft_pdf(tempfile(fileext = ".pdf"), k), "pages"), 1L)
+  long <- data.table::copy(d)[, body := paste(rep("A long paragraph of the briefing that has to wrap across the page. ", 400), collapse = "")]
+  f2 <- tempfile(fileext = ".pdf"); res <- email_draft_pdf(f2, email_draft_content(long))
+  expect_gt(attr(res, "pages"), 1L)                                            # a long paragraph runs on to more pages, not off the bottom of the first
+})
+
+test_that("the mail-merge CSV has one row per email, the four fields first, and survives commas, quotes and line breaks", {
+  b <- data.table(statement_id = 7L, constituency_id = c("c1", "c2", "c3"), constituency_name = c("Alpha, North", "Beta", "Gamma"),
+                  mp_name = c("A MP", NA, "G \"Gee\" MP"), mp_email = c("a@x.test", NA, "g@x.test"), worst_rank = c(3L, 4L, 3L), worst_level = c("Medium", "High", "Medium"),
+                  worst_date = "2026-10-16", is_escalation = c(TRUE, FALSE, NA), has_active_warning = c(FALSE, TRUE, FALSE),
+                  subject = c("Subject, one", "Subject \"two\"", "Subject three"),
+                  body = c("Line 1,\nLine 2 with \"quotes\"\n\nLine 4", "Plain", "Comma, and\r\nCRLF"), status = "draft")
+  e <- exp_email_table(b)
+  expect_equal(nrow(e), 3L)                                           # one row per draft
+  expect_equal(names(e)[1:5], c("Constituency", "MP", "To (MP email)", "Subject", "Body"))
+  expect_true(all(c("Constituency ID", "Nation", "Statement", "Status") %in% names(e)))   # identifiers are separate fields, not in the text
+  f <- tempfile(fileext = ".csv")
+  data.table::fwrite(e, f, bom = TRUE, quote = TRUE)
+  back <- as.data.table(utils::read.csv(f, fileEncoding = "UTF-8-BOM", stringsAsFactors = FALSE, check.names = FALSE, colClasses = "character", na.strings = character()))
+  expect_equal(nrow(back), 3L)
+  ord <- match(b$constituency_name, back$Constituency)
+  expect_equal(back$Body[ord[1L]], "Line 1,\nLine 2 with \"quotes\"\n\nLine 4")      # the line breaks and quotes come back as they went in
+  expect_equal(back$Subject[ord[2L]], "Subject \"two\"")
+  expect_equal(back$Constituency[ord[1L]], "Alpha, North")
+  expect_match(back$Body[ord[3L]], "Comma, and", fixed = TRUE)
+})
+
+test_that("level_sparkline draws a line with the threshold only when it is in range, and nothing for too few readings", {
+  s <- level_sparkline(c(1, 1.2, 1.5, 1.4), threshold = 1.45)
+  expect_match(s, "<svg"); expect_match(s, "<polyline"); expect_match(s, "stroke-dasharray")
+  expect_false(grepl("stroke-dasharray", level_sparkline(c(1, 1.1, 1.2), threshold = NA_real_)))
+  expect_equal(level_sparkline(1), ""); expect_equal(level_sparkline(c(NA, NA)), "")
+  expect_match(level_sparkline(c(2, 2, 2)), "<polyline")              # a flat line does not divide by zero
+})
+
+test_that("a tidal gauge is told from a river gauge by the register's qualifier", {
+  expect_equal(is_tidal_gauge(c("Tidal Level", "Stage", NA, "tidal level")), c(TRUE, FALSE, FALSE, TRUE))
+})
+
+test_that("River and Tidal Levels keeps gauges that are further from a threshold when asked, one row per gauge, with its tidal flag and 24 h high", {
+  now <- as.POSIXct("2026-10-15 12:00:00", tz = "UTC")
+  raw <- data.frame(measure_uri = c("m1", "m1", "m2", "m3"), target_area = c("A1", "A2", "B1", "C1"), type = "RES", label_prefix = "RES FW",
+                    value_in_measure_unit = c(2.0, 2.5, 6.0, 3.0), last_value = c(1.9, 1.9, 1.0, 3.1), last_time = as.character(now - 600), value_3h_ago = c(1.7, 1.7, 1.0, 3.0),
+                    gauge_station = c("Gauge one", "Gauge one", "Gauge two", "Gauge three"), gauge_river = c("R1", "R1", "R2", "R3"),
+                    gauge_qualifier = c("Stage", "Stage", "Tidal Level", "Stage"), max_24h = c(2.1, 2.1, 1.2, 3.2), stringsAsFactors = FALSE)
+  near <- threshold_board_rows(raw, now = now, within_m = 1)
+  expect_setequal(near$measure_uri, c("m1", "m3"))                   # m2 is 5 m below its threshold: left out by default
+  all_ <- threshold_board_rows(raw, now = now, within_m = 1, keep_further = TRUE)
+  expect_true("m2" %in% all_$measure_uri); expect_equal(all_$status[all_$measure_uri == "m2"], "Further")
+  expect_true(all_$tidal[all_$measure_uri == "m2"]); expect_false(all_$tidal[all_$measure_uri == "m1"][1L])
+  expect_equal(all_$max_24h[all_$measure_uri == "m3"], 3.2)
+  g <- levels_by_gauge(all_)
+  expect_equal(sort(g$measure_uri), c("m1", "m2", "m3"))             # one row per gauge
+  expect_equal(g$n_areas[g$measure_uri == "m1"], 2L)                 # m1's thresholds belong to two Target Areas
+  expect_equal(g$area_id[g$measure_uri == "m1"], "A1")               # the row with the nearest threshold
+  expect_equal(g$measure_uri[1L], "m3")                              # at or above first
 })

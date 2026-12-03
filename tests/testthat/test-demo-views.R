@@ -27,27 +27,21 @@ demo_inputs <- c(
        # the map's filters: every source, every matrix cell and both area types on
        src_river = TRUE, src_surface = TRUE, src_coastal = TRUE, src_ground = TRUE,
        ea_type_fwa = TRUE, ea_type_faa = TRUE, intersect_threshold = 25,
-       layer_polygons = TRUE, layer_ea_areas = TRUE, layer_constituencies = FALSE),
+       layer_polygons = TRUE, layer_inforce = TRUE, inforce_severe = TRUE, inforce_warning = TRUE, inforce_alert = TRUE,
+       layer_constituencies = FALSE),
   setNames(rep(list(TRUE), 16), paste0("mtx_", rep(1:4, each = 4), "_", rep(1:4, times = 4))))
 txt <- function(x) gsub("\\s+", " ", as.character(x$html))
 
-test_that("the Overview summarises the latest statement from the demo data", {
+test_that("the Overview summarises the current statement from the demo data", {
   testServer(demo_srv$server, {
     do.call(session$setInputs, demo_inputs)
-    sit <- demo_srv$fetch_situation()
     h <- txt(output$ov_headline)
     expect_match(h, "Flood Guidance Statement #4812")
     expect_match(h, "Highest forecast risk")
-    k <- txt(output$ov_kpis)
-    expect_match(k, paste0(">", sum(sit$fgs_worst_rank >= 3L), "<"))
-    expect_match(k, "Constituencies at Medium or above")
-    expect_match(k, "MP briefings awaiting review")
+    expect_match(txt(output$ov_currency), "Current")                          # the page says which statement it is built on
+    expect_match(txt(output$ov_currency), "#4812")
     o <- txt(output$ov_outlook)
     expect_equal(lengths(regmatches(o, gregexpr('class="ov-day"', o))), 5L)
-    w <- txt(output$ov_watch)
-    expect_lte(lengths(regmatches(w, gregexpr("goto_constituency", w))), 8L)
-    expect_match(w, "goto_constituency")
-    expect_match(txt(output$ov_changes), "up,")
     f <- txt(output$ov_inforce)
     expect_match(f, "flood alerts.*flood warnings.*severe flood warnings")   # left to right: alerts, warnings, severe
     expect_match(f, "counted once")
@@ -55,9 +49,50 @@ test_that("the Overview summarises the latest statement from the demo data", {
     session$setInputs(ov_level = 3L)                                       # selecting a count lists those areas
     expect_match(txt(output$ov_inforce), "Flood alerts in force \\(\\d+\\)")
     expect_match(as.character(output$ov_inforce$html), "id=\"ov_inforce_list\"", fixed = TRUE)
+    expect_match(txt(output$ov_inforce), "<th>Target Area</th>", fixed = TRUE)      # the column is called Target Area
+    expect_false(grepl("<th>Area</th>", txt(output$ov_inforce), fixed = TRUE))
+    # each Target Area name is a link that carries the area's own id, not a URL built from its name
+    ids <- demo_srv$fetch_warnings_in_force()[severity_level == 3L]$flood_area_id
+    links <- regmatches(as.character(output$ov_inforce$html), gregexpr("Shiny.setInputValue\\('area_open','[^']+'", as.character(output$ov_inforce$html)))[[1L]]
+    expect_equal(sort(sub(".*'([^']+)'$", "\\1", links)), sort(ids))
     session$setInputs(ov_level = 3L)                                       # and selecting it again closes the list
     expect_false(grepl("id=\"ov_inforce_list\"", as.character(output$ov_inforce$html)))
   })
+})
+
+test_that("the Constituency Situation page carries the constituency information moved off the Overview", {
+  testServer(demo_srv$server, {
+    do.call(session$setInputs, demo_inputs)
+    sit <- demo_srv$fetch_situation()
+    k <- txt(output$situation_kpis)
+    expect_match(k, paste0(">", sum(sit$fgs_worst_rank >= 3L), "<"))
+    expect_match(k, "Forecast Medium or above")
+    expect_match(k, "MP briefings awaiting review")
+    w <- txt(output$sit_watch)
+    expect_lte(lengths(regmatches(w, gregexpr("goto_constituency", w))), 8L)
+    expect_match(w, "goto_constituency")
+    expect_match(txt(output$sit_changes), "up,")
+    expect_match(txt(output$situation_note), "Current statement")
+  })
+})
+
+test_that("the alerts and warnings in force are drawn as one icon each, at the centre of their Target Area", {
+  testServer(demo_srv$server, {
+    do.call(session$setInputs, demo_inputs)
+    f <- demo_srv$fetch_warnings_in_force()
+    m <- inforce_marker_data()
+    expect_gt(nrow(m), 0L)
+    expect_setequal(m$ea_area_code, f$flood_area_id)                        # one marker per area in force, none invented, none missing
+    expect_equal(anyDuplicated(m$ea_area_code), 0L)
+    expect_true(all(m$severity_level %in% 1:3))
+    expect_true(all(m$lng > -9 & m$lng < 3 & m$lat > 49 & m$lat < 61))     # in Britain
+    expect_identical(m$severity_level, sort(m$severity_level, decreasing = TRUE))   # severe last-drawn is on top: ordered so severe comes last in the draw loop
+    session$setInputs(inforce_warning = FALSE, inforce_severe = FALSE)       # the level boxes narrow the markers
+    expect_true(all(inforce_marker_data()$severity_level == 3L))
+    session$setInputs(layer_inforce = FALSE)
+    expect_error(inforce_marker_data())
+  })
+  expect_equal(demo_srv$warehouse_calls, 0L)
 })
 
 test_that("review actions change session state and nothing else", {
@@ -65,7 +100,7 @@ test_that("review actions change session state and nothing else", {
     do.call(session$setInputs, demo_inputs)
     d <- situation_filtered()
     expect_gt(nrow(d), 2L)
-    awaiting <- function() as.integer(sub('.*>([0-9]+)</div>\\s*<div class="stat-label">MP briefings.*', "\\1", txt(output$ov_kpis)))
+    awaiting <- function() as.integer(sub('.*>([0-9]+)</div>\\s*<div class="stat-label">MP briefings.*', "\\1", txt(output$situation_kpis)))
     before <- awaiting()
 
     session$setInputs(situation_table_rows_selected = 1L)
@@ -83,7 +118,7 @@ test_that("review actions change session state and nothing else", {
     expect_equal(review_log()$action, c("reviewed", "sent"))
     expect_equal(review_log()$constituency, d$constituency_name[1:2])
     expect_equal(awaiting(), before - 2L)
-    expect_match(txt(output$ov_kpis), "2 actioned in this demo")
+    expect_match(txt(output$situation_kpis), "2 actioned in this demo")
 
     session$setInputs(demo_reset = 1)
     expect_equal(nrow(review_log()), 0L)
@@ -107,9 +142,9 @@ test_that("switching scenario rebuilds the data and clears review state", {
 
     session$setInputs(demo_scenario = "quiet")
     expect_equal(sum(situation_rv()$fgs_worst_rank >= 3L), 0L)
-    expect_match(txt(output$ov_watch), "No constituency is forecast")
-    expect_match(txt(output$ov_changes), "No change")
-    expect_match(txt(output$ov_kpis), ">0<")
+    expect_match(txt(output$sit_watch), "No constituency is forecast")
+    expect_match(txt(output$sit_changes), "No change")
+    expect_match(txt(output$situation_kpis), ">0<")
   })
   expect_equal(demo_srv$warehouse_calls, 0L)
 })
@@ -131,12 +166,12 @@ test_that("the map layers and the jump-to-constituency work on demo geometry", {
   testServer(demo_srv$server, {
     do.call(session$setInputs, demo_inputs)
     expect_no_error(session$setInputs(layer_const_risk = TRUE))
-    expect_no_error(session$setInputs(layer_polygons = TRUE, layer_ea_areas = TRUE, layer_constituencies = TRUE))
+    expect_no_error(session$setInputs(layer_polygons = TRUE, layer_inforce = TRUE, layer_constituencies = TRUE))
     cid <- demo_srv$fetch_situation()$constituency_id[1]
     expect_no_error(session$setInputs(goto_constituency = cid))
     expect_no_error(session$setInputs(goto_constituency = "DEMO-C999"))     # unknown: handled, not a crash
     expect_gt(nrow(polygons()), 0L)
-    expect_gt(nrow(ea_geometry()), 0L)
+    expect_gt(nrow(inforce_marker_data()), 0L)
   })
   expect_equal(demo_srv$warehouse_calls, 0L)
 })
@@ -205,29 +240,26 @@ test_that("the Rain gauges tab loads on first open, summarises, and takes its fi
   expect_equal(demo_srv$warehouse_calls, 0L)
 })
 
-test_that("the EA areas on the map and in the list follow the ticked risk matrix cells", {
+test_that("the Target Areas under the forecast follow the ticked risk matrix cells", {
   testServer(demo_srv$server, {
     do.call(session$setInputs, demo_inputs)
-    all_areas <- ea_areas(); all_shape <- ea_geometry()
+    all_areas <- ea_areas()
     expect_gt(nrow(all_areas), 0L)
     cell <- all_areas[1, .(x = risk_x, y = risk_y)]
     off <- setNames(rep(list(FALSE), 16), grep("^mtx_", names(demo_inputs), value = TRUE))
     do.call(session$setInputs, off)
-    expect_equal(nrow(ea_areas()), 0L); expect_equal(nrow(ea_geometry()), 0L)             # no cell ticked: nothing shown
+    expect_equal(nrow(ea_areas()), 0L)                                                    # no cell ticked: nothing listed
     do.call(session$setInputs, setNames(list(TRUE), paste0("mtx_", cell$x, "_", cell$y)))
     one <- ea_areas()
     expect_gt(nrow(one), 0L); expect_lte(nrow(one), nrow(all_areas))
     expect_true(all(one$risk_x == cell$x & one$risk_y == cell$y))
-    shape <- ea_geometry()
-    expect_gt(nrow(shape), 0L)
-    expect_true(all(shape$risk_x == cell$x & shape$risk_y == cell$y))
   })
 })
 
 test_that("every other tab renders from the demo data", {
   testServer(demo_srv$server, {
     do.call(session$setInputs, demo_inputs)
-    expect_match(txt(output$changes_strip), "Since the previous statement")
+    expect_match(txt(output$sit_changes), "up,")
     expect_match(txt(output$exposure_grid), "exposure-grid")
     session$setInputs(exp_metric = "share")
     expect_match(txt(output$exposure_grid), "Overall")

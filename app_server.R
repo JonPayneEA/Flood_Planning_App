@@ -150,6 +150,16 @@ server <- function(input, output, session) {
   
   
   # ---------------------------------------------------------------------------
+  # current_statement()
+  #
+  # The newest Flood Guidance Statement the pipeline has imported. Every Current Situation page is built on this one and no other: the map, the headline,
+  # the outlook and the constituency figures. Earlier statements are available only under History (Previous forecast statements), so they never appear
+  # beside the current one. selected_statement() above is the History picker and is used only there.
+  # ---------------------------------------------------------------------------
+
+  current_statement <- reactive(newest_statement(recent_rv()))
+
+  # ---------------------------------------------------------------------------
   # filters()
   #
   # Collects every user input into a single named list. Downstream reactives
@@ -166,7 +176,7 @@ server <- function(input, output, session) {
   # ---------------------------------------------------------------------------
   
   filters <- reactive({
-    stmt <- selected_statement()
+    stmt <- current_statement()
     req(stmt)                                   # bail if statement isn't yet loaded
     data_version()                              # re-read when the data under the same inputs changes
     
@@ -224,17 +234,15 @@ server <- function(input, output, session) {
   layer_notify <- function(msg) showNotification(msg, type = "error", duration = 15, id = notification_id(msg, "layer_"))
 
   busy_polygons <- reactiveVal(FALSE)
-  busy_ea       <- reactiveVal(FALSE)
   busy_const    <- reactiveVal(FALSE)
 
   observeEvent(filters(), {
     busy_polygons(TRUE)
-    busy_ea(isTRUE(input$layer_ea_areas))
     busy_const(isTRUE(input$layer_constituencies))
   })
 
   output$map_loading_overlay <- renderUI({
-    if (isTRUE(busy_polygons()) || isTRUE(busy_ea()) || isTRUE(busy_const())) {
+    if (isTRUE(busy_polygons()) || isTRUE(busy_const())) {
       tags$div(class = "map-spinner-overlay", tags$div(class = "map-spinner"))
     }
   })
@@ -308,31 +316,6 @@ server <- function(input, output, session) {
           & ea_area_type  %in% f$ea_types
           & in_selected_cells(risk_x, risk_y, f$selected_cells)
           & clears_threshold(intersection_pct, f$min_intersection)]
-  })
-  
-  
-  # ---------------------------------------------------------------------------
-  # ea_geometry()
-  #
-  # EA flood areas with polygon geometry, for drawing the map layer. Same
-  # filters as ea_areas() but pulls the shapes via the join in
-  # fetch_ea_geometry(). Kept as a separate reactive because:
-  #   - the geometry query is more expensive than the metadata query
-  #   - it should only fire when the EA layer is toggled on
-  # ---------------------------------------------------------------------------
-  
-  ea_geometry <- reactive({
-    f <- filters()
-    req(f)
-    req(isTRUE(input$layer_ea_areas))   # don't query unless layer is on
-    
-    shape <- fetch_ea_geometry(f$statement_id, f$day_index)
-    if (nrow(shape) == 0L) return(shape)
-    
-    shape <- shape[tolower(shape$source) %in% f$source_codes, ]
-    shape <- shape[shape$ea_area_type  %in% f$ea_types,     ]
-    shape <- shape[in_selected_cells(shape$risk_x, shape$risk_y, f$selected_cells), ]
-    shape[clears_threshold(shape$intersection_pct, f$min_intersection), ]
   })
   
   
@@ -417,7 +400,7 @@ server <- function(input, output, session) {
   # ---------------------------------------------------------------------------
   
   output$map_title <- renderText({
-    stmt <- selected_statement()
+    stmt <- current_statement()
     if (is.null(stmt)) return("No statement loaded")
     
     sprintf("Forecast Day %d - issued %s",
@@ -426,8 +409,8 @@ server <- function(input, output, session) {
   })
   
   output$map_subtitle <- renderText({
-    stmt <- selected_statement()
-    sprintf("Statement %s - %d polygons - %d EA Warnings",
+    stmt <- current_statement()
+    sprintf("Statement %s - %d polygons - %d Target Areas under the forecast",
             if (is.null(stmt)) "-" else stmt$statement_id,
             nrow(polygons()), uniqueN(ea_areas()$ea_area_code))
   })
@@ -456,30 +439,6 @@ server <- function(input, output, session) {
 
 
   # ---------------------------------------------------------------------------
-  # Headline notice.
-  #
-  # Shown above the map for every loaded statement, mirroring the quiet-state
-  # notice's styling so the two read as the same family of "context banner
-  # above the map" rather than competing visual languages.
-  # ---------------------------------------------------------------------------
-
-  output$headline_notice <- renderUI({
-    stmt <- selected_statement()
-    if (is.null(stmt)) return(NULL)
-
-    headline <- field_or_dash(stmt$headline)
-    if (headline == "-") return(NULL)
-
-    tags$div(
-      class = "headline-notice",
-      style = paste0("border-left-color: ", risk_border_colour(headline), ";"),
-      tags$strong("Headline: "),
-      headline
-    )
-  })
-
-
-  # ---------------------------------------------------------------------------
   # Statement info boxes (per-source forecast text, England-wide forecast,
   # PDF link).
   #
@@ -488,8 +447,7 @@ server <- function(input, output, session) {
   # whole, not derived from what's currently ticked in the sidebar.
   # ---------------------------------------------------------------------------
 
-  output$statement_info <- renderUI({
-    stmt <- selected_statement()
+  statement_info_ui <- function(stmt) {
     if (is.null(stmt)) return(NULL)
 
     source_box <- function(label, value, colour = NULL) {
@@ -520,8 +478,9 @@ server <- function(input, output, session) {
                "View FGS PDF")
       }
     )
-  })
-
+  }
+  output$statement_info <- renderUI(statement_info_ui(current_statement()))
+  output$arch_info <- renderUI(statement_info_ui(selected_statement()))
 
   # ---------------------------------------------------------------------------
   # Stat cards.
@@ -557,8 +516,8 @@ server <- function(input, output, session) {
       tags$div(
         class = "quiet-notice",
         tags$strong("Quiet FGS."),
-        " No risk polygons issued for the selected statement and day. ",
-        "Try another forecast day, or pick an earlier statement."
+        " No risk polygons issued for the current statement and this day. ",
+        "Try another forecast day."
       )
     }
     # otherwise return nothing (no notice rendered)
@@ -738,112 +697,69 @@ server <- function(input, output, session) {
     if (!isTRUE(input$layer_polygons))       { busy_polygons(FALSE); return() }
     if (is.null(shape) || nrow(shape) == 0L) { busy_polygons(FALSE); return() }
 
-    # Look up hex colours for each row's risk_colour band.
-    fill_hex <- unname(RISK_COLOUR_HEX[trimws(tolower(shape$risk_colour))])
-    fill_hex[is.na(fill_hex)] <- "#ff00ff"   # magenta flags any unmatched colour values
-
-    # Build a popup string per polygon. paste0() over the vector columns
-    # produces a vector of length nrow(shape), which leaflet maps row-by-row
-    # to each polygon.
-    popup_html <- paste0(
-      "<strong>", shape$source, " - ", shape$risk_level, "</strong><br>",
-      "Likelihood: ", shape$likelihood_label, "<br>",
-      "Impact: ",     shape$impact_label
-    )
-    
-    # Coastal geometries are lines. addPolygons() would close each into a filled
-    # shape, so lines are drawn as lines, in the same colour, and areas as before.
-    is_line <- line_rows(shape)
-
-    if (any(!is_line)) {
-      leaflet::addPolygons(
-        proxy,
-        data        = shape[!is_line, ],
-        group       = "polygons",
-        color       = fill_hex[!is_line],
-        weight      = 3,
-        fillColor   = fill_hex[!is_line],
-        fillOpacity = 0.60,
-        popup       = popup_html[!is_line],
-        highlightOptions = leaflet::highlightOptions(
-          weight       = 3,
-          fillOpacity  = 0.65,
-          bringToFront = TRUE
-        )
-      )
-    }
-    if (any(is_line)) {
-      leaflet::addPolylines(
-        proxy,
-        data    = shape[is_line, ],
-        group   = "polygons",
-        color   = fill_hex[is_line],
-        weight  = 6,
-        opacity = 0.9,
-        popup   = popup_html[is_line],
-        highlightOptions = leaflet::highlightOptions(weight = 8, bringToFront = TRUE)
-      )
-    }
+    add_fgs_shapes(proxy, shape, "polygons", RISK_COLOUR_HEX)
 
     busy_polygons(FALSE)
   }))
   
   
   # ---------------------------------------------------------------------------
-  # EA flood areas layer.
+  # Alerts and warnings in force, as icons.
   #
-  # Drawn at lower opacity than the FGS polygons so they read as background
-  # context, with the FGS polygons sitting clearly on top. The layer group
-  # is named separately so clearGroup() can drop it without disturbing the
-  # FGS polygons.
-  #
-  # Colour comes from ea_area_type (fixed FWA/FAA palette), not risk_colour --
-  # the EA layer's job is to show which areas exist, not to repeat the risk
-  # signal the FGS layer already carries. Using risk_colour here made FWAs
-  # and FAAs indistinguishable from FGS polygons on the map.
+  # The full alert and warning polygons are heavy to draw, so each area in force is shown as its own icon (alert, warning or severe warning) at the
+  # centre of its boundary. The marker keeps the area's id as its layer id, and its popup links to the Target Area page by that id. Boundaries are
+  # fetched only for the areas in force, and the centres are worked out once per set of areas. Areas with no boundary are counted and reported.
   # ---------------------------------------------------------------------------
 
-  observe(with_layer_guard("EA flood areas", busy_ea, notify = layer_notify, expr = {
+  inforce_points <- reactive({
+    f <- inforce_rv()
+    req(f, nrow(f) > 0L)
+    shape <- safe_fetch(fetch_area_shapes, unique(f$flood_area_id))
+    if (is.null(shape)) return(area_marker_points(NULL))
+    area_marker_points(shape)
+  })
+
+  inforce_marker_data <- reactive({
+    f <- inforce_rv()
+    req(isTRUE(input$layer_inforce), !is.null(f))
+    levels <- c(if (isTRUE(input$inforce_severe)) 1L, if (isTRUE(input$inforce_warning)) 2L, if (isTRUE(input$inforce_alert)) 3L)
+    inforce_markers(f, inforce_points(), levels)
+  })
+
+  observe({
     proxy <- leaflet::leafletProxy("live_map")
-    proxy <- leaflet::clearGroup(proxy, "ea_areas")
+    proxy <- leaflet::clearGroup(proxy, "inforce")
+    if (!isTRUE(input$layer_inforce)) return()
+    m <- tryCatch(inforce_marker_data(), error = function(e) NULL)
+    if (is.null(m) || nrow(m) == 0L) return()
+    popups <- inforce_marker_popup(m)
+    size <- c(`3` = 26, `2` = 30, `1` = 34)
+    # One call per level, alerts first, so a severe warning is drawn over a warning over an alert.
+    for (lv in c(3L, 2L, 1L)) {
+      k <- m$severity_level == lv
+      if (!any(k)) next
+      ic <- leaflet::icons(iconUrl = paste0("icons/", c(`3` = "flood-alert", `2` = "flood-warning", `1` = "severe-flood-warning")[[as.character(lv)]], ".png"),
+                           iconWidth = size[[as.character(lv)]], iconHeight = round(size[[as.character(lv)]] * 144 / 152),
+                           iconAnchorX = size[[as.character(lv)]] / 2, iconAnchorY = round(size[[as.character(lv)]] * 144 / 152) / 2)
+      leaflet::addMarkers(proxy, lng = m$lng[k], lat = m$lat[k], icon = ic, group = "inforce", layerId = paste0("inforce_", m$ea_area_code[k]),
+                          label = m$description[k], popup = popups[k], options = leaflet::markerOptions(zIndexOffset = (4L - lv) * 1000L))
+    }
+  })
 
-    if (!isTRUE(input$layer_ea_areas)) { busy_ea(FALSE); return() }
+  output$map_key <- renderUI({
+    f <- inforce_rv()
+    if (!isTRUE(input$layer_inforce) || is.null(f)) return(NULL)
+    m <- tryCatch(inforce_marker_data(), error = function(e) NULL)
+    unplaced <- if (is.null(m)) 0L else as.integer(attr(m, "unplaced") %||% 0L)
+    outside <- if (is.null(m) || nrow(m) == 0L) 0L else sum(!m$centroid_inside, na.rm = TRUE)
+    tags$div(class = "map-key text-muted small mt-1",
+             warning_icon("severe"), " Severe flood warning ", warning_icon("warning"), " Flood warning ", warning_icon("alert"), " Flood alert. ",
+             "Each icon is at the centre of its Target Area. Select one to see it.",
+             if (unplaced > 0L) sprintf(" %d area%s in force could not be placed: no boundary is held.", unplaced, if (unplaced == 1L) "" else "s"),
+             if (outside > 0L) sprintf(" For %d area%s the centre falls outside its boundary (a multipart or curved area).", outside, if (outside == 1L) "" else "s"))
+  })
 
-    shape <- ea_geometry()
-    if (is.null(shape) || nrow(shape) == 0L) { busy_ea(FALSE); return() }
 
-    fill_hex <- unname(EA_AREA_TYPE_HEX[trimws(tolower(shape$ea_area_type))])
-    fill_hex[is.na(fill_hex)] <- "#808080"   # grey fallback for any unmatched type
-
-    popup_html <- paste0(
-      "<strong>", shape$ea_area_name, "</strong><br>",
-      "<small>", shape$ea_area_type, " &middot; ", shape$source, "</small><br>",
-      "Target Area ID: ", shape$ea_area_code, "<br>",
-      "Risk: ", shape$risk_level, "<br>",
-      "Intersection: ", intersection_label(shape$intersection_pct),
-      area_exposure_popup(shape$ea_area_code, area_exposure_for_popup(), area_cons_for_popup())
-    )
-    
-    leaflet::addPolygons(
-      proxy,
-      data        = shape,
-      group       = "ea_areas",
-      color       = "#000000",
-      weight      = 1,
-      fillColor   = fill_hex,
-      fillOpacity = 0.35,           # still below the FGS layer's 0.6
-      popup       = popup_html,
-      highlightOptions = leaflet::highlightOptions(
-        weight       = 2,
-        fillOpacity  = 0.5,
-        bringToFront = FALSE        # keep FGS polygons clickable on top
-      )
-    )
-
-    busy_ea(FALSE)
-  }))
-  
-  
   # ---------------------------------------------------------------------------
   # Constituency layer.
   #
@@ -907,39 +823,33 @@ server <- function(input, output, session) {
     f <- filters()
     req(f)
 
-    if (!isTRUE(input$layer_ea_areas)) {
-      updateCheckboxInput(session, "layer_ea_areas", value = TRUE)
-    }
+    id <- gsub("[^A-Za-z0-9_.-]", "", input$area_row_click)
+    shape <- safe_fetch(fetch_area_shape, id)
+    if (is.null(shape) || nrow(shape) == 0L) return()
+    a <- ea_areas()[ea_area_code == id]
 
-    shape <- fetch_ea_geometry(f$statement_id, f$day_index)
-    matched <- shape[shape$ea_area_code == input$area_row_click, ]
-    if (nrow(matched) == 0L) return()
-
-    # Popup position: bbox centre rather than a true geometric centroid.
-    # st_union()/st_centroid() on this geometry hit s2 validity errors
-    # (degenerate rings, self-intersecting edges) on some areas' source
-    # GeoJSON, and a precise centroid isn't needed here -- the popup just
-    # needs a point inside the area's general vicinity.
-    bbox     <- sf::st_bbox(matched)
-    centroid <- c((bbox[["xmin"]] + bbox[["xmax"]]) / 2,
-                  (bbox[["ymin"]] + bbox[["ymax"]]) / 2)
+    bbox <- sf::st_bbox(shape)
+    pt   <- area_marker_points(shape)
+    ctr  <- if (nrow(pt) == 1L) c(pt$lng, pt$lat) else c((bbox[["xmin"]] + bbox[["xmax"]]) / 2, (bbox[["ymin"]] + bbox[["ymax"]]) / 2)
 
     popup_html <- paste0(
-      "<strong>", matched$ea_area_name[1], "</strong><br>",
-      "<small>", matched$ea_area_type[1], " &middot; ", matched$source[1], "</small><br>",
-      "Target Area ID: ", matched$ea_area_code[1], "<br>",
-      "Risk: ", matched$risk_level[1], "<br>",
-      "Intersection: ", intersection_label(matched$intersection_pct[1]),
-      area_exposure_popup(matched$ea_area_code[1], area_exposure_for_popup(), area_cons_for_popup())
+      "<strong>", htmltools::htmlEscape(if (nrow(a)) a$ea_area_name[1] else id), "</strong><br>",
+      if (nrow(a)) paste0("<small>", a$ea_area_type[1], " &middot; ", a$source[1], "</small><br>"),
+      "Target Area ID: ", htmltools::htmlEscape(id), "<br>",
+      if (nrow(a)) paste0("Risk: ", a$risk_level[1], "<br>Intersection: ", intersection_label(a$intersection_pct[1])),
+      area_exposure_popup(id, area_exposure_for_popup(), area_cons_for_popup()),
+      "<br>", area_open_link(id, "Open the Target Area page")
     )
 
     proxy <- leaflet::leafletProxy("live_map")
+    proxy <- leaflet::clearGroup(proxy, "area_outline")
+    proxy <- leaflet::addPolygons(proxy, data = shape, group = "area_outline", color = APP_PALETTE$blue, weight = 3, fill = FALSE)
     proxy <- leaflet::flyToBounds(proxy,
                                    lng1 = bbox[["xmin"]], lat1 = bbox[["ymin"]],
                                    lng2 = bbox[["xmax"]], lat2 = bbox[["ymax"]])
     leaflet::addPopups(proxy,
-                        lng     = centroid[1],
-                        lat     = centroid[2],
+                        lng     = ctr[1],
+                        lat     = ctr[2],
                         popup   = popup_html,
                         layerId = "area_click_popup")
   })
@@ -1073,7 +983,7 @@ server <- function(input, output, session) {
 
   record_review <- function(action) {
     row <- input$situation_table_rows_selected
-    req(row, is.null(poc_past_id()))        # reviews are recorded against the live batch only
+    req(row)
     d <- situation_filtered()
     cid <- d$constituency_id[row]
     b <- briefing_rv()
@@ -1128,7 +1038,7 @@ server <- function(input, output, session) {
   # ---------------------------------------------------------------------------
 
   observeEvent(input$nav_to, {
-    req(input$nav_to %in% c("Overview", "FGS Interrogator", "Rapid Flood Guidance", "Constituency situation", "Exposure history", "Guide"))
+    req(input$nav_to %in% c("Overview", "Previous forecasts", "Rapid Flood Guidance", "Constituency situation", "River and Tidal Levels", "Exposure history", "Guide"))
     updateTabsetPanel(session, "main_tabs", selected = input$nav_to)
   })
 
@@ -1136,44 +1046,56 @@ server <- function(input, output, session) {
     tags$a(href = "#", onclick = sprintf("Shiny.setInputValue('nav_to','%s',{priority:'event'});return false;", to), label)
   }
 
+  # The constituency products (job 19) belong to one statement, the newest the pipeline has finished. situation_alignment() says whether that is the
+  # current statement. When it is not, the Current Situation pages say so and leave those figures out of the current view: an older statement's numbers
+  # never sit beside the current map.
+  sit_statement_id <- reactive({
+    s <- situation_rv()
+    if (is.null(s) || nrow(s) == 0L) NA_integer_ else suppressWarnings(as.integer(s$fgs_statement_id[1L]))
+  })
+  situation_alignment <- reactive({
+    cur <- current_statement()
+    statement_alignment(if (is.null(cur)) NA else cur$statement_id, sit_statement_id())
+  })
+
   ov_data <- reactive({
-    sit <- tryCatch(situation_latest_clean(), error = function(e) NULL)
-    list(sit = sit, stmt = { r <- recent_rv(); if (nrow(r) > 0L) as.list(r[1L]) else NULL })
+    sit <- if (identical(situation_alignment(), "same")) tryCatch(situation_latest_clean(), error = function(e) NULL) else NULL
+    list(sit = sit, stmt = current_statement())
+  })
+
+  # Which statement the page is built on, and a notice when a newer one is still being processed.
+  output$ov_currency <- renderUI({
+    cur <- current_statement()
+    if (is.null(cur)) return(NULL)
+    waiting <- identical(situation_alignment(), "behind")
+    tags$div(class = "currency-bar", role = "status",
+      tags$span(class = "currency-chip", "Current"),
+      sprintf("Flood Guidance Statement #%s, issued %s. ", cur$statement_id, fmt_statement_time(cur$issued_at, "%a %d %b %Y %H:%M")),
+      if (waiting) tags$span(class = "text-warning",
+                             sprintf("The constituency figures are still being prepared for this statement; they appear here when they are ready (the last prepared is #%s).", sit_statement_id())),
+      tags$span(class = "text-muted", " Earlier statements are under History."))
+  })
+
+  output$current_statement_label <- renderUI({
+    cur <- current_statement()
+    if (is.null(cur)) return(tags$p(class = "text-muted small", "No statement loaded."))
+    tags$p(class = "small mb-2", tags$strong(sprintf("#%s", cur$statement_id)), tags$br(), fmt_statement_time(cur$issued_at, "%a %d %b %Y %H:%M"))
   })
 
   output$ov_headline <- renderUI({
     d <- ov_data()
-    if (is.null(d$stmt) || is.null(d$sit)) {
+    if (is.null(d$stmt)) {
       return(tags$div(class = "alert alert-warning", "The latest statement could not be read. Check the pipeline status above."))
     }
-    worst <- max(d$sit$fgs_worst_rank, 0L, na.rm = TRUE)
-    colour <- if (worst == 0L) APP_PALETTE$bright else RANK_HEX[worst + 1L]
+    worst <- if (is.null(d$sit)) NA_integer_ else max(d$sit$fgs_worst_rank, 0L, na.rm = TRUE)
+    colour <- if (is.na(worst)) APP_PALETTE$line else if (worst == 0L) APP_PALETTE$bright else RANK_HEX[worst + 1L]
     tags$div(
       class = "ov-headline", style = paste0("border-left-color:", colour, ";"),
       tags$div(class = "ov-kicker",
                sprintf("Flood Guidance Statement #%s, issued %s", d$stmt$statement_id, fmt_statement_time(d$stmt$issued_at, "%Y-%m-%d %H:%M"))),
       tags$p(class = "ov-text", field_or_dash(d$stmt$headline)),
-      tags$div(class = "ov-risk", "Highest forecast risk in any constituency: ", rank_chip(worst))
+      tags$div(class = "ov-risk", "Highest forecast risk in any constituency: ", if (is.na(worst)) tags$span(class = "text-muted", "not yet available") else rank_chip(worst))
     )
-  })
-
-  output$ov_kpis <- renderUI({
-    d <- ov_data()$sit
-    if (is.null(d)) return(NULL)
-    b <- briefing_effective()
-    n_draft <- if (is.null(b)) 0L else sum(b$status == "draft")
-    n_done  <- if (is.null(b)) 0L else sum(b$status != "draft")
-    card <- function(n, label, accent = FALSE, sub = NULL) {
-      tags$div(class = "stat-card",
-               tags$div(class = paste("stat-num", if (accent) "accent"), n),
-               tags$div(class = "stat-label", label), if (!is.null(sub)) tags$div(class = "demo-note", sub))
-    }
-    tags$div(class = "ov-grid",
-      card(sum(d$fgs_worst_rank >= 3L, na.rm = TRUE), "Constituencies at Medium or above", TRUE,
-           sprintf("of which High: %d", sum(d$fgs_worst_rank >= 4L, na.rm = TRUE))),
-      card(sum(d$fgs_escalated, na.rm = TRUE), "Escalated since the last statement", sub = "any rise, on any day or source"),
-      card(sum(d$has_active_warning, na.rm = TRUE), "Constituencies with a warning or alert in force"),
-      card(n_draft, "MP briefings awaiting review", sub = if (DEMO_MODE && n_done > 0L) sprintf("%d actioned in this demo", n_done)))
   })
 
   # Which level's list is open on the Overview (3 alerts, 2 warnings, 1 severe), or NULL.
@@ -1209,10 +1131,12 @@ server <- function(input, output, session) {
         tags$h3(class = "ov-list-h", warning_icon(icon_for[[as.character(open)]]), sprintf("%s in force (%d)", label, nrow(rows))),
         if (nrow(rows) == 0L) tags$p(class = "text-muted", "None in force.") else
           tags$table(class = "ov-table",
-            tags$thead(tags$tr(tags$th("Area"), tags$th("River or sea"), tags$th("County"), tags$th("Raised"), tags$th("At this level since"))),
+            tags$thead(tags$tr(tags$th("Target Area"), tags$th("River or sea"), tags$th("County"), tags$th("Raised"), tags$th("At this level since"))),
             tags$tbody(lapply(seq_len(nrow(rows)), function(i) {
               r <- rows[i]
-              tags$tr(tags$td(field_or_dash(r$description)), tags$td(field_or_dash(r$river_or_sea)), tags$td(field_or_dash(r$county)),
+              # The link goes by the area's own id (flood_area_id), never by its name.
+              tags$tr(tags$td(HTML(area_open_link(r$flood_area_id, if (is.na(r$description) || !nzchar(r$description)) r$flood_area_id else r$description))),
+                      tags$td(field_or_dash(r$river_or_sea)), tags$td(field_or_dash(r$county)),
                       tags$td(fmt(r$time_raised)), tags$td(fmt(r$time_severity_changed)))
             }))))
     }
@@ -1250,7 +1174,7 @@ server <- function(input, output, session) {
 
   output$ov_outlook <- renderUI({
     d <- ov_data()
-    if (is.null(d$sit)) return(NULL)
+    if (is.null(d$sit)) return(tags$p(class = "text-muted", "The five-day outlook for the current statement is still being prepared. It appears here when the pipeline has finished it."))
     base <- tryCatch(as.Date(substr(d$sit$fgs_issued_at[1L], 1L, 10L)), error = function(e) NA)
     cells <- lapply(1:5, function(k) {
       r <- d$sit[[paste0("fgs_rank_day", k)]]
@@ -1264,8 +1188,8 @@ server <- function(input, output, session) {
     tags$div(class = "ov-outlook", cells)
   })
 
-  output$ov_watch <- renderUI({
-    d <- ov_data()$sit
+  output$sit_watch <- renderUI({
+    d <- tryCatch(situation_latest_clean(), error = function(e) NULL)
     if (is.null(d)) return(NULL)
     top <- d[fgs_worst_rank >= 2L][order(-fgs_worst_rank, -severe_warnings, -warnings, -fgs_escalated, constituency_name)]
     n_all <- nrow(top); top <- head(top, 8L)
@@ -1288,11 +1212,11 @@ server <- function(input, output, session) {
                  tags$thead(tags$tr(tags$th("Constituency"), tags$th("Worst risk"), tags$th("In force or changed"))),
                  tags$tbody(rows)),
       tags$div(class = "ov-foot", sprintf("Showing %d of %d at Low or above. Click a row to see it on the map. ", nrow(top), n_all),
-               nav_link("Open the full table", "Constituency situation"))
+               tags$span("The full table is below."))
     )
   })
 
-  output$ov_changes <- renderUI({
+  output$sit_changes <- renderUI({
     ch <- changes()
     if (is.null(ch)) {
       return(tags$p(class = "text-muted",
@@ -1303,7 +1227,7 @@ server <- function(input, output, session) {
     headline <- headline_counts_message(changes_log(), nrow(per))
     if (nrow(per) == 0L) {
       return(tagList(
-        tags$p(class = "text-muted", no_change_message(recent_rv(), selected_statement()$statement_id, changes_log())),
+        tags$p(class = "text-muted", no_change_message(recent_rv(), sit_statement_id(), changes_log())),
         if (!is.null(headline)) tags$p(class = "text-muted", headline)))
     }
     n_up <- sum(per$up); n_down <- sum(!per$up)
@@ -1319,14 +1243,14 @@ server <- function(input, output, session) {
       tags$p(tags$strong(n_up), " up, ", tags$strong(n_down), " down (constituencies)."),
       tags$table(class = "ov-table", tags$tbody(rows)),
       if (!is.null(headline)) tags$p(class = "text-muted mt-2 mb-0", headline),
-      tags$div(class = "ov-foot", "Rises first. ", nav_link("Open the map", "FGS Interrogator"))
+      tags$div(class = "ov-foot", "Rises first. ", nav_link("Open the map", "Overview"))
     )
   })
 
   output$ov_foot <- renderUI({
     tags$div(class = "ov-foot mt-3",
              "Forecast and warnings are separate measures and are not combined. ",
-             "Counts use the pipeline's latest complete statement, whichever statement is picked on the map. ",
+             "The map, the headline and the outlook are for the newest statement; earlier ones are under History. ",
              nav_link("How each figure is calculated", "Guide"), ".")
   })
 
@@ -1386,7 +1310,7 @@ server <- function(input, output, session) {
     content  = function(file) data.table::fwrite(exp_cons(), file, bom = TRUE))
   output$download_exp_mail <- downloadHandler(
     filename = function() { x <- exp_mail(); sprintf("briefing_emails_statement_%s_%s.csv", if (nrow(x)) x$Statement[1L] else "none", exp_stamp()) },
-    content  = function(file) data.table::fwrite(exp_mail(), file, bom = TRUE))
+    content  = function(file) data.table::fwrite(exp_mail(), file, bom = TRUE, quote = TRUE))
 
   # The Guide (guide.R): how each product is calculated. The text is static; the
   # worked example uses the latest situation table, and a card notes any table
@@ -1442,7 +1366,7 @@ server <- function(input, output, session) {
     "area_row_click", "download_ea_areas", "download_situation",
     "copy_link_click", "goto_gauge", "area_open", "areas_open_selected", "download_exp_links", "download_exp_cons", "download_exp_mail", "download_exp_areas",
     "download_areas", "download_const_exp", "download_const_brief", "download_exp_bands", "download_exp_responders", "download_area_cells", "download_area_issues",
-    "download_area_brief", "download_area_sites", "download_tb", "download_ah", "download_ah_detail", "download_eh", "download_eh_areas", "download_gv",
+    "download_area_brief", "download_area_sites", "download_brief_pdf", "download_briefs_csv", "download_tb", "download_ah", "download_ah_detail", "download_eh", "download_eh_areas", "download_gv",
     "econ_try_open_a", "econ_try_open_t", "econ_try_open_g", "econ_try_open_a_clear", "econ_try_open_t_clear", "econ_try_open_g_clear", "econ_try_apply",
     "econ_try_low", "econ_try_central", "econ_try_high",
     "situation_table_rows_selected", "situation_table_row_last_clicked",
@@ -1450,7 +1374,7 @@ server <- function(input, output, session) {
     "situation_table_rows_all", "situation_table_state", "situation_table_search",
     "live_map_bounds", "live_map_center", "live_map_zoom", "live_map_click",
     "live_map_shape_click", "live_map_shape_mouseover", "live_map_shape_mouseout",
-    "live_map_groups", "live_map_marker_click")
+    "live_map_groups", "live_map_marker_click", "live_map_marker_mouseover", "live_map_marker_mouseout")
   # Table and map mechanics are dropped whatever tab they sit on, including ones that appear later (see bookmark_noise in helpers.R).
   observe(setBookmarkExclude(union(bookmark_static, bookmark_noise(names(input)))))
 
@@ -1558,15 +1482,15 @@ server <- function(input, output, session) {
   # ---------------------------------------------------------------------------
   # Changes since the previous statement (job 18).
   #
-  # Follows the statement picker. The pipeline only compares days both
+  # Built on the statement the constituency figures are for (sit_statement_id()). The pipeline only compares days both
   # statements cover and stores differences only, so an absent row means
   # "no change", and a statement with no predecessor has no rows at all.
   # ---------------------------------------------------------------------------
 
   changes <- reactive({
-    stmt <- selected_statement()
-    req(stmt)
-    x <- safe_fetch(fetch_changes, stmt$statement_id)
+    sid <- sit_statement_id()
+    req(!is.na(sid))
+    x <- safe_fetch(fetch_changes, sid)
     if (is.null(x) || !("constituency_id" %in% names(x))) return(x)
     x[in_nations(constituency_id, nation_codes())]
   })
@@ -1575,9 +1499,9 @@ server <- function(input, output, session) {
   # there (older pipeline), which falls back to trusting an empty result. Never
   # a data gap: the panel still works without it.
   changes_log <- reactive({
-    stmt <- selected_statement()
-    req(stmt)
-    tryCatch(fetch_changes_log(stmt$statement_id), error = function(e) NULL)
+    sid <- sit_statement_id()
+    req(!is.na(sid))
+    tryCatch(fetch_changes_log(sid), error = function(e) NULL)
   })
 
   # Shared helpers for the views below.
@@ -1602,80 +1526,17 @@ server <- function(input, output, session) {
   # ---------------------------------------------------------------------------
 
   output$data_asof <- renderUI({
-    h <- health_rv(); sit <- situation_rv()
+    h <- health_rv(); cur <- current_statement()
     bits <- character()
     if (!is.null(h) && nrow(h) > 0L && "overall" %in% h$check_name) {
       bits <- c(bits, paste0("Pipeline checked ", substr(short_ts(h[check_name == "overall"]$checked_at[1L]), 12L, 16L), " UTC"))
     }
-    if (!is.null(sit) && nrow(sit) > 0L) {
-      bits <- c(bits, paste0("Latest statement #", sit$fgs_statement_id[1L], ", ",
-                             fmt_statement_time(sit$fgs_issued_at[1L], "%Y-%m-%d %H:%M")))
+    if (!is.null(cur)) {
+      bits <- c(bits, paste0("Current statement #", cur$statement_id, ", ",
+                             fmt_statement_time(cur$issued_at, "%Y-%m-%d %H:%M")))
     }
     if (length(bits) == 0L) return(NULL)
     tags$span(class = "asof", paste(bits, collapse = " | "))
-  })
-
-
-  # ---------------------------------------------------------------------------
-  # Changes since the previous statement, one row per constituency.
-  #
-  # The pipeline stores one row per constituency, day and source. People talk
-  # about a constituency ("Carlisle went from Medium to High on Friday"), so
-  # each is reduced to its highest new risk, with a count of other changes.
-  # Collapsed by default and drawn over the map when opened, so it never
-  # pushes the map down. A row jumps to the constituency on the map.
-  # ---------------------------------------------------------------------------
-
-  output$changes_strip <- renderUI({
-    ch <- changes()
-    if (is.null(ch)) {
-      # No data, not "no changes": say which, instead of showing nothing.
-      return(tags$div(class = "changes-wrap",
-        tags$div(class = "changes-strip text-muted",
-          if (has_gap("fgs_constituency_changes")) gap_text("fgs_constituency_changes", "Change tracking")
-          else "Changes against the previous statement could not be loaded.")))
-    }
-    if (nrow(ch) == 0L) {
-      return(tags$div(class = "changes-wrap",
-        tags$div(class = "changes-strip text-muted",
-          no_change_message(recent_rv(), selected_statement()$statement_id, changes_log()),
-          { hl <- headline_counts_message(changes_log(), 0L); if (!is.null(hl)) tags$div(class = "mt-1", hl) })))
-    }
-    per <- summarise_changes(ch)
-    n_up <- sum(per$up); n_down <- sum(!per$up)
-
-    row_html <- function(r) {
-      tags$tr(
-        class = "chg-row", onclick = goto_js(r$constituency_id),
-        tags$td(tags$a(href = "#", onclick = "return false;", r$constituency_name)),
-        tags$td(rank_chip(r$previous_rank), HTML(" &rarr; "), rank_chip(r$new_rank)),
-        tags$td(format(as.Date(r$forecast_date), "%a %d %b"), " ", tags$span(class = "text-muted", r$source)),
-        tags$td(if (r$n_cells > 1L) tags$span(class = "chg-more", sprintf("+%d more", r$n_cells - 1L)))
-      )
-    }
-    group_rows <- function(d, title) {
-      if (nrow(d) == 0L) return(NULL)
-      c(list(tags$tr(class = "chg-group", tags$td(colspan = 4, title))),
-        lapply(seq_len(nrow(d)), function(i) row_html(d[i])))
-    }
-
-    tags$div(class = "changes-wrap",
-      tags$details(
-        class = "changes-strip",
-        tags$summary(
-          tags$span("Since the previous statement: "),
-          tags$span(class = "chg-count chg-up",   sprintf("%d up", n_up)),
-          tags$span(HTML(" &middot; ")),
-          tags$span(class = "chg-count chg-down", sprintf("%d down", n_down)),
-          tags$span(class = "text-muted", " (constituencies)")
-        ),
-        tags$div(class = "chg-scroll",
-          tags$table(tags$tbody(group_rows(per[up == TRUE], "Risk up"),
-                                group_rows(per[up == FALSE], "Risk down"))),
-          tags$div(class = "chg-hint", "Click a row to see the constituency on the map.")
-        )
-      )
-    )
   })
 
 
@@ -1694,6 +1555,13 @@ server <- function(input, output, session) {
     proxy <- leaflet::clearGroup(proxy, "const_risk")
     proxy <- leaflet::removeControl(proxy, "const_risk_legend")
     if (!isTRUE(input$layer_const_risk)) return()
+    # This layer is built from the constituency products. It is drawn only when they are for the current statement, so an older statement's risk
+    # never sits under the current polygons.
+    if (!identical(situation_alignment(), "same")) {
+      showNotification("The constituency forecast risk for the current statement is still being prepared, so it is not drawn yet.",
+                       type = "warning", id = "const_risk_waiting", duration = 8)
+      return()
+    }
 
     shape <- safe_fetch(fetch_constituency_risk_geometry)
     if (is.null(shape)) {
@@ -1778,8 +1646,8 @@ server <- function(input, output, session) {
 
 
   # ---------------------------------------------------------------------------
-  # Jump to a constituency on the map (from the changes strip, the situation
-  # table or the exposure history). Switches to the Interrogator, draws the
+  # Jump to a constituency on the map (from the changes list, the situation
+  # table or the exposure history). Switches to the Overview, draws the
   # boundary and flies to it. Messages reach the browser in order, so the tab
   # is showing before the map moves.
   # ---------------------------------------------------------------------------
@@ -1791,7 +1659,7 @@ server <- function(input, output, session) {
       showNotification("That constituency's boundary could not be loaded.", type = "warning", id = "goto_failed")
       return()
     }
-    updateTabsetPanel(session, "main_tabs", selected = "FGS Interrogator")
+    updateTabsetPanel(session, "main_tabs", selected = "Overview")
     bbox  <- sf::st_bbox(shape)
     proxy <- leaflet::leafletProxy("live_map")
     proxy <- leaflet::clearGroup(proxy, "goto")
@@ -1820,55 +1688,23 @@ server <- function(input, output, session) {
   # The Overview always shows the latest statement.
   situation_latest_clean <- reactive(clean_situation(situation_rv()))
 
-  # POC-ONLY: statement look-back ------------------------------------------------
-  # The Constituency situation tab can show an earlier statement, rebuilt from the
-  # stored intersections. poc_past_id() is NULL for the live (newest) table.
-  # Remove with the other POC-ONLY blocks when the app goes live.
-  poc_past_id <- reactive({
-    if (!POC_FEATURES) return(NULL)
-    id <- input$sit_statement
-    r  <- recent_rv()
-    if (is.null(id) || identical(id, "latest") || nrow(r) == 0L) return(NULL)
-    if (!(id %in% as.character(r$statement_id)) || as.integer(id) == r$statement_id[1L]) return(NULL)
-    as.integer(id)
-  })
+  situation_view <- reactive(situation_rv())
 
-  if (POC_FEATURES) {                                          # POC-ONLY
-    observe({
-      r <- recent_rv()
-      req(nrow(r) > 0L)
-      older <- r[-1L]
-      choices <- c(list("Latest (live table)" = "latest"), group_statement_choices(older))
-      cur <- isolate(input$sit_statement)
-      updateSelectInput(session, "sit_statement", choices = choices,
-                        selected = if (!is.null(cur) && cur %in% unlist(choices)) cur else "latest")
-    })
-  }
-
-  situation_view <- reactive({
-    id <- poc_past_id()
-    if (is.null(id)) return(situation_rv())
-    r <- recent_rv()
-    safe_fetch(fetch_situation_for_statement, id, as.character(r$issued_at[r$statement_id == id][1L]))
-  })
-
+  # The drafts for the statement the constituency figures are for. A draft built for any other statement is not shown beside them.
+  briefing_all <- reactive(briefing_effective())
   briefing_view <- reactive({
-    id <- poc_past_id()
-    if (is.null(id)) return(briefing_effective())
-    b <- safe_fetch(fetch_briefing_drafts, id)
-    if (is.null(b)) b else b[in_nations(constituency_id, nation_codes())]
+    b <- briefing_all()
+    sid <- sit_statement_id()
+    if (is.null(b) || is.na(sid) || !("statement_id" %in% names(b))) return(b)
+    b[as.integer(statement_id) == sid]
   })
 
   # Potential warnings and alerts: flood warning and alert areas under the
   # statement's risk polygons, per constituency (fetch_potential_areas). NULL
   # when they cannot be read, which shows as n/a and never blocks the table.
   potential_areas <- reactive({
-    sid <- poc_past_id()
-    if (is.null(sid)) {
-      s <- situation_rv()
-      if (is.null(s) || nrow(s) == 0L) return(NULL)
-      sid <- as.integer(s$fgs_statement_id[1L])
-    }
+    sid <- sit_statement_id()
+    if (is.na(sid)) return(NULL)
     mr <- suppressWarnings(as.integer(input$sit_min_rank)); if (length(mr) != 1L || is.na(mr)) mr <- 0L
     srcs <- input$sit_sources
     safe_fetch(fetch_potential_areas, sid, mr, srcs)
@@ -1878,12 +1714,8 @@ server <- function(input, output, session) {
   # impact and likelihood columns. NULL when they cannot be read: the columns then show
   # n/a and the source filter is ignored (the table says so), and nothing else breaks.
   situation_inter <- reactive({
-    sid <- poc_past_id()
-    if (is.null(sid)) {
-      s <- situation_rv()
-      if (is.null(s) || nrow(s) == 0L) return(NULL)
-      sid <- as.integer(s$fgs_statement_id[1L])
-    }
+    sid <- sit_statement_id()
+    if (is.na(sid)) return(NULL)
     safe_fetch(fetch_constituency_intersections, sid)
   })
 
@@ -1945,41 +1777,43 @@ server <- function(input, output, session) {
   })
 
   situation_note_main <- reactive({
-    id <- poc_past_id()
-    d  <- if (is.null(id)) situation_rv() else situation_view()
+    d <- situation_rv()
     if (is.null(d) || nrow(d) == 0L) {
       return(tags$div(class = "alert alert-warning",
-        if (is.null(id)) "constituency_flood_situation could not be read. Check the pipeline health badge."
-        else sprintf("Statement #%s could not be rebuilt. Check the pipeline health badge.", id)))
+        "constituency_flood_situation could not be read. Check the pipeline health badge."))
     }
-    if (!is.null(id)) {                                        # POC-ONLY
-      return(tags$div(class = "alert alert-secondary mb-2",
-        tags$strong("Look-back (proof of concept). "),
-        sprintf("Statement #%s, issued %s. ", d$fgs_statement_id[1L], fmt_statement_time(d$fgs_issued_at[1L], "%Y-%m-%d %H:%M")),
-        "Risks, escalation and the warning and alert areas under the forecast are rebuilt from the stored ",
-        "intersections. Warnings and alerts in force are not kept for past statements, so they show n/a. MP details are today's."))
-    }
-    tags$div(class = "text-muted mb-2",
-      sprintf("Latest complete statement: id %s, issued %s. ",
-              d$fgs_statement_id[1L], fmt_statement_time(d$fgs_issued_at[1L], "%Y-%m-%d %H:%M")),
-      "Forecast and warnings are separate measures and are not combined. ",
-      "Warning and alert areas under the forecast are potential: places where one could be issued. ",
-      if (isTRUE(suppressWarnings(as.integer(input$sit_min_rank)) > 0L))
-        sprintf("They are counted under polygons at %s risk or above, following the minimum forecast risk filter.", RANK_LABELS[as.integer(input$sit_min_rank) + 1L]))
+    cur <- current_statement()
+    behind <- identical(situation_alignment(), "behind")
+    tagList(
+      if (behind) tags$div(class = "alert alert-warning mb-2", role = "status",
+        sprintf("Statement #%s (issued %s) has been imported and is still being processed. The figures below are for the previous statement, #%s, until it finishes.",
+                cur$statement_id, fmt_statement_time(cur$issued_at, "%Y-%m-%d %H:%M"), d$fgs_statement_id[1L])),
+      tags$div(class = "text-muted mb-2",
+        sprintf("%s statement: id %s, issued %s. ", if (behind) "Latest complete" else "Current",
+                d$fgs_statement_id[1L], fmt_statement_time(d$fgs_issued_at[1L], "%Y-%m-%d %H:%M")),
+        "Forecast and warnings are separate measures and are not combined. ",
+        "Warning and alert areas under the forecast are potential: places where one could be issued. ",
+        if (isTRUE(suppressWarnings(as.integer(input$sit_min_rank)) > 0L))
+          sprintf("They are counted under polygons at %s risk or above, following the minimum forecast risk filter.", RANK_LABELS[as.integer(input$sit_min_rank) + 1L]))
+    )
   })
 
   output$situation_kpis <- renderUI({
     d <- tryCatch(situation_clean(), error = function(e) NULL)
     if (is.null(d)) return(NULL)
-    card <- function(n, label, accent = FALSE) {
+    b <- briefing_view()
+    n_draft <- if (is.null(b) || !("status" %in% names(b))) 0L else sum(b$status == "draft")
+    n_done  <- if (is.null(b) || !("status" %in% names(b))) 0L else sum(b$status != "draft")
+    card <- function(n, label, accent = FALSE, sub = NULL) {
       tags$div(class = "stat-card",
                tags$div(class = paste("stat-num", if (accent) "accent"), n),
-               tags$div(class = "stat-label", label))
+               tags$div(class = "stat-label", label), if (!is.null(sub)) tags$div(class = "demo-note", sub))
     }
     tags$div(class = "kpi-row",
       card(sum(d$fgs_worst_rank >= 3L, na.rm = TRUE), "Forecast Medium or above", TRUE),
       card(if (all(is.na(d$fgs_escalated))) "n/a" else sum(d$fgs_escalated, na.rm = TRUE), "Escalated since last statement"),
-      card(if (is.null(poc_past_id())) sum(d$has_active_warning, na.rm = TRUE) else "n/a", "Warning or alert in force"))
+      card(sum(d$has_active_warning, na.rm = TRUE), "Warning or alert in force"),
+      card(n_draft, "MP briefings awaiting review", sub = if (DEMO_MODE && n_done > 0L) sprintf("%d actioned in this demo", n_done)))
   })
 
   output$rank_legend <- renderUI({
@@ -2014,9 +1848,6 @@ server <- function(input, output, session) {
     setnames(tbl, c("Impact", "Likelihood"), c("Impact (worst day)", "Likelihood (worst day)"))
     setnames(tbl, c("Severe", "Warnings", "Alerts", "WarnAreas", "AlertAreas"),
              c("Severe in force", "Warnings in force", "Alerts in force", "Warning areas under forecast", "Alert areas under forecast"))
-    if (!is.null(poc_past_id())) {                             # POC-ONLY: in force is not held for past statements
-      for (cn in c("Severe in force", "Warnings in force", "Alerts in force")) tbl[, (cn) := rep("n/a", .N)]
-    }
     rank_cols <- c("Worst", day_names)
     labels_js <- jsonlite::toJSON(RANK_LABELS, auto_unbox = FALSE)
     render_js <- DT::JS(sprintf(
@@ -3422,8 +3253,10 @@ server <- function(input, output, session) {
                                                                    Basis = if (isTRUE(econ_p()$override)) "your own damage figures, not saved or agreed" else if (isTRUE(econ_p()$provisional)) "provisional damage figures, not agreed or sourced" else "assumptions table")], file, bom = TRUE)
     })
 
-  # ---- Gauges near thresholds ----------------------------------------------------------------------------------------------
-  tb_open <- reactive(identical(input$main_tabs, "Gauges near thresholds"))
+  # ---- River and Tidal Levels ----------------------------------------------------------------------------------------------
+  # Observed levels only: the newest reading at each gauge the flood warning thresholds are linked to, its recent trend, the nearest threshold, and the
+  # last 24 hours. Nothing here is a forecast.
+  tb_open <- reactive(identical(input$main_tabs, "River and Tidal Levels"))
 
   tb_raw <- reactive({
     req(tb_open())
@@ -3431,76 +3264,96 @@ server <- function(input, output, session) {
     safe_fetch(fetch_threshold_board)
   })
 
-  tb_rows <- reactive({
+  # One row per gauge before the filters, so the counts above the table say how many gauges there are.
+  tb_gauges <- reactive({
     raw <- tb_raw(); req(!is.null(raw))
     ex <- tryCatch(fetch_area_exposure(), error = function(e) NULL)
-    sit <- tryCatch(as.data.table(situation_latest_clean()), error = function(e) NULL)
-    sid <- if (is.null(sit) || nrow(sit) == 0L) NA else suppressWarnings(as.integer(sit$fgs_statement_id[1L]))
-    pot <- if (is.na(sid)) NULL else tryCatch(fetch_potential_area_list(sid, 2L), error = function(e) NULL)
-    threshold_board_rows(raw, ex, within_m = as.numeric(input$tb_within), rising_only = isTRUE(input$tb_rising), inforce = inforce_rv(), potential = pot)
+    rows <- threshold_board_rows(raw, ex, within_m = as.numeric(input$tb_within), rising_only = FALSE, inforce = inforce_rv(), keep_further = TRUE)
+    levels_by_gauge(rows)
+  })
+
+  tb_rows <- reactive({
+    x <- tb_gauges(); req(!is.null(x))
+    if (nrow(x) == 0L) return(x)
+    keep <- rep(TRUE, nrow(x))
+    if (!identical(input$tb_show %||% "near", "all")) keep <- keep & x$status != "Further"
+    if (isTRUE(input$tb_rising)) keep <- keep & x$status %in% c("At or above", "Close and rising")
+    k <- input$tb_kind %||% "both"
+    if (k == "river") keep <- keep & !x$tidal
+    if (k == "tidal") keep <- keep & x$tidal
+    q <- tolower(trimws(input$tb_search %||% ""))
+    if (nzchar(q)) keep <- keep & (grepl(q, tolower(ifelse(is.na(x$river), "", x$river)), fixed = TRUE) | grepl(q, tolower(ifelse(is.na(x$gauge), "", x$gauge)), fixed = TRUE))
+    x[keep, , drop = FALSE]
+  })
+
+  # The last 24 hours for the gauges shown (at most 300), for the small trace. A failure leaves the column blank and nothing else.
+  tb_traces <- reactive({
+    x <- tb_rows(); req(nrow(x) > 0L)
+    d <- safe_fetch(fetch_level_traces, head(x$measure_uri, 300L))
+    if (is.null(d) || nrow(d) == 0L) return(list())
+    d <- d[order(measure_uri, hour)]
+    split(d$value, d$measure_uri)
   })
 
   output$tb_note <- renderUI({
     raw <- if (tb_open()) tb_raw() else NULL
     gap <- intersect(c("ea_fw_threshold_gauge_links", "ea_rt_latest", "ea_rt_readings_all", "ea_rt_measure_register"), names(data_gaps()))
-    if (length(gap)) return(tags$p(class = "text-muted", gap_text(gap[1L], "Gauges near thresholds")))
+    if (length(gap)) return(tags$p(class = "text-muted", gap_text(gap[1L], "River and Tidal Levels")))
     if (tb_open() && is.null(raw)) return(tags$p(class = "text-muted", "The thresholds and levels could not be loaded. The thresholds are in the restricted schema, so the app needs access to it."))
     if (!is.null(raw) && nrow(raw) == 0L) return(tags$p(class = "text-muted", "No thresholds are linked to gauges yet (pipeline notebook 28)."))
     NULL
   })
 
   output$tb_kpis <- renderUI({
-    x <- tryCatch(tb_rows(), error = function(e) NULL); req(x)
+    g <- tryCatch(tb_gauges(), error = function(e) NULL); req(!is.null(g))
+    x <- tryCatch(tb_rows(), error = function(e) NULL); req(!is.null(x))
     tile <- function(big, small) tags$div(tags$b(big), tags$span(small))
     tags$div(class = "kpi-row",
-             tile(sum(x$status == "At or above"), "at or above their threshold"),
+             tile(sum(x$status == "At or above"), "at or above a threshold"),
              tile(sum(x$status == "Close and rising"), "close and rising"),
              tile(sum(x$status == "Close"), "close, not rising"),
              tile(sum(nzchar(x$in_force)), "with an alert or warning in force now"),
-             tile(sum(nzchar(x$potential)), "under the latest forecast, not yet in force"))
+             tile(sprintf("%d of %d", nrow(x), nrow(g)), "gauges shown, with a recent reading"))
   })
 
-  # The split central value of each gauge (NA when the damage figures are not set or the gauge is not linked), for the board's column.
-  gv_value_of <- function(uris) {
-    g <- tryCatch(gv_data_all(), error = function(e) NULL)
-    if (is.null(g) || nrow(g) == 0L) return(rep(NA_real_, length(uris)))
-    round(g$split_central[match(uris, g$measure_uri)])
-  }
-
-  # The board's value column says when the pounds rest on provisional damage figures, or on figures typed in for the session.
-  tb_value_col <- function() {
-    p <- econ_p()
-    if (isTRUE(p$override)) "Value behind it (your figures, not saved)" else if (isTRUE(p$provisional)) "Value behind it (provisional)" else "Value behind it (split, central)"
-  }
-
   tb_display <- function(x) {
+    tr <- tryCatch(tb_traces(), error = function(e) list())
     data.table(
-      Area = vapply(seq_len(nrow(x)), function(i) area_open_link(x$area_id[i], x$area_name[i]), character(1)),
-      Gauge = vapply(seq_len(nrow(x)), function(i) gauge_open_link(x$measure_uri[i], if (is.na(x$gauge[i]) || !nzchar(x$gauge[i])) "gauge" else x$gauge[i]), character(1)),
+      Status = x$status,
       River = ifelse(is.na(x$river), "", x$river),
-      Status = x$status, `In force now` = x$in_force, `Potential (forecast)` = x$potential, `Level (m)` = round(x$last_value, 2), `Threshold (m)` = round(x$threshold, 2), `Headroom (m)` = round(x$headroom, 2),
-      Trend = trend_label(x$rate), `Time to threshold` = ifelse(is.na(x$eta_hours), "", duration_label(x$eta_hours * 60)),
-      `People at risk` = round(x$people_at_risk), Read = format(x$last_time, "%d %b %H:%M", tz = "UTC"))[, (tb_value_col()) := gv_value_of(x$measure_uri)][]
+      Gauge = vapply(seq_len(nrow(x)), function(i) gauge_open_link(x$measure_uri[i], if (is.na(x$gauge[i]) || !nzchar(x$gauge[i])) "gauge" else x$gauge[i]), character(1)),
+      Kind = ifelse(x$tidal, "Tidal", "River"),
+      `Level (m)` = round(x$last_value, 2),
+      Trend = trend_label(x$rate),
+      `Observed at (UTC)` = format(x$last_time, "%d %b %H:%M", tz = "UTC"),
+      Threshold = ifelse(is.na(x$label) | !nzchar(x$label), sprintf("%.2f m", x$threshold), sprintf("%s %.2f m", x$label, x$threshold)),
+      `Headroom (m)` = round(x$headroom, 2),
+      `Last 24 hours` = vapply(seq_len(nrow(x)), function(i) level_sparkline(tr[[x$measure_uri[i]]], x$threshold[i]), character(1)),
+      `Highest in 24 h (m)` = round(x$max_24h, 2),
+      `Target Area` = vapply(seq_len(nrow(x)), function(i) paste0(area_open_link(x$area_id[i], x$area_name[i]), if (x$n_areas[i] > 1L) sprintf(" +%d", x$n_areas[i] - 1L) else ""), character(1)),
+      `In force now` = x$in_force)
   }
 
   output$tb_table <- DT::renderDataTable({
     x <- tryCatch(tb_rows(), error = function(e) NULL)
-    if (is.null(x) || nrow(x) == 0L) return(DT::datatable(data.frame(Note = "No linked gauge is within that distance of its threshold."), rownames = FALSE, selection = "none", options = list(dom = "t")))
+    if (is.null(x) || nrow(x) == 0L) return(DT::datatable(data.frame(Note = "No gauge matches. Try All gauges with a threshold, or a wider distance."), rownames = FALSE, selection = "none", options = list(dom = "t")))
     DT::datatable(tb_display(x), rownames = FALSE, selection = "none", escape = FALSE,
-                  options = list(pageLength = 15, dom = "ftip", scrollX = TRUE, order = list(), columnDefs = list(list(orderable = FALSE, targets = c(0L, 1L))))) |>
+                  options = list(pageLength = 20, dom = "ftip", scrollX = TRUE, order = list(), columnDefs = list(list(orderable = FALSE, targets = c(2L, 9L, 11L))))) |>
       DT::formatStyle("In force now", fontWeight = "600", color = APP_SEVERE_HEX) |>
-      DT::formatStyle("Potential (forecast)", color = APP_WARNING_HEX) |>
       DT::formatStyle("Status", fontWeight = DT::styleEqual(c("At or above", "Close and rising"), c("700", "600")),
-                      color = DT::styleEqual(c("At or above", "Close and rising", "Close"), c(APP_SEVERE_HEX, APP_WARNING_HEX, APP_PALETTE$ink))) |>
-      DT::formatRound("People at risk", digits = 0, mark = ",") |>
-      DT::formatCurrency(tb_value_col(), currency = "\u00a3", digits = 0)
+                      color = DT::styleEqual(c("At or above", "Close and rising", "Close"), c(APP_SEVERE_HEX, APP_WARNING_HEX, APP_PALETTE$ink)))
   })
 
+  # The file has every column as plain values, with the measure's own id and the area's id, so a row can be traced to its source.
   output$download_tb <- downloadHandler(
-    filename = function() sprintf("gauges_near_thresholds_%s.csv", format(Sys.time(), "%Y%m%d_%H%M")),
+    filename = function() sprintf("river_and_tidal_levels_%s.csv", format(Sys.time(), "%Y%m%d_%H%M")),
     content = function(file) {
       x <- tryCatch(tb_rows(), error = function(e) NULL)
-      d <- if (is.null(x) || nrow(x) == 0L) data.table() else tb_display(x)[, Area := x$area_name]
+      d <- if (is.null(x) || nrow(x) == 0L) data.table() else data.table(
+        Status = x$status, River = x$river, Gauge = x$gauge, Kind = ifelse(x$tidal, "Tidal", "River"), `Measure id` = x$measure_uri,
+        `Level (m)` = round(x$last_value, 3), `Observed at (UTC)` = format(x$last_time, "%Y-%m-%d %H:%M:%S", tz = "UTC"), `Trend (m per hour)` = round(x$rate, 3),
+        `Threshold` = x$label, `Threshold (m)` = round(x$threshold, 3), `Headroom (m)` = round(x$headroom, 3), `Highest in 24 h (m)` = round(x$max_24h, 3),
+        `Target Area id` = x$area_id, `Target Area` = x$area_name, `Target Areas for this gauge` = x$n_areas, `In force now` = x$in_force)
       data.table::fwrite(d, file, bom = TRUE)
     })
 
@@ -4287,16 +4140,21 @@ server <- function(input, output, session) {
     }
 
     if (is.null(draft) || nrow(draft) == 0L) {
+      held <- briefing_all()
+      held_ids <- if (is.null(held) || nrow(held) == 0L || !("statement_id" %in% names(held))) integer() else unique(as.integer(held$statement_id))
+      elsewhere <- length(held_ids) > 0L && !(sit_statement_id() %in% held_ids)
       return(tags$div(
         tags$div(class = "d-flex justify-content-between align-items-center", tags$h6(cname), map_btn),
         tags$p(class = "text-muted",
-               "No briefing draft. The constituency is below the pipeline's briefing ",
-               "threshold, or the seat has no matched MP.")))
+               if (elsewhere) sprintf("The briefing drafts held are for statement #%s, not for the statement shown here (#%s), so none is shown. They follow when the pipeline has built them.",
+                                      paste(held_ids, collapse = ", "), sit_statement_id())
+               else "No briefing draft. The constituency is below the pipeline's briefing threshold, or the seat has no matched MP.")))
     }
     draft <- draft[1L]
     tags$div(
-      tags$div(class = "d-flex justify-content-between align-items-center",
-               tags$h6(sprintf("%s: briefing draft for %s", cname, draft$mp_name)), map_btn),
+      tags$div(class = "d-flex justify-content-between align-items-center gap-2 flex-wrap",
+               tags$h6(sprintf("%s: briefing draft for %s", cname, draft$mp_name)),
+               tags$span(class = "d-flex gap-2", downloadButton("download_brief_pdf", "Download this draft as PDF", class = "btn-sm btn-outline-secondary"), map_btn)),
       tags$p(class = "text-muted mb-1",
              sprintf("Status: %s%s. To: %s. %s",
                      draft$status,
@@ -4308,7 +4166,7 @@ server <- function(input, output, session) {
                      else "This app sends nothing. The status was set elsewhere.")),
       tags$p(tags$strong("Subject: "), draft$subject),
       tags$div(class = "briefing-body", draft$body),
-      if (DEMO_MODE && is.null(poc_past_id())) tags$div(
+      if (DEMO_MODE) tags$div(
         class = "mt-2 d-flex align-items-center gap-2 flex-wrap",
         actionButton("rv_reviewed", "Mark reviewed", class = "btn-sm btn-outline-secondary"),
         actionButton("rv_sent",     "Mark sent",     class = "btn-sm btn-outline-secondary"),
@@ -4317,6 +4175,110 @@ server <- function(input, output, session) {
     )
   })
 
+
+  # ---------------------------------------------------------------------------
+  # Previous forecast statements (History).
+  #
+  # One earlier statement at a time, picked here. It has its own map and its own list, so nothing on it can be mistaken for the current situation, and the
+  # banner says which statement it is and that it is history.
+  # ---------------------------------------------------------------------------
+
+  arch_is_current <- reactive({
+    s <- selected_statement(); cur <- current_statement()
+    !is.null(s) && !is.null(cur) && identical(as.integer(s$statement_id), as.integer(cur$statement_id))
+  })
+
+  output$arch_banner <- renderUI({
+    s <- selected_statement()
+    if (is.null(s)) return(NULL)
+    if (isTRUE(arch_is_current())) {
+      return(tags$div(class = "alert alert-info", role = "status",
+        tags$strong("This is the current statement. "), "Pick an earlier one to see history, or open the ", nav_link("Overview", "Overview"), " for the current situation."))
+    }
+    tags$div(class = "alert alert-secondary historic-banner", role = "status",
+      tags$strong("Historic: "), sprintf("statement #%s, issued %s. This is not the current situation. ", s$statement_id, fmt_statement_time(s$issued_at, "%a %d %b %Y %H:%M")),
+      nav_link("Go to the current situation", "Overview"))
+  })
+
+  output$arch_headline <- renderUI({
+    s <- selected_statement()
+    if (is.null(s)) return(NULL)
+    tags$div(class = "ov-headline", style = paste0("border-left-color:", risk_border_colour(field_or_dash(s$headline)), ";"),
+             tags$div(class = "ov-kicker", sprintf("Flood Guidance Statement #%s, issued %s", s$statement_id, fmt_statement_time(s$issued_at, "%Y-%m-%d %H:%M"))),
+             tags$p(class = "ov-text", field_or_dash(s$headline)))
+  })
+
+  arch_polys <- reactive({
+    s <- selected_statement(); req(s)
+    data_version()
+    safe_fetch(fetch_risk_polygons, as.integer(s$statement_id), as.integer(input$arch_day %||% 1L))
+  })
+
+  output$arch_map <- leaflet::renderLeaflet({
+    m <- leaflet::addProviderTiles(leaflet::leaflet(), leaflet::providers$OpenStreetMap)
+    leaflet::setView(m, lng = -2.0, lat = 53.2, zoom = 6)
+  })
+
+  observe({
+    proxy <- leaflet::clearGroup(leaflet::leafletProxy("arch_map"), "arch_polygons")
+    add_fgs_shapes(proxy, arch_polys(), "arch_polygons", RISK_COLOUR_HEX)
+  })
+
+  arch_situation <- reactive({
+    s <- selected_statement(); req(s)
+    if (!POC_FEATURES) return(NULL)                            # POC-ONLY: the rebuild of a past statement's constituencies
+    d <- safe_fetch(fetch_situation_for_statement, as.integer(s$statement_id), as.character(s$issued_at))
+    if (is.null(d)) return(NULL)
+    clean_situation(d)
+  })
+
+  output$arch_table <- DT::renderDataTable({
+    d <- arch_situation()
+    if (is.null(d)) return(DT::datatable(data.frame(Note = "The constituencies for this statement could not be rebuilt."), rownames = FALSE, selection = "none", options = list(dom = "t")))
+    d <- d[fgs_worst_rank >= 2L][order(-fgs_worst_rank, constituency_name)]
+    if (nrow(d) == 0L) return(DT::datatable(data.frame(Note = "No constituency was forecast at Low risk or above in this statement."), rownames = FALSE, selection = "none", options = list(dom = "t")))
+    lab <- function(r) RANK_LABELS[pmin(pmax(as.integer(r), 0L, na.rm = FALSE), 4L) + 1L]
+    tbl <- data.table(Constituency = d$constituency_name, MP = ifelse(is.na(d$mp_name), "", d$mp_name), `Worst risk` = lab(d$fgs_worst_rank),
+                      `Worst day` = format(as.Date(d$fgs_worst_date), "%a %d %b"))
+    for (k in 1:5) tbl[[paste("Day", k)]] <- lab(d[[paste0("fgs_rank_day", k)]])
+    DT::datatable(tbl, rownames = FALSE, selection = "none", options = list(pageLength = 20, dom = "tip", scrollX = TRUE, order = list()))
+  })
+
+  # The draft of the selected constituency, for the PDF.
+  selected_draft <- reactive({
+    row <- input$situation_table_rows_selected
+    req(row)
+    d <- situation_filtered()
+    req(row <= nrow(d))
+    b <- briefing_view()
+    req(!is.null(b))
+    x <- b[constituency_id == d$constituency_id[row]]
+    req(nrow(x) > 0L)
+    x[1L]
+  })
+
+  # One draft as a PDF: its own layout (the subject, then the message in paragraphs), not a screenshot of the page.
+  output$download_brief_pdf <- downloadHandler(
+    filename = function() {
+      x <- tryCatch(selected_draft(), error = function(e) NULL)
+      if (is.null(x)) return("briefing_draft.pdf")
+      sprintf("briefing_%s_statement_%s.pdf", gsub("[^A-Za-z0-9]+", "_", x$constituency_name), x$statement_id)
+    },
+    content = function(file) email_draft_pdf(file, email_draft_content(selected_draft())),
+    contentType = "application/pdf")
+
+  # Every draft for the latest statement, one row per email, for a mail merge. It holds all the drafts the pipeline wrote, whatever the Nations filter says;
+  # the Nation column lets the file be narrowed. Quotes, commas and line breaks in the body are quoted so they survive.
+  output$briefs_csv_note <- renderUI({
+    x <- exp_mail()
+    if (nrow(x) == 0L) return(tags$span(class = "text-muted small", "No briefing drafts are held for the latest statement."))
+    n_none <- sum(is.na(x[["To (MP email)"]]) | !nzchar(trimws(x[["To (MP email)"]])))
+    tags$span(class = "text-muted small", sprintf("%s drafts for statement %s, one row each%s.", format(nrow(x), big.mark = ","), x$Statement[1L],
+                                                   if (n_none > 0L) sprintf("; %d without an email address", n_none) else ""))
+  })
+  output$download_briefs_csv <- downloadHandler(
+    filename = function() { x <- exp_mail(); sprintf("briefing_drafts_statement_%s_%s.csv", if (nrow(x)) x$Statement[1L] else "none", exp_stamp()) },
+    content = function(file) data.table::fwrite(exp_mail(), file, bom = TRUE, quote = TRUE))
 
   # ---------------------------------------------------------------------------
   # Exposure history tab (job 21).

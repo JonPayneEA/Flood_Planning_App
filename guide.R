@@ -165,9 +165,9 @@ guide_foundations <- function(s) {
       paragraphs = c(
         "\"Latest complete statement\" means the newest statement whose overlaps are finished. If a newer statement has arrived but is not finished, the app shows the previous complete one until it is.",
         "The line in the header gives two times. The first is when the pipeline last checked itself, in UTC. The second is the time of the latest statement, shown as stored with no time zone: the FGS is issued at about 09:30 UK time, and labelling it UTC would be wrong in summer.",
-        if (s$auto_refresh > 0) sprintf("An open page checks for new data every %s seconds and reloads only if something has changed. Refresh statements forces the check at once.", s$auto_refresh)
-        else "Automatic refresh is switched off in this deployment. Refresh statements checks for new data.",
-        if (s$cache > 0) sprintf("Query results are shared between users for %s seconds. Refresh statements, and any new pipeline data, clear them.", s$cache)
+        if (s$auto_refresh > 0) sprintf("An open page checks for new data every %s seconds and reloads only if something has changed. Check for a new statement forces the check at once.", s$auto_refresh)
+        else "Automatic refresh is switched off in this deployment. Check for a new statement checks for new data.",
+        if (s$cache > 0) sprintf("Query results are shared between users for %s seconds. Check for a new statement, and any new pipeline data, clear them.", s$cache)
         else "Query results are not cached in this deployment."
       )
     )
@@ -182,59 +182,55 @@ guide_products <- function(s) {
 
     list(
       id = "overview", title = "Overview", where = "Overview",
-      answers = "What does the latest statement say, and where should I look first?",
-      tables = c("fgs_statements", "constituency_flood_situation", "fgs_constituency_changes", "mp_briefing_drafts", "pipeline_health", "flood_warnings_current", "ea_area_exposure", "ea_area_overlaps"),
+      answers = "What is the current flood situation?",
+      tables = c("fgs_statements", "fgs_risk_polygons", "constituency_flood_situation", "pipeline_health", "flood_warnings_current", "ea_flood_warning_areas", "ea_flood_alert_areas", "ea_area_exposure", "ea_area_overlaps"),
       steps = c(
-        "The headline is the text of the latest statement, as issued.",
-        "Warnings and alerts in force counts EA areas, once each however many constituencies they cover: flood alerts, flood warnings and severe flood warnings. Select a count to list the areas.",
-        "Who is in these areas (under the counts) adds up the people and households inside the warning areas and alert areas in force, from the address points, and how many of those people are in a High or Medium band for rivers and the sea. Warnings are counted against warnings and alerts against alerts. A person in two areas in force is counted once, and the figures are rounded to the nearest ten, because the counts are estimates. It is left out when the exposure tables are not built.",
-        "Highest forecast risk is the highest worst risk of any constituency.",
-        "Constituencies at Medium or above counts constituencies whose worst risk over the five days is rank 3 or 4. The figure for High counts rank 4.",
-        "Escalated counts constituencies where the forecast rose against the previous statement, on any day or for any flood source. A new risk where there was none counts. So does a rise from Very Low to Low.",
-        "Constituencies with a warning or alert in force counts constituencies with at least one Severe Flood Warning, Flood Warning or Flood Alert in force.",
-        "MP briefings awaiting review counts drafts whose status is still draft.",
+        "The page is built on the newest Flood Guidance Statement the pipeline has imported, and no other. The line at the top says which statement that is and when it was issued. Earlier statements are under History and never appear here.",
+        "The headline is the text of that statement, as issued. Highest forecast risk is the highest worst risk of any constituency.",
         "The five-day outlook gives, for each day, the highest risk in any constituency and how many constituencies are at Medium or above on that day.",
-        "Constituencies to watch lists up to eight constituencies at Low risk or above. They are ordered by worst risk, then severe warnings, then warnings, then escalation, then name."
+        "Warnings and alerts in force counts EA areas, once each however many constituencies they cover: flood alerts, flood warnings and severe flood warnings. Select a count to list the areas. Each Target Area name links to its Target Area page by the area's own id.",
+        "Who is in these areas (under the counts) adds up the people and households inside the warning areas and alert areas in force, from the address points, and how many of those people are in a High or Medium band for rivers and the sea. Warnings are counted against warnings and alerts against alerts.",
+        "The forecast map shows the current statement's risk polygons for the forecast day you pick. Alerts and warnings in force are drawn as their own icon (alert, warning or severe flood warning) at the centre of each Target Area, not as polygons, so the map stays quick. Select an icon for the area, its level, when it was raised and a link to its page.",
+        "Target Areas under the forecast, beside the map, lists the warning and alert areas the forecast polygons reach. It is not the list of warnings in force. Select a row to see the area on the map."
       ),
       read = c(
-        "The counts in the cards are of areas and the constituencies are counts of constituencies. The people and households under the areas in force are in the paragraph beneath the cards, not in the cards.",
-        "Click a row in a list to see that constituency on the map."
+        "The counts in the cards are of areas. The people and households under the areas in force are in the paragraph beneath the cards.",
+        "Constituency information (Constituencies to watch, what changed since the previous statement, and the MP briefings) is on the Constituency Situation page."
       ),
       limits = c(
-        "The Overview always shows the latest complete statement, whichever statement is picked on the map.",
-        "Escalated is a broad measure. On a building event it will exceed the count at Medium or above. Read it as activity, not severity."
+        "If a newer statement has been imported but the pipeline has not finished its constituency figures, the headline, the map and the Target Area list follow the new statement, and the outlook and the highest forecast risk say they are still being prepared. Figures from the previous statement are not shown beside it.",
+        "An icon sits at the centre of its Target Area. For a multipart or curved area the centre can fall outside the boundary, and the map key says how many.",
+        "An area in force with no boundary in the data cannot be drawn. The map key counts them."
       )
     ),
-
     list(
-      id = "interrogator", title = "FGS Interrogator", where = "FGS Interrogator",
-      answers = "Where is the risk for one statement and one day, and which flood areas and constituencies does it touch?",
+      id = "interrogator", title = "Forecast map", where = "Overview",
+      answers = "Where is the risk for the current statement and one day, and which flood areas and constituencies does it touch?",
       tables = c("fgs_statements", "fgs_risk_polygons", "fgs_ea_area_intersections", "fgs_constituency_intersections",
                  "ea_flood_warning_areas", "ea_flood_alert_areas", "parliamentary_constituencies",
                  "ea_area_constituency_lookup", "mp_contact_details"),
       steps = c(
-        "Pick a statement and a forecast day. The map draws that day's risk polygons, one for each flood source and risk, coloured by risk level.",
+        "The map shows the current statement. Pick a forecast day, 1 to 5. The map draws that day's risk polygons, one for each flood source and risk, coloured by risk level.",
         "The source ticks and the risk matrix decide which polygons are shown. The matrix starts with the Minor impact column unticked.",
-        sprintf("The flood areas are the stored overlaps for that day. An area is shown if its flood source is ticked, its type (Flood Warning Area or Flood Alert Area) is ticked, the risk it overlaps sits in a ticked cell of the matrix, and its overlap meets the intersection threshold. The slider starts at %s, the pipeline's own rule.",
+        sprintf("The Target Areas under the forecast are the stored overlaps for that day. An area is listed if its flood source is ticked, its type (Flood Warning Area or Flood Alert Area) is ticked, the risk it overlaps sits in a ticked cell of the matrix, and at least %s of it lies under the polygons.",
                 guide_pct(th$ea_min_pct)),
-        "Flood areas are coloured by type, not by risk: magenta for warning areas and blue for alert areas. They read as context beneath the risk polygons. The list is ordered from Red to Green, then by overlap.",
+        "The list is ordered from Red to Green, then by overlap.",
         "The constituencies are those touched on that day, after the same source, matrix and threshold filters.",
         "The three counts are the polygons drawn, the distinct flood areas and the distinct constituencies, all after the filters.",
         "Export CSV joins each affected flood area to the constituencies it overlaps and their sitting MPs. An area that spans several constituencies gets one row for each."
       ),
       read = c(
-        "The list titled \"Affected Target Areas\" is flood areas the forecast overlaps. It is not a list of warnings in force.",
+        "The list titled \"Target Areas under the forecast\" is flood areas the forecast overlaps. It is not a list of warnings in force.",
         "Click a row in that list to fly to the area on the map."
       ),
       limits = c(
         "Counts move with the filters. Compare like with like.",
         "The polygons drawn are always the risk area polygons, whichever geometry source the overlaps were built from.",
-        "For coastal risk a flood area can be listed without the drawn line touching it. It is within the widened line, or it is a warning area whose parent alert area is linked. Its overlap shows as crossed by a coastal line, because a line has no area to measure. The intersection threshold slider never removes these."
+        "For coastal risk a flood area can be listed without the drawn line touching it. It is within the widened line, or it is a warning area whose parent alert area is linked."
       )
     ),
-
     list(
-      id = "changes", title = "Changed since the previous statement", where = "FGS Interrogator",
+      id = "changes", title = "Changed since the previous statement", where = "Constituency situation",
       answers = "What is different from the last statement?",
       tables = c("fgs_constituency_changes", "fgs_changes_log"),
       steps = c(
@@ -247,8 +243,8 @@ guide_products <- function(s) {
         "This app reduces the rows to one per constituency: its highest new risk, with a count of other cells that changed. Rises come first. Up means new or escalated; down means de-escalated or cleared."
       ),
       read = c(
-        "The strip on the map opens as an overlay. The same list sits on the Overview.",
-        "Click a row to see the constituency on the map."
+        "The list sits on the Constituency Situation page, beside Constituencies to watch. It is for the statement the constituency figures are built on.",
+        "Click a row to see the constituency on the Overview map."
       ),
       limits = c(
         "Only one statement back is compared. The first complete statement has nothing to compare with.",
@@ -263,7 +259,8 @@ guide_products <- function(s) {
       tables = c("constituency_flood_situation", "fgs_constituency_changes", "mp_contact_details", "parliamentary_constituencies",
                  "fgs_ea_area_intersections", "ea_area_constituency_lookup"),
       steps = c(
-        "Every constituency has a row, so a constituency with nothing flagged is shown as None.",
+        "The page is for the current statement. Above the table, Constituencies to watch lists up to eight constituencies at Low risk or above, ordered by worst risk, then severe warnings, then warnings, then escalation, then name, and Changed since the previous statement lists what moved.",
+        "Every constituency has a row in the table, so a constituency with nothing flagged is shown as None.",
         sprintf("For each constituency the pipeline takes the worst risk on each day, across all flood sources. Polygons covering less than %s of the constituency are ignored. A coastal line has no area, so it is matched through the line widened by %s metres and is never dropped by that floor.", guide_pct(th$contact_min_pct), format(GUIDE_PIPELINE$coastal_buffer_m, scientific = FALSE)),
         "Worst is the highest of those five. On is the first date it occurs. Sources are the flood sources at that worst risk, taken across all days.",
         "The five day columns show the worst risk on each day. Escalated is yes if the forecast rose against the previous statement on any day or source.",
@@ -278,7 +275,7 @@ guide_products <- function(s) {
         "Select a row to see its MP and briefing draft. Show on map jumps to the constituency."
       ),
       limits = c(
-        "The table holds the latest complete statement, whatever is picked on the map.",
+        "The table holds the latest complete statement. If a newer one has been imported and is still being processed, the page says so and keeps to the complete one until it finishes.",
         "Forecast and warnings are separate columns on purpose. There is no combined score.",
         "With the minimum risk on Any, an area under a Very Low polygon counts the same as one under a High polygon, so broad low-risk polygons raise the counts. Raise the minimum risk to count only areas under higher-risk polygons. Severe does not apply to a potential warning.",
         "A vacancy and a name that fails to match look the same. The pipeline's health check watches for a jump in unmatched seats."
@@ -293,7 +290,9 @@ guide_products <- function(s) {
         sprintf("A draft is written for an MP when the forecast for their constituency reaches rank %s (%s) or above on any of the five days. Vacant seats get no draft.", th$briefing_min_rank, RANK_LABELS[th$briefing_min_rank + 1L]),
         "The wording is factual: what the statement says, which days, which flood sources, and whether the risk has risen. It gives no advice and makes no promise. The sender and sign-off are left as placeholders.",
         "Each draft starts with the status draft. A person reviews it and sends it by their own route.",
-        "A re-run replaces drafts still marked draft. It leaves any draft a person has moved on exactly as it is. Older statements' drafts are kept."
+        "A re-run replaces drafts still marked draft. It leaves any draft a person has moved on exactly as it is. Older statements' drafts are kept.",
+        "Download this draft as PDF writes the selected draft as a clean page of its own: the constituency, the MP, the subject and the message in paragraphs. It is not a picture of the screen.",
+        "Download all drafts as CSV writes every draft for the latest statement, one row per email, for a mail merge. The first columns are constituency, MP, recipient email, subject and body; the identifiers, nation, statement and status follow as columns of their own. Line breaks in the body are kept inside quotes."
       ),
       read = c(
         "Nothing is sent from this app or from the pipeline.",
@@ -306,7 +305,7 @@ guide_products <- function(s) {
     ),
 
     list(
-      id = "risk-layer", title = "Constituency forecast risk (map layer)", where = "FGS Interrogator",
+      id = "risk-layer", title = "Constituency forecast risk (map layer)", where = "Overview",
       answers = "Which constituencies carry the highest forecast risk over the whole five days?",
       tables = c("constituency_flood_situation", "parliamentary_constituencies"),
       steps = c(
@@ -317,13 +316,13 @@ guide_products <- function(s) {
         "Click a constituency for its worst risk, the date and sources, escalation, warnings in force and MP."
       ),
       limits = c(
-        "The layer follows the pipeline's latest statement. It does not follow the statement or day pickers.",
-        "It is separate from the Constituencies outline layer, which does follow the pickers and the matrix filter."
+        "The layer is built from the constituency products. It is drawn only when they are for the current statement, so an older statement's risk never sits under the current polygons. It does not follow the day picker.",
+        "It is separate from the Constituencies outline layer, which does follow the day picker and the matrix filter."
       )
     ),
 
     list(
-      id = "risk-grid", title = "Risk grid (map layer)", where = "FGS Interrogator",
+      id = "risk-grid", title = "Risk grid (map layer)", where = "Overview",
       answers = "Where, street by street, are people, deprived communities and critical sites exposed to flooding from rivers and the sea?",
       tables = c("exposure_grid_100m"),
       steps = c(
@@ -495,7 +494,7 @@ guide_products <- function(s) {
         "Select an area for its figures, the 100 m grid inside it, its people by band, the named critical sites in a High or Medium band, and the areas that share people with it.",
         "Linked gauges on the Target Area page lists every Observed flood warning threshold that notebook 28 linked to a gauge for the area, with the gauge's newest level, how far below or above each threshold it is, the trend and a status. Select a gauge name to open River levels and flows at that gauge's station with the thresholds drawn. A reading older than three hours is shown as no recent reading.",
         "Warning issue history on the Target Area page lists every alert or warning issued for the area, from the warning episodes table (notebook 25): how many in the last 12 months and in all, how many reached a severe warning, the median time in force, a month by month chart and each episode with when it was issued, when it ended and its highest level. An episode open for over 30 days is marked, because it most likely never received its end message.",
-        "On the Forecast map, tick Risk grid and zoom in to street level: each 100 m cell is coloured by its risk score, the rivers and sea band weighted by people, deprivation and critical sites. Only the cells in view with a score at or above the slider are read, the highest first, up to a cap.",
+        "On the Overview map, tick Risk grid and zoom in to street level: each 100 m cell is coloured by its risk score, the rivers and sea band weighted by people, deprivation and critical sites. Only the cells in view with a score at or above the slider are read, the highest first, up to a cap.",
         "Who responds lists the police forces, fire and rescue authorities, combined authorities, districts, counties, constituencies and regions the area lies in. Every address point carries each of these codes from the National Statistics UPRN Lookup, so the area's people are split among them. Each table adds up to the area's people. Fire and rescue authorities and combined authorities are not in that lookup, so they are reached another way: the fire authority from the boundary file, through the output area each address is in, and the combined authority from the district it is in. Combined authorities cover only part of England, so that table can add up to less than the area's people. Wards are in the export only.",
         "This section and its table are called Target Areas. The Issued, last 12 months column counts the alerts and warnings issued for each area in the last year, from the warning episodes (notebook 25). The Under the current forecast panel adds up the people in the areas that sit under a risk polygon: one range for warning areas and one for alert areas. It counts everyone in each whole area, so the real number reached is lower, and it is a floor and a ceiling because areas of one kind overlap.",
         "Who is vulnerable on the Target Area page counts three things from Census 2021 (tables 45, 37 and 38): households with no car or van, people in bad or very bad health, and people whose day-to-day activities are limited a lot. They are shared out to the addresses of each output area, then added up for the area, in total and inside a High or Medium band. They are estimates for an area, not counts of named people.",
@@ -538,8 +537,7 @@ guide_products <- function(s) {
       tables = c("economics_assumptions", "ea_area_exposure", "ea_fw_threshold_gauge_links"),
       steps = c(
         "Every Observed flood warning threshold that notebook 28 linked to a gauge belongs to a flood warning area. The areas a gauge's thresholds drive are the areas it stands behind, and each area has an indicative expected annual damage (see the economics card).",
-        "Gross is the full value of every area the gauge drives. Split shares each area's value equally between the gauges that drive it, so split figures add up to the total. The view ranks gauges by split, largest first. Select a gauge to see its areas.",
-        "On Gauges near thresholds, the Value behind it column shows the same split value, so a gauge close to its threshold shows what is at stake."
+        "Gross is the full value of every area the gauge drives. Split shares each area's value equally between the gauges that drive it, so split figures add up to the total. The view ranks gauges by split, largest first. Select a gauge to see its areas."
       ),
       read = c(
         "Rank by split. Gross counts an area once for each gauge that drives it, so gross figures should not be added across gauges.",
@@ -596,29 +594,29 @@ guide_products <- function(s) {
       )
     ),
     list(
-      id = "threshold-board", title = "Gauges near thresholds", where = "Gauges near thresholds",
-      answers = "Which flood warning areas have a linked gauge close to its warning threshold, and how many people are at risk below them?",
+      id = "threshold-board", title = "River and Tidal Levels", where = "River and Tidal Levels",
+      answers = "What are the gauges linked to flood warning thresholds reading now, which way are they moving, and how close are they to a threshold?",
       tables = c("ea_fw_threshold_gauge_links", "ea_rt_latest", "ea_rt_readings_all", "ea_rt_measure_register", "ea_area_exposure"),
       steps = c(
-        "Notebook 28 links each Observed flood warning threshold to the gauge measure that records it. The page reads those links with the newest level of each linked gauge, from the live feed.",
-        "For each warning area and gauge, the lowest Response threshold is used, because that is the level at which impacts are expected. Where an area has no Response threshold, its lowest threshold of any kind is used.",
-        "Headroom is the threshold minus the newest level, in metres. Because it is a difference on one gauge, it needs no datum. Choose how close counts with Show gauges within.",
-        "The trend compares the newest level with the average two to four hours earlier. A level rising by more than 0.01 metres an hour is rising, and for those the page gives a straight-line time to the threshold.",
-        "Rows are ordered: at or above the threshold first, then close and rising by the soonest time to threshold, then close. Ties go to the area with more people at risk.",
-        "The people at risk are the people in the warning area who are in a High or Medium band for rivers and the sea. Select an area name to open its detail page.",
-        "Two flags sit beside each row. In force now is the severest alert or warning the Environment Agency feed has in force for that area. Potential is set where nothing is in force but the area lies under a risk polygon of Low or above in the latest Flood Guidance Statement, with the highest risk and the first forecast day. Potential means a warning could be issued, not that one will be."
+        "Notebook 28 links each Observed flood warning threshold to the gauge measure that records it. The page reads those links with the newest level of each linked gauge, from the live feed. Everything on it is observed: there are no forecast levels.",
+        "Each gauge is one row. Its threshold is the nearest to the level: for each warning area the lowest Response threshold is used, because that is the level at which impacts are expected, or the lowest of any kind where there is no Response threshold.",
+        "Headroom is the threshold minus the newest level, in metres. Because it is a difference on one gauge, it needs no datum. Close means within the distance you choose.",
+        "Trend compares the newest level with the average two to four hours earlier. A level rising by more than 0.01 metres an hour is rising.",
+        "The last 24 hours is the hourly level as a small line, with the threshold dotted when it falls inside the range, and the highest level in that time beside it.",
+        "A gauge is tidal when the register gives its measure a tidal qualifier. Choose River, Tidal or both. Select a gauge name for its readings and thresholds in full.",
+        "The Target Area is the flood warning area the nearest threshold belongs to, linked by its id, with a count of any others. In force now is the severest alert or warning the Environment Agency feed has in force for any of the gauge's areas."
       ),
       read = c(
-        "At or above means the newest level is at or over the lowest threshold used. It does not mean a warning has been issued.",
-        "Time to threshold is shown only for a rising level. It is not a forecast and ignores rain still to come."
+        "At or above means the newest level is at or over the threshold used. It does not mean a warning has been issued.",
+        "Observed at is the time of the newest reading, in UTC. The file you export carries the measure's own id and the area's id."
       ),
       limits = c(
-        "Only thresholds that notebook 28 could link to a gauge appear. A threshold whose unit disagrees with the gauge's is never linked, so some areas are missing.",
-        "A reading older than three hours is left out, because a stale level would give false comfort.",
+        "Only gauges whose thresholds notebook 28 could link appear. A threshold whose unit disagrees with the gauge's is never linked, so some gauges are missing.",
+        "A reading older than three hours is left out, because a stale level would give false comfort. The number of gauges shown is given above the table.",
+        "The tidal and river split depends on the qualifier in the register. A gauge with no qualifier is treated as a river gauge.",
         "The thresholds are in the restricted schema, so the app needs access to it."
       )
     ),
-
     list(
       id = "constituency-exposure", title = "Constituency exposure", where = "Constituency exposure",
       answers = "Which constituencies have the most people at risk from rivers and the sea that no warning area covers, and what is in force or possible there now?",
@@ -691,27 +689,56 @@ guide_products <- function(s) {
     )
   )
 
-  if (s$poc) {   # POC-ONLY: remove with the look-back
-    products <- c(products, list(list(
-      id = "lookback", title = "Statement look-back", where = "Constituency situation",
-      answers = "What did an earlier statement say, constituency by constituency?",
-      poc = TRUE,
-      tables = c("fgs_constituency_intersections", "fgs_constituency_changes", "mp_contact_details",
-                 "parliamentary_constituencies", "mp_briefing_drafts"),
+  products <- c(products, list(
+    list(
+      id = "previous-forecasts", title = "Previous forecast statements", where = "Previous forecasts",
+      answers = "What did an earlier Flood Guidance Statement say, and where was its risk?",
+      tables = c("fgs_statements", "fgs_risk_polygons"),
       steps = c(
-        "The situation table holds the latest statement only. For an earlier statement the app rebuilds it from the overlaps the pipeline keeps for every statement.",
-        sprintf("It applies the same rules as the pipeline: polygons covering less than %s of a constituency are ignored, then the worst risk per day, then the worst of the five, with its first date and sources.", guide_pct(s$contact_min_pct)),
-        "Escalation comes from the changes table for that statement. Briefing drafts come from the drafts the pipeline kept for it. The warning and alert areas under the forecast are rebuilt from the area overlaps kept for every statement, so they work for any past date.",
-        "Choosing the newest statement gives the live table, with its warnings."
+        "Pick a statement from the list, and a forecast day. The page shows that statement's headline, its map of risk polygons and its text for each flood source.",
+        "A banner above the map says which statement it is and that it is history, with a link back to the current situation on the Overview. If the picked statement is the newest, the banner says that instead.",
+        "Nothing on this page is mixed into the Overview. The two use different maps."
       ),
       read = c(
-        "A box above the table says when a look-back is on."
+        "Use this page to look back at what was forecast. Use the Overview for what is happening now."
       ),
       limits = c(
-        "Warnings and alerts in force are not kept for past statements, so they show not available. The areas under the forecast are kept, and are shown.",
-        "MP details are today's, matched on a normalised name.",
-        "If the changes table does not exist, escalation shows not available. It does not show none.",
-        "Reviews cannot be recorded against a past statement.",
+        "The map shows every risk polygon of the statement and day. It has no source, matrix or threshold filters.",
+        "Warnings and alerts in force are not kept for past statements."
+      )
+    ),
+    list(
+      id = "lrf-situation", title = "LRF Situation", where = "LRF Situation",
+      answers = "What is the current flood situation for each Local Resilience Forum?",
+      steps = c(
+        "The page is a placeholder. It shows no figures, because the Local Resilience Forum data are not in the pipeline yet."
+      ),
+      read = c(
+        "The page lists what it needs: the boundary of each LRF, a link from each LRF to its Target Areas, and any LRF-level information it should carry."
+      ),
+      limits = c(
+        "Until that data exists, the Overview and the Constituency Situation pages carry the current situation."
+      )
+    )
+  ))
+
+  if (s$poc) {   # POC-ONLY: remove with the look-back
+    products <- c(products, list(list(
+      id = "lookback", title = "Previous statements: constituencies at risk", where = "Previous forecasts",
+      answers = "What did an earlier statement say, constituency by constituency?",
+      poc = TRUE,
+      tables = c("fgs_constituency_intersections", "mp_contact_details", "parliamentary_constituencies"),
+      steps = c(
+        "The situation table holds the latest statement only. For an earlier statement the app rebuilds it from the overlaps the pipeline keeps for every statement.",
+        sprintf("It applies the same rules as the pipeline: polygons covering less than %s of a constituency are ignored, then the worst risk per day, then the worst of the five, with its first date.", guide_pct(s$contact_min_pct)),
+        "The table lists the constituencies at Low risk or above, with the worst risk, the day it first occurs and the risk on each of the five days."
+      ),
+      read = c(
+        "The banner at the top of the page says which statement is shown and that it is history."
+      ),
+      limits = c(
+        "Warnings and alerts in force are not kept for past statements, so they are not shown.",
+        "MP names are today's, matched on a normalised name.",
         "This is a proof-of-concept feature. It is marked in the code and switched off by one setting before go-live."
       )
     )))

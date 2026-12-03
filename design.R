@@ -59,28 +59,27 @@ DESIGN_CONTRAST_PAIRS <- list(
 # must be a real tab, and every tab must be here (tests/testthat/test-design.R checks both).
 # Views listed in `demo` appear only in demonstration mode.
 APP_SECTIONS <- list(
-  list(id = "now", label = "Now",
-       intro = "What the forecast says and who it reaches.",
+  list(id = "now", label = "Current Situation",
+       intro = "What is happening now, from the latest statement and the latest observations.",
        views = list(list(value = "Overview",         label = "Overview"),
-                    list(value = "FGS Interrogator", label = "Forecast map"),
-                    list(value = "Rapid Flood Guidance", label = "Rapid flood guidance"))),
+                    list(value = "Rapid Flood Guidance", label = "Rapid Flood Guidance"),
+                    list(value = "Constituency situation", label = "Constituency Situation"),
+                    list(value = "LRF Situation",    label = "LRF Situation"),
+                    list(value = "River and Tidal Levels", label = "River and Tidal Levels"))),
   list(id = "areas", label = "Target Areas",
        intro = "Who lives inside each flood warning and flood alert area, and how much of that is at risk from rivers and the sea.",
        views = list(list(value = "Warning areas", label = "Target Areas"),
                     list(value = "Target Area", label = "Target Area"),
                     list(value = "Constituency exposure", label = "Constituency exposure"))),
-  list(id = "constituencies", label = "Constituencies and briefings",
-       intro = "Each constituency's forecast, its warnings and its MP briefing.",
-       views = list(list(value = "Constituency situation", label = "Constituencies and briefings"))),
   list(id = "observed", label = "Observed",
        intro = "What the Environment Agency's gauges are recording.",
-       views = list(list(value = "Gauges near thresholds", label = "Gauges near thresholds"),
-                    list(value = "Gauge value", label = "Gauge value"),
+       views = list(list(value = "Gauge value", label = "Gauge value"),
                     list(value = "Rain gauges",  label = "Rain gauges"),
                     list(value = "Hydrometrics", label = "River levels and flows"))),
   list(id = "history", label = "History",
-       intro = "How often and how long warnings were in force, and how well the forecast matched them.",
-       views = list(list(value = "Warning history",   label = "Warning history"),
+       intro = "Earlier statements and past situations: how often and how long warnings were in force, and how well the forecast matched them.",
+       views = list(list(value = "Previous forecasts", label = "Previous forecast statements"),
+                    list(value = "Warning history",   label = "Warning history"),
                     list(value = "EA Area history", label = "EA Area history"),
                     list(value = "Constituency history", label = "Constituency history"),
                     list(value = "Exposure history",  label = "Exposure history"),
@@ -166,6 +165,8 @@ body > .container-fluid { padding-left: 0; padding-right: 0; }
 .masthead-brand:hover { color: #FFFFFF; text-decoration: none; }
 .masthead-brand:focus, .masthead-brand:focus-visible { color: var(--gov-text); }
 .masthead-brand .brand-mark { height: 46px; margin: 0; }
+.masthead-brand .nfws-logo { height: 66px; width: auto; flex: 0 0 auto; }
+@media (max-width: 40.0525em) { .masthead-brand .nfws-logo { height: 44px; } }
 .masthead-name { font-size: 30px; line-height: 1.0; font-weight: 700; margin: 0; color: inherit; }
 .masthead-name .hl { color: {{cyan}}; }
 .masthead-brand:focus .masthead-name .hl { color: inherit; }

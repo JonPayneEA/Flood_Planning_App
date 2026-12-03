@@ -511,6 +511,12 @@ table.dataTable thead th { color: var(--app-ink); border-bottom: 2px solid var(-
 .ov-day .n { font-size: 12px; margin-top: 6px; color: var(--app-ink); }
 .ov-day .rank-chip { margin-top: 6px; min-width: 70px; }
 .ov-cols { display: grid; grid-template-columns: 3fr 2fr; gap: 14px; }
+.currency-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 10px 14px; background: var(--app-tint); border: 1px solid var(--app-line); margin: 0 0 14px 0; }
+.currency-chip { background: var(--app-bright); color: white; font-weight: 700; text-transform: uppercase; font-size: 12px; letter-spacing: 0.06em; padding: 2px 8px; }
+.ov-map-row { margin-top: 6px; }
+.historic-banner { border-left: 6px solid var(--app-muted); }
+.level-trace { display: block; }
+.map-key .warn-icon { height: 18px; width: auto; vertical-align: -4px; margin: 0 2px; }
 @media (max-width: 992px) { .ov-cols, .ov-outlook { grid-template-columns: 1fr; } }
 .ov-panel { background: var(--app-surface); border: 1px solid var(--app-line); border-radius: 4px; padding: 12px 14px; }
 .ov-panel h6 { margin: 0 0 8px 0; font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--app-muted); }
@@ -582,35 +588,27 @@ table.dataTable thead th { color: var(--app-ink); border-bottom: 2px solid var(-
 
 make_sidebar <- function() tags$div(
   class = "shiny-sidebar",
-  
-  h6("FGS statement"),
-  # Choices populated server-side once fetch_recent_statements() has run.
-  # Display labels show issue date/time; values are statement_ids so the
-  # filters() reactive in app_server.R picks the right rows.
-  selectInput("statement_id", NULL,
-              choices = NULL,         # populated by updateSelectInput in server
-              selectize = FALSE),
-  actionButton("refresh_data", "Refresh statements",
+
+  # The map always shows the newest statement. Earlier ones are under History, so they are never mixed into this view.
+  h6("Forecast statement"),
+  uiOutput("current_statement_label"),
+  actionButton("refresh_data", "Check for a new statement",
                class = "btn-sm btn-outline-secondary w-100 mb-2",
                icon  = icon("rotate-right")),
-  
+
   h6("Map layers"),
   checkboxInput("layer_polygons", "FGS risk polygons", value = TRUE),
-  checkboxInput("layer_ea_areas", "EA Warning Areas",  value = TRUE),
-
-  # Sub-control for the EA layer: pick which area types appear. Indented
-  # visually so it reads as a child of the EA layer toggle, and placed
-  # directly under it (not after the constituencies toggle) so it reads
-  # as belonging to EA areas rather than constituencies.
+  # Alerts and warnings in force are drawn as their icon at the centre of each Target Area, not as polygons, which keeps the map quick.
+  checkboxInput("layer_inforce", "Flood alerts and warnings in force", value = TRUE),
   conditionalPanel(
-    condition = "input.layer_ea_areas == true",
+    condition = "input.layer_inforce == true",
     tags$div(
       style = "margin-left: 16px; margin-top: -4px;",
-      checkboxInput("ea_type_fwa", "Flood Warning Areas", value = TRUE),
-      checkboxInput("ea_type_faa", "Flood Alert Areas",   value = TRUE)
+      checkboxInput("inforce_severe",  "Severe flood warnings", value = TRUE),
+      checkboxInput("inforce_warning", "Flood warnings",        value = TRUE),
+      checkboxInput("inforce_alert",   "Flood alerts",          value = TRUE)
     )
   ),
-
   checkboxInput("layer_constituencies", "Constituencies", value = FALSE),
   checkboxInput("layer_risk_grid", "Risk grid, 100 m (zoom in)", value = FALSE),
   conditionalPanel(
@@ -631,13 +629,13 @@ make_sidebar <- function() tags$div(
   checkboxInput("src_surface", "Surface",     value = TRUE),
   checkboxInput("src_coastal", "Coastal",     value = TRUE),
   checkboxInput("src_ground",  "Groundwater", value = FALSE),
-  
+
   matrix_filter_ui(),
-  
+
   h6("Intersection threshold"),
   sliderInput("intersect_threshold", NULL,
               min = 0, max = 100, value = 25, post = "%"),
-  
+
   h6("Forecast day"),
   selectInput("day_index", NULL,
               choices  = c("Day 1" = "1", "Day 2" = "2",
@@ -661,12 +659,6 @@ make_centre <- function() tags$div(
     h5(textOutput("map_title", inline = TRUE)),
     tags$small(textOutput("map_subtitle", inline = TRUE), class = "text-muted")
   ),
-  # Headline notice. Shown for every loaded statement, above the quiet-state
-  # notice -- statement-level context first, then the day-specific risk
-  # state, then the map itself.
-  uiOutput("headline_notice"),
-  # What changed against the previous statement (pipeline job 18).
-  uiOutput("changes_strip"),
   # Quiet-state notice. Shown when there are no FGS polygons for the current
   # statement-day. A quiet FGS is operationally normal -- this is an
   # expected state, not an error.
@@ -675,9 +667,10 @@ make_centre <- function() tags$div(
   # exactly the map area, not the whole centre column.
   tags$div(
     style = "position: relative;",
-    leaflet::leafletOutput("live_map", height = "500px"),
+    leaflet::leafletOutput("live_map", height = "560px"),
     uiOutput("map_loading_overlay")
   ),
+  uiOutput("map_key"),
   # Per-source forecast text, England-wide forecast, and PDF link.
   uiOutput("statement_info")
 )
@@ -719,10 +712,14 @@ make_right_panel <- function() tags$div(
     class = "panel-section",
     tags$div(
       class = "d-flex justify-content-between align-items-center",
-      h6("Affected Target Areas", class = "panel-h"),
+      h6("Target Areas under the forecast", class = "panel-h"),
       downloadButton("download_ea_areas", "Export CSV",
                      class = "btn-sm btn-outline-secondary")
     ),
+    tags$p(class = "app-caption", "Target Areas the forecast polygons reach. This is not the list of warnings in force."),
+    tags$div(class = "d-flex gap-3 flex-wrap",
+             checkboxInput("ea_type_fwa", "Flood warning areas", value = TRUE),
+             checkboxInput("ea_type_faa", "Flood alert areas",   value = TRUE)),
     textInput("area_search", NULL,
               placeholder = "Search by area or constituency..."),
     uiOutput("ea_area_list")
@@ -755,16 +752,22 @@ make_nation_strip <- function() tags$div(
 
 make_situation_tab <- function() tags$div(
   class = "sit-page",
-  tags$h1(class = "app-title", "Constituencies and briefings"),
-  tags$p(class = "app-lead", "Each constituency's forecast risk, the warnings in force and its MP briefing. Select a row for the briefing."),
+  tags$h1(class = "app-title", "Constituency Situation"),
+  tags$p(class = "app-lead", "Each constituency's forecast risk, the warnings in force and its MP briefing, for the latest statement. Select a row for the briefing."),
   uiOutput("situation_note"),
   uiOutput("situation_kpis"),
+  tags$div(
+    class = "ov-cols",
+    tags$section(class = "ov-section",
+                 tags$h2("Constituencies to watch"),
+                 uiOutput("sit_watch")),
+    tags$section(class = "ov-section",
+                 tags$h2("Changed since the previous statement"),
+                 uiOutput("sit_changes"))
+  ),
   tags$h2("Find constituencies"),
   tags$div(
     class = "filter-row",
-    # POC-ONLY: statement look-back. Remove this control with the other POC-ONLY blocks.
-    if (POC_FEATURES) selectInput("sit_statement", tagList("Statement ", tags$span(class = "poc-tag", "POC only")),
-                                  choices = c("Latest (live table)" = "latest"), selected = "latest", width = "270px"),
     selectInput("sit_min_rank", "Minimum forecast risk",
                 choices  = c("Any" = "0", "Very Low" = "1", "Low" = "2",
                              "Medium" = "3", "High" = "4"),
@@ -793,7 +796,54 @@ make_situation_tab <- function() tags$div(
   DT::dataTableOutput("situation_table"),
   uiOutput("rank_legend"),
   tags$h2(class = "sit-briefing-h", "MP briefing"),
+  tags$div(class = "d-flex align-items-center gap-3 flex-wrap mb-2",
+           downloadButton("download_briefs_csv", "Download all drafts as CSV (mail merge)", class = "btn-sm btn-outline-secondary"),
+           uiOutput("briefs_csv_note")),
   uiOutput("briefing_panel")
+)
+
+
+# -----------------------------------------------------------------------------
+# LRF Situation tab: a placeholder. The Local Resilience Forum data are not in the pipeline yet, so this page says what is missing
+# and shows nothing else. No figures are made up to fill it.
+# -----------------------------------------------------------------------------
+
+make_lrf_tab <- function() tags$div(
+  class = "lrf-page",
+  tags$h1(class = "app-title", "LRF Situation"),
+  tags$p(class = "app-lead", "The current flood situation for each Local Resilience Forum (LRF)."),
+  tags$div(class = "alert alert-secondary", role = "status",
+           tags$strong("Not available yet. "),
+           "This page is a placeholder. The LRF data have not been added to the pipeline, so nothing is shown here."),
+  tags$h2("What it needs"),
+  tags$ul(
+    tags$li("The boundary of each LRF."),
+    tags$li("A link from each LRF to the Target Areas, and so to the warnings and alerts in force, that lie inside it."),
+    tags$li("Any LRF-level information the page should carry, such as contacts, once it is agreed what it should hold.")),
+  tags$p(class = "app-caption", "Until then, the Overview and the Constituency Situation pages carry the current situation.")
+)
+
+
+# -----------------------------------------------------------------------------
+# Previous forecast statements (History). The Flood Guidance Statements before the newest one, one at a time. Nothing here is the current
+# situation: the page says which statement it is showing and links back to the Overview.
+# -----------------------------------------------------------------------------
+
+make_archive_tab <- function() tags$div(
+  class = "arch-page",
+  tags$h1(class = "app-title", "Previous forecast statements"),
+  tags$p(class = "app-lead", "An earlier Flood Guidance Statement, its forecast map and the constituencies it put at risk. This is history, not the current situation."),
+  uiOutput("arch_banner"),
+  tags$div(
+    class = "filter-row",
+    selectInput("statement_id", "Statement", choices = NULL, selectize = FALSE, width = "320px"),
+    selectInput("arch_day", "Forecast day", choices = c("Day 1" = "1", "Day 2" = "2", "Day 3" = "3", "Day 4" = "4", "Day 5" = "5"), selected = "1", width = "160px")
+  ),
+  uiOutput("arch_headline"),
+  leaflet::leafletOutput("arch_map", height = "480px"),
+  uiOutput("arch_info"),
+  tags$h2("Constituencies at risk in this statement"),
+  DT::dataTableOutput("arch_table")
 )
 
 
@@ -967,25 +1017,29 @@ make_gauge_value_tab <- function() tags$div(
   uiOutput("gv_basis")
 )
 
-make_threshold_board_tab <- function() tags$div(
-  class = "areas-page",
-  tags$h1(class = "app-title", "Gauges near thresholds"),
-  tags$p(class = "app-lead", "The gauges linked to the flood warning thresholds, closest first, with the people at risk below each."),
+make_levels_tab <- function() tags$div(
+  class = "areas-page levels-page",
+  tags$h1(class = "app-title", "River and Tidal Levels"),
+  tags$p(class = "app-lead", "Observed levels at the gauges linked to flood warning thresholds: where each is now, which way it is moving and how close it is to its threshold."),
   uiOutput("tb_note"),
   tags$div(
     class = "filter-row",
-    selectInput("tb_within", "Show gauges within", choices = c("0.25 m" = 0.25, "0.5 m" = 0.5, "1 m" = 1, "2 m" = 2), selected = 1, width = "180px"),
+    selectInput("tb_kind", "Gauges", choices = c("River and tidal" = "both", "River" = "river", "Tidal" = "tidal"), width = "170px"),
+    selectInput("tb_show", "Show", choices = c("Close to or above a threshold" = "near", "All gauges with a threshold" = "all"), width = "270px"),
+    selectInput("tb_within", "Close means within", choices = c("0.25 m" = 0.25, "0.5 m" = 0.5, "1 m" = 1, "2 m" = 2), selected = 1, width = "150px"),
     checkboxInput("tb_rising", "Only those at or above, or rising", FALSE),
+    textInput("tb_search", "Search", placeholder = "River or gauge", width = "200px"),
     downloadButton("download_tb", "Export CSV", class = "btn-sm btn-outline-secondary")
   ),
   uiOutput("tb_kpis"),
   DT::dataTableOutput("tb_table"),
   tags$details(class = "app-details", tags$summary("How this is worked out"), tags$p(
-    "Each flood warning area has Observed thresholds linked to gauges (notebook 28). The Response threshold is the one that matters, so for each area and gauge the lowest Response ",
-    "threshold is used, or the lowest of any kind where there is no Response threshold. Headroom is the threshold minus the newest level, in metres, so it needs no datum. ",
-    "The trend compares the newest level with the average two to four hours earlier. The time to the threshold is shown only for a rising level and is a straight-line estimate, ",
-    "not a forecast. A reading older than three hours is left out. The people at risk are the people in the area in a High or Medium rivers and sea band. ",
-    "In force now is what the Environment Agency feed has in force for the area. Potential means the area lies under a risk polygon of Low or above in the latest Flood Guidance Statement and nothing is in force there yet."))
+    "These are observations, not forecasts. Each gauge is one the Environment Agency's flood warning thresholds are linked to (notebook 28). ",
+    "Level and Observed at are the newest reading the real-time import holds, and a reading older than three hours is left out. Trend compares the newest level with the average two to four hours earlier. ",
+    "The last 24 hours shows the hourly level, with the highest level in that time beside it. ",
+    "The threshold shown is, for each gauge, the one nearest to the level: for each warning area the lowest Response threshold is used, or the lowest of any kind where there is none. Headroom is the threshold minus the level, in metres. ",
+    "A gauge is tidal when the register gives its measure a tidal qualifier. The Target Area is the flood warning area the threshold belongs to, and In force now is what the Environment Agency feed has in force for it. ",
+    "Select a gauge name to see its readings and thresholds in full."))
 )
 
 make_rain_tab <- function() tags$div(
@@ -1127,25 +1181,25 @@ make_exposure_tab <- function() tags$div(
 make_overview_tab <- function() tags$div(
   class = "ov-page",
   tags$h1(class = "app-title", "Overview"),
+  # Which statement this page is built from, and a notice if a newer one is still being processed.
+  uiOutput("ov_currency"),
   uiOutput("ov_rfg"),
   uiOutput("ov_headline"),
-  tags$section(class = "ov-section",
-               tags$h2("Warnings and alerts in force"),
-               uiOutput("ov_inforce")),
-  uiOutput("ov_kpis"),
   tags$section(class = "ov-section",
                tags$h2("Five-day outlook"),
                tags$p(class = "app-caption", "Constituencies at Medium risk or above, day by day."),
                uiOutput("ov_outlook")),
-  tags$div(
-    class = "ov-cols",
-    tags$section(class = "ov-section",
-                 tags$h2("Constituencies to watch"),
-                 uiOutput("ov_watch")),
-    tags$section(class = "ov-section",
-                 tags$h2("Changed since the previous statement"),
-                 uiOutput("ov_changes"))
-  ),
+  tags$section(class = "ov-section",
+               tags$h2("Warnings and alerts in force"),
+               uiOutput("ov_inforce")),
+  tags$section(class = "ov-section",
+               tags$h2("Forecast map"),
+               # The newest statement only. Stacks on small screens: sidebar and map first, the list below.
+               tags$div(
+                 class = "row ov-map-row",
+                 tags$div(class = "col-12 col-md-4 col-xl-3", make_sidebar()),
+                 tags$div(class = "col-12 col-md-8 col-xl-6", make_centre()),
+                 tags$div(class = "col-12 col-xl-3",          make_right_panel()))),
   uiOutput("ov_foot")
 )
 
@@ -1422,29 +1476,20 @@ make_demo_controls <- function() {
 ui <- function(request) {
   tabs <- list(
     tabPanel("Overview", make_overview_tab()),
-
-    tabPanel("FGS Interrogator",
-             # Stacks on small screens: sidebar and map first, counts below.
-             tags$div(
-               class = "row",
-               tags$div(class = "col-12 col-md-4 col-xl-3", make_sidebar()),
-               tags$div(class = "col-12 col-md-8 col-xl-6", make_centre()),
-               tags$div(class = "col-12 col-xl-3",          make_right_panel())
-             )
-    ),
-
-    tabPanel("Constituency situation", make_situation_tab()),
     tabPanel("Rapid Flood Guidance",   make_rfg_tab()),
+    tabPanel("Constituency situation", make_situation_tab()),
+    tabPanel("LRF Situation",          make_lrf_tab()),
+    tabPanel("River and Tidal Levels", make_levels_tab()),
     tabPanel("Warning areas",          make_areas_tab()),
     tabPanel("Target Area",            make_area_detail_tab()),
     tabPanel("Constituency exposure",  make_const_exposure_tab()),
+    tabPanel("Previous forecasts",     make_archive_tab()),
     tabPanel("Exposure history",       make_exposure_tab()),
     tabPanel("Warning history",        make_area_history_tab()),
     tabPanel("EA Area history",        make_ea_area_history_tab()),
     tabPanel("Constituency history",   make_warning_history_tab()),
     tabPanel("Warnings vs FGS",        make_coverage_tab()),
     tabPanel("Hydrometrics",           make_hydrometrics_tab()),
-    tabPanel("Gauges near thresholds", make_threshold_board_tab()),
     tabPanel("Gauge value",            make_gauge_value_tab()),
     tabPanel("Rain gauges",            make_rain_tab()),
     tabPanel("Exports",                make_exports_tab()),
