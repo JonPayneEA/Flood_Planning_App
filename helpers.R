@@ -379,13 +379,15 @@ exp_constituency_table <- function(sit) {
 exp_email_table <- function(b) {
   if (is.null(b) || nrow(b) == 0L) return(data.table::data.table())
   d <- data.table::as.data.table(b)
+  # One row per email, in a stable column order. The four fields a mail merge needs come first (constituency, recipient, subject, body); the identifiers
+  # and the state of the draft follow as fields of their own, never inside the text.
   d[order(-worst_rank, constituency_name), .(
-    `Statement` = statement_id, `Constituency ID` = constituency_id, Constituency = constituency_name,
-    MP = mp_name, `To (MP email)` = mp_email, `Worst risk` = worst_level,
+    Constituency = constituency_name, MP = mp_name, `To (MP email)` = mp_email, Subject = subject, Body = body,
+    `Constituency ID` = constituency_id, Nation = nation_label(constituency_id), `Statement` = statement_id, `Worst risk` = worst_level,
     `On` = format(as.Date(worst_date), "%Y-%m-%d"),
     Escalated = data.table::fifelse(is.na(is_escalation), "", data.table::fifelse(as.logical(is_escalation), "Yes", "No")),
     `Warning in force` = data.table::fifelse(is.na(has_active_warning), "", data.table::fifelse(as.logical(has_active_warning), "Yes", "No")),
-    Subject = subject, Body = body, Status = status)]
+    Status = status)]
 }
 
 
@@ -1202,7 +1204,7 @@ gaps_message <- function(gaps, location = NULL) {
     j <- gaps[[t]]
     if (is.null(j) || is.na(j)) t else sprintf("%s (pipeline notebook %d)", t, as.integer(j))
   }, character(1))
-  sprintf("Some pipeline tables are not %syet, so parts of the app are limited: %s. Press Refresh statements to retry.",
+  sprintf("Some pipeline tables are not %syet, so parts of the app are limited: %s. Press Check for a new statement to retry.",
           if (is.null(location)) "available " else paste0("in ", location, " "), paste(one, collapse = "; "))
 }
 
@@ -1982,7 +1984,7 @@ area_brief_content <- function(a, sites = NULL, geos = NULL, cons = NA_character
 
 # Draws the content on A4 with grid and writes it to `file`. One page for a normal area; a long list simply starts a second page.
 # cairo_pdf handles any characters in names; without cairo the plain pdf device is used with names reduced to ASCII.
-brief_pdf <- function(file, title, subtitle, kpis, blocks, footer) {
+brief_pdf <- function(file, title, subtitle, kpis, blocks, footer, banner = "Restricted: built from address-level data. Handle as the data is classified.") {
   use_cairo <- isTRUE(capabilities("cairo"))
   txt <- if (use_cairo) function(x) as.character(x) else function(x) iconv(as.character(x), to = "ASCII//TRANSLIT", sub = "?")
   if (use_cairo) grDevices::cairo_pdf(file, width = 8.27, height = 11.69, family = "sans") else grDevices::pdf(file, width = 8.27, height = 11.69)
@@ -1994,7 +1996,8 @@ brief_pdf <- function(file, title, subtitle, kpis, blocks, footer) {
   gp <- function(size, bold = FALSE, col = ink) grid::gpar(fontsize = size, fontface = if (bold) "bold" else "plain", col = col, lineheight = 1.15)
   u <- function(v) grid::unit(v, "inches")
   yy <- function(v) u(H - v)                               # a y from the top as a grid y from the bottom
-  room <- function(need) { if (y + need > H - M) { grid::grid.newpage(); y <<- M } }
+  pages <- 1L
+  room <- function(need) { if (y + need > H - M) { grid::grid.newpage(); y <<- M; pages <<- pages + 1L } }
   put <- function(label, x, size = 9, bold = FALSE, col = ink, just = "left", at = y) {
     grid::grid.text(txt(label), x = u(x), y = yy(at), just = c(just, "top"), gp = gp(size, bold, col))
   }
@@ -2012,8 +2015,13 @@ brief_pdf <- function(file, title, subtitle, kpis, blocks, footer) {
     out
   }
   para <- function(label, size = 9, col = ink, width = X1 - M, gap = 0.06) {
-    ls <- wrap(label, width, size); h <- length(ls) * size * 1.25 / 72
-    room(h + gap); for (i in seq_along(ls)) put(ls[i], M, size, col = col, at = y + (i - 1L) * size * 1.25 / 72); y <<- y + h + gap
+    ls <- wrap(label, width, size); lh <- size * 1.25 / 72; h <- length(ls) * lh
+    if (h + gap <= H - 2 * M) {                         # a paragraph that fits on a page is kept together
+      room(h + gap); for (i in seq_along(ls)) put(ls[i], M, size, col = col, at = y + (i - 1L) * lh); y <<- y + h + gap
+    } else {                                            # one longer than a page runs on, line by line, over as many pages as it needs
+      for (i in seq_along(ls)) { room(lh); put(ls[i], M, size, col = col, at = y); y <<- y + lh }
+      y <<- y + gap
+    }
   }
   heading <- function(label) {
     room(0.45); y <<- y + 0.12; put(label, M, 11, TRUE); y <<- y + 0.2
@@ -2040,19 +2048,21 @@ brief_pdf <- function(file, title, subtitle, kpis, blocks, footer) {
   }
 
   # banner
-  grid::grid.rect(x = u(M), y = yy(y), width = u(X1 - M), height = u(0.24), just = c("left", "top"), gp = grid::gpar(fill = "#FFF4D6", col = "#8A5A00", lwd = 0.8))
-  put("Restricted: built from address-level data. Handle as the data is classified.", M + 0.08, 8, at = y + 0.055); y <- y + 0.42
+  if (!is.null(banner)) {
+    grid::grid.rect(x = u(M), y = yy(y), width = u(X1 - M), height = u(0.24), just = c("left", "top"), gp = grid::gpar(fill = "#FFF4D6", col = "#8A5A00", lwd = 0.8))
+    put(banner, M + 0.08, 8, at = y + 0.055); y <- y + 0.42
+  }
   for (l in wrap(title, X1 - M, 21, TRUE)) { put(l, M, 21, TRUE); y <- y + 0.36 }
   para(subtitle, 9.5, grey, gap = 0.12)
   # figures
-  k <- kpis; cw <- (X1 - M) / nrow(k)
-  for (i in seq_len(nrow(k))) {
+  k <- kpis; cw <- if (is.null(k)) 1 else (X1 - M) / nrow(k)
+  for (i in seq_len(if (is.null(k)) 0L else nrow(k))) {
     x0 <- M + (i - 1L) * cw
     grid::grid.rect(x = u(x0), y = yy(y), width = u(cw - 0.12), height = u(0.045), just = c("left", "top"), gp = grid::gpar(fill = navy, col = NA))
     put(k$value[i], x0, 17, TRUE, at = y + 0.08)
     ls <- wrap(k$label[i], cw - 0.15, 7.5); for (j in seq_along(ls)) put(ls[j], x0, 7.5, col = grey, at = y + 0.42 + (j - 1L) * 0.12)
   }
-  y <- y + 0.88
+  if (!is.null(k)) y <- y + 0.88
   for (bl in blocks) {
     if (is.null(bl)) next
     switch(bl$type,
@@ -2070,7 +2080,7 @@ brief_pdf <- function(file, title, subtitle, kpis, blocks, footer) {
   room(0.7); y <- y + 0.1
   grid::grid.lines(x = u(c(M, X1)), y = yy(c(y, y)), gp = grid::gpar(col = line, lwd = 0.6)); y <- y + 0.06
   para(footer, 7.5, grey)
-  invisible(file)
+  invisible(structure(file, pages = pages))          # the number of pages is returned so a test can see a long text run on
 }
 
 # The area brief: the figures, the bands, the sites in a High or Medium band, who responds, the constituencies (see area_brief_content()).
@@ -2206,13 +2216,14 @@ issue_counts_by_month <- function(ep, now = Sys.time(), months = 36L) {
 # matters; where an area has none, its lowest threshold of any type is used. Headroom is the threshold minus the level in metres, so it needs no
 # datum. A rate of rise comes from the two readings, in metres an hour, and an estimated time to the threshold only when the level is rising.
 # `ex` is the exposure table (area_id, area_name, people, people_rs_high_medium) so rows can be ranked by who is below them.
-threshold_board_rows <- function(raw, ex = NULL, now = Sys.time(), within_m = 1, rising_only = FALSE, stale_hours = 3, inforce = NULL, potential = NULL) {
+threshold_board_rows <- function(raw, ex = NULL, now = Sys.time(), within_m = 1, rising_only = FALSE, stale_hours = 3, inforce = NULL, potential = NULL, keep_further = FALSE) {
   empty <- data.frame(area_id = character(), area_name = character(), measure_uri = character(), gauge = character(), river = character(), last_value = numeric(), last_time = as.POSIXct(character(), tz = "UTC"),
                       threshold = numeric(), label = character(), headroom = numeric(), rate = numeric(), eta_hours = numeric(), status = character(),
-                      people_at_risk = numeric(), people = numeric(), in_force = character(), potential = character(), stringsAsFactors = FALSE)
+                      people_at_risk = numeric(), people = numeric(), in_force = character(), potential = character(), tidal = logical(), max_24h = numeric(), stringsAsFactors = FALSE)
   if (is.null(raw) || nrow(raw) == 0L) return(empty)
   x <- as.data.frame(raw, stringsAsFactors = FALSE)
-  for (cn in c("target_area", "type", "label_prefix", "gauge_station", "gauge_river")) if (!(cn %in% names(x))) x[[cn]] <- NA_character_
+  for (cn in c("target_area", "type", "label_prefix", "gauge_station", "gauge_river", "gauge_qualifier")) if (!(cn %in% names(x))) x[[cn]] <- NA_character_
+  if (!("max_24h" %in% names(x))) x$max_24h <- NA_real_
   x$threshold <- as.numeric(x$value_in_measure_unit); x$last_value <- as.numeric(x$last_value); x$value_3h_ago <- as.numeric(x$value_3h_ago)
   x$last_time <- as.POSIXct(x$last_time, tz = "UTC")
   now <- as.POSIXct(now, tz = "UTC")
@@ -2232,7 +2243,7 @@ threshold_board_rows <- function(raw, ex = NULL, now = Sys.time(), within_m = 1,
   y$eta_hours <- ifelse(!is.na(y$rate) & y$rate > 0.01 & y$headroom > 0, y$headroom / y$rate, NA_real_)
   rising <- !is.na(y$rate) & y$rate > 0.01
   y$status <- ifelse(y$headroom <= 0, "At or above", ifelse(y$headroom <= within_m & rising, "Close and rising", ifelse(y$headroom <= within_m, "Close", "Further")))
-  y <- y[y$status != "Further", , drop = FALSE]
+  if (!isTRUE(keep_further)) y <- y[y$status != "Further", , drop = FALSE]
   if (isTRUE(rising_only)) y <- y[y$status %in% c("At or above", "Close and rising"), , drop = FALSE]
   if (nrow(y) == 0L) return(empty)
   e <- if (is.null(ex)) NULL else as.data.frame(ex)
@@ -2241,7 +2252,7 @@ threshold_board_rows <- function(raw, ex = NULL, now = Sys.time(), within_m = 1,
                     gauge = y$gauge_station, river = y$gauge_river, last_value = y$last_value, last_time = y$last_time, threshold = y$threshold,
                     label = ifelse(is.na(y$label_prefix), ifelse(is.na(y$type), "", y$type), y$label_prefix), headroom = y$headroom, rate = y$rate, eta_hours = y$eta_hours,
                     status = y$status, people_at_risk = if (is.null(e)) NA_real_ else e$people_rs_high_medium[m], people = if (is.null(e)) NA_real_ else e$people[m],
-                    in_force = "", potential = "", stringsAsFactors = FALSE)
+                    in_force = "", potential = "", tidal = is_tidal_gauge(y$gauge_qualifier), max_24h = suppressWarnings(as.numeric(y$max_24h)), stringsAsFactors = FALSE)
   # flags: what the Environment Agency has in force for the area now (the severest if more than one), and, where nothing is, what the latest forecast
   # puts a risk polygon over (the highest risk and the first day)
   if (!is.null(inforce) && nrow(inforce) > 0L) {
@@ -2256,7 +2267,7 @@ threshold_board_rows <- function(raw, ex = NULL, now = Sys.time(), within_m = 1,
     w <- worst[out$area_id]; d <- first[out$area_id]
     out$potential <- ifelse(is.na(w) | out$in_force != "", "", sprintf("%s risk, from day %d", RANK_LABELS[w + 1L], as.integer(d)))
   }
-  rank <- c(`At or above` = 1L, `Close and rising` = 2L, Close = 3L)[out$status]
+  rank <- c(`At or above` = 1L, `Close and rising` = 2L, Close = 3L, Further = 4L)[out$status]
   out[order(rank, ifelse(is.na(out$eta_hours), Inf, out$eta_hours), out$headroom, -ifelse(is.na(out$people_at_risk), 0, out$people_at_risk)), , drop = FALSE]
 }
 
@@ -2399,4 +2410,174 @@ area_gauge_rows <- function(raw, now = Sys.time(), stale_hours = 3, within_m = 1
                     label = ifelse(is.na(x$label_prefix) | !nzchar(x$label_prefix), ifelse(is.na(x$type), "", x$type), x$label_prefix), threshold = thr, last_value = lv, last_time = lt,
                     headroom = head, rate = rate, status = status, stale = stale, stringsAsFactors = FALSE)
   out[order(out$gauge, out$measure_uri, out$threshold), , drop = FALSE]
+}
+
+
+# ---- The current statement -------------------------------------------------------------------------------------------------
+# newest_statement(): the newest row of the statements list (fetch_recent_statements()) as a list, by issue time and then by id, or NULL when there are
+# none. The Current Situation pages are built on this statement and no other. Earlier ones live under History.
+newest_statement <- function(r) {
+  if (is.null(r) || nrow(r) == 0L) return(NULL)
+  d <- data.table::as.data.table(r)
+  t <- suppressWarnings(as.numeric(as.POSIXct(substr(sub("T", " ", as.character(d$issued_at), fixed = TRUE), 1L, 19L), tz = "UTC")))
+  t[is.na(t)] <- -Inf
+  as.list(d[order(-t, -as.numeric(statement_id))][1L])
+}
+
+# statement_alignment(): how the statement a table was built from compares with the current one. "same": use the table. "behind": the table is for an
+# earlier statement, because the pipeline has not finished the newest (its figures must not sit beside the current map). "unknown": one of the ids is missing.
+statement_alignment <- function(current_id, table_id) {
+  c_id <- suppressWarnings(as.numeric(current_id)[1L]); t_id <- suppressWarnings(as.numeric(table_id)[1L])
+  if (length(c_id) == 0L || length(t_id) == 0L || is.na(c_id) || is.na(t_id)) return("unknown")
+  if (c_id == t_id) "same" else if (t_id < c_id) "behind" else "ahead"
+}
+
+
+# ---- Alerts and warnings on the map ---------------------------------------------------------------------------------------
+# area_marker_points(): one point for each Target Area, at the centre of its boundary, for the alert and warning icons on the Overview map. `shape` is an
+# sf object with ea_area_code in longitude and latitude. The centre is worked out on the British National Grid, where distances are plain and a boundary
+# the globe geometry rejects still works, and returned in longitude and latitude. centroid_inside says whether that centre lies inside the boundary: for a
+# multipart or curved area it can fall outside, and that is left to be seen and reported, not worked around.
+area_marker_points <- function(shape) {
+  empty <- data.frame(ea_area_code = character(), lng = numeric(), lat = numeric(), centroid_inside = logical(), stringsAsFactors = FALSE)
+  if (is.null(shape) || nrow(shape) == 0L) return(empty)
+  geom <- sf::st_geometry(shape)
+  if (is.na(sf::st_crs(geom))) sf::st_crs(geom) <- 4326
+  planar <- sf::st_transform(geom, 27700)
+  planar <- tryCatch(sf::st_make_valid(planar), error = function(e) planar)
+  cen <- suppressWarnings(sf::st_centroid(planar))
+  ok <- !sf::st_is_empty(cen)
+  if (!any(ok)) return(empty)
+  inside <- vapply(seq_along(cen), function(i) {
+    if (!ok[i]) return(NA)
+    length(tryCatch(sf::st_intersects(cen[i], planar[i], sparse = TRUE)[[1L]], error = function(e) integer())) > 0L
+  }, logical(1))
+  ll <- sf::st_coordinates(sf::st_transform(cen[ok], 4326))
+  data.frame(ea_area_code = as.character(shape$ea_area_code)[ok], lng = unname(ll[, 1L]), lat = unname(ll[, 2L]), centroid_inside = inside[ok], stringsAsFactors = FALSE)
+}
+
+MARKER_LEVELS <- c(`1` = "severe", `2` = "warning", `3` = "alert")
+
+# inforce_markers(): the areas in force (fetch_warnings_in_force()) joined to their marker points (area_marker_points()), for the levels chosen (a vector of
+# 1, 2 and 3). Alerts come first and severe warnings last, so the most serious is drawn on top. Areas with no point are left out and counted in the
+# `unplaced` attribute, so a missing boundary is reported, not silent.
+inforce_markers <- function(f, pts, levels = 1:3) {
+  empty <- data.frame(ea_area_code = character(), severity_level = integer(), description = character(), river_or_sea = character(), county = character(),
+                      time_raised = character(), time_severity_changed = character(), lng = numeric(), lat = numeric(), centroid_inside = logical(), stringsAsFactors = FALSE)
+  if (is.null(f) || nrow(f) == 0L) return(empty)
+  x <- as.data.frame(f, stringsAsFactors = FALSE)
+  x <- x[x$severity_level %in% levels, , drop = FALSE]
+  if (nrow(x) == 0L) return(empty)
+  m <- if (is.null(pts) || nrow(pts) == 0L) rep(NA_integer_, nrow(x)) else match(x$flood_area_id, pts$ea_area_code)
+  placed <- !is.na(m)
+  out <- data.frame(ea_area_code = x$flood_area_id[placed], severity_level = as.integer(x$severity_level[placed]), description = as.character(x$description[placed]),
+                    river_or_sea = as.character(x$river_or_sea[placed]), county = as.character(x$county[placed]),
+                    time_raised = as.character(x$time_raised[placed]), time_severity_changed = as.character(x$time_severity_changed[placed]),
+                    lng = pts$lng[m[placed]], lat = pts$lat[m[placed]], centroid_inside = pts$centroid_inside[m[placed]], stringsAsFactors = FALSE)
+  out <- out[order(-out$severity_level), , drop = FALSE]
+  attr(out, "unplaced") <- sum(!placed)
+  out
+}
+
+# The popup for one marker: the area, its level and times, and a link to its Target Area page by the area's id.
+inforce_marker_popup <- function(m) {
+  if (nrow(m) == 0L) return(character())
+  fmt <- function(x) ifelse(is.na(x) | !nzchar(as.character(x)), "-", format(as.POSIXct(x, tz = "UTC"), "%a %d %b %H:%M"))
+  paste0("<strong>", vapply(m$description, function(s) htmltools::htmlEscape(ifelse(is.na(s) || !nzchar(s), "Target Area", s)), character(1)), "</strong><br>",
+         unname(IN_FORCE_LABELS[as.character(m$severity_level)]), "<br>",
+         "<small>", htmltools::htmlEscape(ifelse(is.na(m$river_or_sea), "", m$river_or_sea)), ifelse(is.na(m$county) | !nzchar(m$county), "", paste0(" &middot; ", htmltools::htmlEscape(m$county))), "</small><br>",
+         "<small>Raised ", fmt(m$time_raised), ". At this level since ", fmt(m$time_severity_changed), ".</small><br>",
+         "<small>Target Area ID: ", htmltools::htmlEscape(m$ea_area_code), "</small><br>",
+         vapply(m$ea_area_code, function(id) area_open_link(id, "Open the Target Area page"), character(1)))
+}
+
+
+# ---- A briefing draft as a PDF --------------------------------------------------------------------------------------------
+# email_draft_content(): the readable parts of one briefing draft (a row of fetch_briefing_drafts()), as plain text, for the PDF. Nothing here is sent.
+email_draft_content <- function(d, generated = Sys.time()) {
+  d <- as.list(d)
+  s <- function(x) if (is.null(x) || length(x) == 0L || is.na(x[1L]) || !nzchar(as.character(x[1L]))) NA_character_ else as.character(x[1L])
+  body <- s(d$body); if (is.na(body)) body <- ""
+  paras <- trimws(unlist(strsplit(gsub("\r\n?", "\n", body), "\n[ \t]*\n+", perl = TRUE)))
+  paras <- paras[nzchar(paras)]
+  who <- c(if (!is.na(s(d$mp_name))) paste0("For ", s(d$mp_name), if (!is.na(s(d$mp_party))) paste0(" (", s(d$mp_party), ")")),
+           if (!is.na(s(d$mp_email))) paste0("To: ", s(d$mp_email)) else "No email address held",
+           if (!is.na(s(d$status))) paste0("Status: ", s(d$status)))
+  list(title = paste0("Briefing draft: ", if (!is.na(s(d$constituency_name))) s(d$constituency_name) else "constituency"),
+       subtitle = paste(c(who, if (!is.na(s(d$statement_id))) paste0("Flood Guidance Statement #", s(d$statement_id))), collapse = "   |   "),
+       subject = if (!is.na(s(d$subject))) s(d$subject) else "(no subject)",
+       paragraphs = if (length(paras)) paras else "(no message text)",
+       footer = paste0("Draft only. Nothing has been sent from this app. Prepared ", format(generated, "%d %b %Y %H:%M"), "."))
+}
+
+# email_draft_pdf(): writes the draft to `file` as a clean A4 page (no screenshot of the app): the subject, then the message in its own paragraphs.
+email_draft_pdf <- function(file, content) {
+  blocks <- c(list(list(type = "heading", text = "Subject"), list(type = "para", text = content$subject, size = 11),
+                   list(type = "heading", text = "Message")),
+              lapply(content$paragraphs, function(p) list(type = "para", text = p, size = 10)))
+  brief_pdf(file, content$title, content$subtitle, kpis = NULL, blocks = blocks, footer = content$footer, banner = NULL)
+}
+
+
+# ---- Level traces ---------------------------------------------------------------------------------------------------------
+# level_sparkline(): a small SVG line of recent levels, newest on the right, with the threshold as a dotted line when it falls inside the range drawn.
+# `values` are levels in time order (NA allowed), `threshold` a level or NA. Returns "" when there are fewer than two values.
+level_sparkline <- function(values, threshold = NA_real_, width = 120, height = 28) {
+  v <- suppressWarnings(as.numeric(values)); v <- v[is.finite(v)]
+  if (length(v) < 2L) return("")
+  lo <- min(v); hi <- max(v)
+  if (is.finite(threshold)) { lo <- min(lo, threshold); hi <- max(hi, threshold) }
+  span <- max(hi - lo, 0.05)
+  pad <- 2
+  y <- function(z) height - pad - (z - lo) / span * (height - 2 * pad)
+  x <- seq(pad, width - pad, length.out = length(v))
+  pts <- paste(sprintf("%.1f,%.1f", x, y(v)), collapse = " ")
+  thr <- if (is.finite(threshold)) sprintf("<line x1=\"0\" x2=\"%d\" y1=\"%.1f\" y2=\"%.1f\" stroke=\"#BE0553\" stroke-width=\"1\" stroke-dasharray=\"3 2\"/>", width, y(threshold), y(threshold)) else ""
+  sprintf("<svg class=\"level-trace\" width=\"%d\" height=\"%d\" viewBox=\"0 0 %d %d\" role=\"img\" aria-label=\"Level over the last 24 hours, from %.2f to %.2f metres\">%s<polyline points=\"%s\" fill=\"none\" stroke=\"#053D7E\" stroke-width=\"1.6\"/><circle cx=\"%.1f\" cy=\"%.1f\" r=\"2.2\" fill=\"#053D7E\"/></svg>",
+          as.integer(width), as.integer(height), as.integer(width), as.integer(height), v[1L], v[length(v)], thr, pts, x[length(x)], y(v[length(v)]))
+}
+
+# A tidal gauge is one whose measure carries a tidal qualifier in the register (the Environment Agency's "Tidal Level"). Anything else is a river gauge.
+is_tidal_gauge <- function(qualifier) !is.na(qualifier) & grepl("tidal", as.character(qualifier), ignore.case = TRUE)
+
+
+# levels_by_gauge(): threshold_board_rows() gives one row per Target Area and gauge. River and Tidal Levels is one row per gauge: the row whose threshold is
+# nearest the level (smallest headroom), with the number of Target Areas the gauge's thresholds belong to and the severest warning in force on any of them.
+levels_by_gauge <- function(rows) {
+  if (is.null(rows) || nrow(rows) == 0L) { rows$n_areas <- integer(); return(rows) }
+  rows <- as.data.frame(rows, stringsAsFactors = FALSE)
+  idx <- split(seq_len(nrow(rows)), rows$measure_uri)
+  pick <- vapply(idx, function(i) i[which.min(ifelse(is.na(rows$headroom[i]), Inf, rows$headroom[i]))], integer(1))
+  out <- rows[pick, , drop = FALSE]
+  out$n_areas <- vapply(idx, function(i) length(unique(rows$area_id[i])), integer(1))[names(pick)]
+  out$in_force <- vapply(idx, function(i) {
+    f <- rows$in_force[i]; f <- f[nzchar(f)]
+    if (length(f) == 0L) "" else IN_FORCE_LABELS[min(match(f, IN_FORCE_LABELS), na.rm = TRUE)]
+  }, character(1))[names(pick)]
+  rank <- c(`At or above` = 1L, `Close and rising` = 2L, Close = 3L, Further = 4L)[out$status]
+  out <- out[order(rank, ifelse(is.na(out$eta_hours), Inf, out$eta_hours), out$headroom), , drop = FALSE]
+  rownames(out) <- NULL
+  out
+}
+
+
+# add_fgs_shapes(): draws the FGS risk shapes of one statement and day on a leaflet proxy, in the risk colour of each. Coastal shapes are lines and are drawn as lines;
+# areas as polygons. Used by the Overview map and by the map of a previous statement, so the two read the same.
+add_fgs_shapes <- function(proxy, shape, group = "polygons", palette = get("RISK_COLOUR_HEX", envir = globalenv())) {
+  if (is.null(shape) || nrow(shape) == 0L) return(proxy)
+  fill_hex <- unname(palette[trimws(tolower(shape$risk_colour))])
+  fill_hex[is.na(fill_hex)] <- "#ff00ff"   # magenta flags any unmatched colour values
+  popup_html <- paste0("<strong>", shape$source, " - ", shape$risk_level, "</strong><br>",
+                       "Likelihood: ", shape$likelihood_label, "<br>", "Impact: ", shape$impact_label)
+  is_line <- line_rows(shape)
+  if (any(!is_line)) {
+    proxy <- leaflet::addPolygons(proxy, data = shape[!is_line, ], group = group, color = fill_hex[!is_line], weight = 3, fillColor = fill_hex[!is_line],
+                                  fillOpacity = 0.60, popup = popup_html[!is_line],
+                                  highlightOptions = leaflet::highlightOptions(weight = 3, fillOpacity = 0.65, bringToFront = TRUE))
+  }
+  if (any(is_line)) {
+    proxy <- leaflet::addPolylines(proxy, data = shape[is_line, ], group = group, color = fill_hex[is_line], weight = 6, opacity = 0.9,
+                                   popup = popup_html[is_line], highlightOptions = leaflet::highlightOptions(weight = 8, bringToFront = TRUE))
+  }
+  proxy
 }

@@ -622,7 +622,8 @@ fetch_fw_thresholds <- function(measure_uris) {
 #   reads. Levels only come from measures the real-time import holds; a threshold with no reading comes back with NULL level.
 fetch_threshold_board <- function() {
   db_query(sprintf("
-    SELECT t.*, l.value AS last_value, l.date_time AS last_time, p.value_3h_ago, r.station_label AS gauge_station, r.river_name AS gauge_river
+    SELECT t.*, l.value AS last_value, l.date_time AS last_time, p.value_3h_ago, w.max_24h, r.station_label AS gauge_station, r.river_name AS gauge_river,
+           r.qualifier AS gauge_qualifier
     FROM (SELECT * FROM %s WHERE link_status IN ('linked', 'linked_chosen') AND value_in_measure_unit IS NOT NULL) t
     LEFT JOIN %s l ON l.measure_uri = t.measure_uri
     LEFT JOIN (
@@ -632,8 +633,38 @@ fetch_threshold_board <- function() {
         AND date_time BETWEEN current_timestamp() - INTERVAL 4 HOURS AND current_timestamp() - INTERVAL 2 HOURS
       GROUP BY measure_uri
     ) p ON p.measure_uri = t.measure_uri
+    LEFT JOIN (
+      SELECT measure_uri, MAX(value) AS max_24h
+      FROM %s
+      WHERE reading_date >= date_sub(current_date(), 1)
+        AND date_time >= current_timestamp() - INTERVAL 24 HOURS
+      GROUP BY measure_uri
+    ) w ON w.measure_uri = t.measure_uri
     LEFT JOIN %s r ON r.measure_uri = t.measure_uri
-  ", TBL_FW_THRESHOLDS, TBL_RT_LATEST, TBL_RT_ALL, TBL_RT_REGISTER))
+  ", TBL_FW_THRESHOLDS, TBL_RT_LATEST, TBL_RT_ALL, TBL_RT_ALL, TBL_RT_REGISTER))
+}
+
+# fetch_level_traces(): the hourly mean level over the last 24 hours for these measures (at most 300, so the SQL stays short), for the small trace beside each
+#   gauge on River and Tidal Levels. One row per measure and hour that holds readings; an hour with none is simply absent, never filled in.
+fetch_level_traces <- function(measure_uris) {
+  uris <- gsub("[^A-Za-z0-9:/._#-]", "", as.character(measure_uris)); uris <- unique(uris[nzchar(uris)])
+  empty <- data.table(measure_uri = character(), hour = as.POSIXct(character(), tz = "UTC"), value = numeric())
+  if (length(uris) == 0L) return(empty)
+  uris <- head(uris, 300L)
+  d <- as.data.table(db_query(sprintf("
+    SELECT measure_uri,
+           timestamp_seconds(CAST(FLOOR(unix_timestamp(date_time) / 3600) * 3600 AS BIGINT)) AS hour,
+           AVG(value) AS value
+    FROM %s
+    WHERE measure_uri IN (%s)
+      AND reading_date >= date_sub(current_date(), 1)
+      AND date_time >= current_timestamp() - INTERVAL 24 HOURS
+    GROUP BY measure_uri, CAST(FLOOR(unix_timestamp(date_time) / 3600) * 3600 AS BIGINT)
+    ORDER BY measure_uri, hour
+  ", TBL_RT_ALL, paste0("'", uris, "'", collapse = ", "))))
+  if (nrow(d) == 0L) return(empty)
+  d[, `:=`(hour = as.POSIXct(hour, tz = "UTC"), value = as.numeric(value))]
+  d[]
 }
 
 # fetch_area_gauges(): every Observed flood warning threshold linked to a gauge for ONE warning area (job 28's target_area), with each gauge's newest level
@@ -1102,6 +1133,24 @@ fetch_area_shape <- function(area_id) {
     SELECT ea_area_code, geometry FROM %s WHERE ea_area_code = '%s' AND geometry IS NOT NULL
   ", TBL_EA_FWA, id, TBL_EA_FAA, id))
   if (nrow(dt) == 0L) return(NULL)
+  geom <- geojsonsf::geojson_sfc(dt$geometry)
+  dt[, geometry := NULL]
+  sf::st_sf(dt, geometry = geom, crs = 4326)
+}
+
+# fetch_area_shapes(): the boundaries (sf, longitude and latitude) of these warning and alert areas, for the icons on the Overview map. At most 2000 ids, reduced to
+#   safe characters. An id with no boundary is simply absent. NULL when none is found.
+fetch_area_shapes <- function(area_ids) {
+  ids <- unique(gsub("[^A-Za-z0-9_.-]", "", as.character(area_ids))); ids <- head(ids[nzchar(ids)], 2000L)
+  if (length(ids) == 0L) return(NULL)
+  quoted <- paste0("'", ids, "'", collapse = ", ")
+  dt <- db_query(sprintf("
+    SELECT ea_area_code, geometry FROM %s WHERE ea_area_code IN (%s) AND geometry IS NOT NULL
+    UNION ALL
+    SELECT ea_area_code, geometry FROM %s WHERE ea_area_code IN (%s) AND geometry IS NOT NULL
+  ", TBL_EA_FWA, quoted, TBL_EA_FAA, quoted))
+  if (nrow(dt) == 0L) return(NULL)
+  dt <- unique(dt, by = "ea_area_code")
   geom <- geojsonsf::geojson_sfc(dt$geometry)
   dt[, geometry := NULL]
   sf::st_sf(dt, geometry = geom, crs = 4326)
@@ -1747,6 +1796,8 @@ fetch_area_episodes                <- with_cache(fetch_area_episodes,           
 fetch_area_owners                  <- with_cache(fetch_area_owners,                  "area_owners", ttl = CACHE_TTL_SECONDS)
 fetch_ea_area_episodes             <- with_cache(fetch_ea_area_episodes,             "ea_area_episodes", ttl = min(CACHE_TTL_SECONDS, 300))
 fetch_area_gauges                  <- with_cache(fetch_area_gauges,                  "area_gauges", ttl = min(CACHE_TTL_SECONDS, 60))
+fetch_level_traces                 <- with_cache(fetch_level_traces,                 "level_traces", ttl = min(CACHE_TTL_SECONDS, 300))
+fetch_area_shapes                  <- with_cache(fetch_area_shapes,                  "area_shapes", ttl = max(CACHE_TTL_SECONDS, 1800))
 fetch_threshold_board              <- with_cache(fetch_threshold_board,              "threshold_board", ttl = min(CACHE_TTL_SECONDS, 60))
 fetch_area_overlaps                <- with_cache(fetch_area_overlaps,                "area_overlaps", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_area_coverage                <- with_cache(fetch_area_coverage,                "area_coverage", ttl = max(CACHE_TTL_SECONDS, 0) * 6)

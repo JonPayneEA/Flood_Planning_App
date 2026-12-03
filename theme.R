@@ -96,6 +96,10 @@ app_css_variables <- function() {
 # The logo mark (house on waves), drawn inline so no file has to ship. If an
 # approved mark-only file is dropped at www/logo.svg (or .png) it is used instead.
 app_logo <- function() {
+  # The National Flood Forecasting and Warning Service mark: white lettering and the three warning icons, made for the navy masthead.
+  if (file.exists(file.path("www", "nfws-logo.png"))) {
+    return(htmltools::tags$img(src = "nfws-logo.png", alt = "NFWS: Flood Forecasting and Warning Service", class = "brand-mark nfws-logo"))
+  }
   for (f in c("logo.svg", "logo.png")) {
     if (file.exists(file.path("www", f))) {
       return(htmltools::tags$img(src = f, alt = "", class = "brand-mark"))
