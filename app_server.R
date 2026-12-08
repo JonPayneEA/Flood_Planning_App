@@ -1568,6 +1568,89 @@ server <- function(input, output, session) {
   })
 
   # ---------------------------------------------------------------------------
+  # Event replay. One constituency, a named storm or a custom window, stepped every six hours. The warnings are the episodes the pipeline kept; the forecast is
+  # the newest statement issued at or before each step, read from the intersections the pipeline keeps for every statement.
+  # ---------------------------------------------------------------------------
+  rp_open <- reactive(identical(input$main_tabs, "Event replay"))
+  RP_STEP_SECONDS <- 6 * 3600
+
+  observeEvent(rp_open(), {
+    req(rp_open())
+    s <- tryCatch(as.data.table(situation_latest_clean()), error = function(e) NULL)
+    if (!is.null(s) && nrow(s) > 0L) {
+      ch <- stats::setNames(s$constituency_id, ifelse(is.na(s$constituency_name), s$constituency_id, s$constituency_name)); ch <- ch[order(names(ch))]
+      updateSelectizeInput(session, "rp_const", choices = c(Choose = "", ch), selected = isolate(input$rp_const) %||% "", server = FALSE)
+    }
+    updateSelectInput(session, "rp_storm", choices = c(`Custom window` = "", storm_choices(storm_events())[-1L]), selected = isolate(input$rp_storm) %||% "")
+  })
+
+  rp_window <- reactive({ req(rp_open()); replay_window(storm_events(), input$rp_storm %||% "", input$rp_range) })
+  rp_cid <- reactive({ x <- input$rp_const; if (is.null(x) || !nzchar(x)) NULL else x })
+
+  rp_data <- reactive({
+    w <- rp_window(); cid <- rp_cid(); req(w, cid); data_version()
+    ep <- tryCatch(as.data.table(fetch_warning_episodes(cid)), error = function(e) NULL)
+    fc <- tryCatch(as.data.table(fetch_constituency_forecast_history(cid, w$from, w$to)), error = function(e) NULL)
+    steps <- replay_steps(w$from, w$to, by_hours = RP_STEP_SECONDS / 3600)
+    list(ep = ep, fc = fc, steps = steps, table = replay_table(steps, ep, fc), window = w)
+  })
+
+  output$rp_note <- renderUI({
+    req(rp_open()); w <- rp_window(); cid <- rp_cid()
+    if (is.null(cid)) return(tags$div(class = "alert alert-secondary", role = "status", "Choose a constituency, then an event or a custom window."))
+    if (is.null(w)) return(tags$div(class = "alert alert-secondary", role = "status", "Choose an event, or a custom window with the start before the end."))
+    d <- rp_data()
+    tagList(
+      tags$p(class = "app-caption", sprintf("%s to %s, every six hours, times in UTC.%s", format(w$from, "%d %b %Y"), format(w$to, "%d %b %Y"), if (isTRUE(w$capped)) " The window is capped at 30 days." else "")),
+      if (is.null(d$ep)) tags$div(class = "alert alert-warning", role = "status", "The warning episodes could not be read, so no alerts or warnings are shown."),
+      if (is.null(d$fc) || nrow(d$fc) == 0L) tags$div(class = "alert alert-secondary", role = "status", "No statement is kept for this constituency in this window, so no forecast risk is shown. The alerts and warnings still are."))
+  })
+
+  output$rp_slider <- renderUI({
+    req(rp_open(), rp_cid()); w <- rp_window(); req(w)
+    s <- replay_steps(w$from, w$to, by_hours = RP_STEP_SECONDS / 3600); req(length(s) > 1L)
+    sliderInput("rp_t", "Time", min = s[1L], max = s[length(s)], value = s[1L], step = RP_STEP_SECONDS, timeFormat = "%a %d %b %H:%M", timezone = "+0000", width = "100%",
+                animate = animationOptions(interval = 1200, loop = FALSE))
+  })
+
+  output$rp_card <- renderUI({
+    req(rp_open(), rp_cid(), input$rp_t); d <- rp_data()
+    s <- replay_state(as.POSIXct(input$rp_t, origin = "1970-01-01", tz = "UTC"), d$ep, d$fc)
+    risk <- function(r) if (is.na(r)) "no statement yet" else if (r == 0L) "None" else RANK_LABELS[r + 1L]
+    tags$div(class = "rp-card", role = "region", `aria-label` = "State at the chosen time",
+      tags$h2(format(s$time, "%A %d %B %Y, %H:%M UTC")),
+      tags$div(class = "rp-counts",
+        tags$span(class = "rp-count", tags$strong(s$severe), "severe flood warnings"), tags$span(class = "rp-count", tags$strong(s$warnings), "flood warnings"), tags$span(class = "rp-count", tags$strong(s$alerts), "flood alerts")),
+      if (nrow(s$areas) > 0L) tags$p(paste(sprintf("%s (%s)", s$areas$area, tolower(s$areas$level)), collapse = "; "), ".") else tags$p("Nothing was in force."),
+      tags$p(tags$strong("Forecast then: "), if (is.na(s$statement)) "no statement issued yet." else sprintf("statement #%s, issued %s. Risk for this day %s. Worst over its five days %s.", s$statement, format(s$issued, "%d %b %H:%M"), risk(s$risk_today), risk(s$risk_worst))))
+  })
+
+  output$rp_plot <- plotly::renderPlotly({
+    req(rp_open(), rp_cid()); d <- rp_data(); req(nrow(d$table) > 0L)
+    tb <- d$table; tb$t <- as.POSIXct(tb$time_utc, tz = "UTC")
+    fig <- plotly::plot_ly(tb, x = ~t)
+    fig <- plotly::add_lines(fig, y = ~flood_alerts, name = "Flood alerts", line = list(color = APP_ALERT_HEX, width = 1.5, shape = "hv"), hovertemplate = "%{y}<extra>Flood alerts</extra>")
+    fig <- plotly::add_lines(fig, y = ~flood_warnings, name = "Flood warnings", line = list(color = APP_WARNING_HEX, width = 1.5, shape = "hv"), hovertemplate = "%{y}<extra>Flood warnings</extra>")
+    fig <- plotly::add_lines(fig, y = ~severe_flood_warnings, name = "Severe flood warnings", line = list(color = "#B00020", width = 1.5, shape = "hv"), hovertemplate = "%{y}<extra>Severe</extra>")
+    top <- max(tb$flood_alerts, tb$flood_warnings, tb$severe_flood_warnings, 1L)
+    at <- if (is.null(input$rp_t)) NULL else format(as.POSIXct(input$rp_t, origin = "1970-01-01", tz = "UTC"), "%Y-%m-%d %H:%M:%S")
+    shp <- if (is.null(at)) list() else list(list(type = "line", x0 = at, x1 = at, y0 = 0, y1 = 1, yref = "paper", line = list(color = APP_PALETTE$navy, width = 2, dash = "dot")))
+    app_plot_style(fig, height = 320, hovermode = "x unified", shapes = shp,
+                   xaxis = app_plot_axis(type = "date"),
+                   yaxis = app_plot_axis("Areas in force", grid = TRUE, rangemode = "tozero", tickformat = "d", dtick = nice_dtick(top), range = c(0, top * 1.08)),
+                   margin = list(t = 20, l = 60, r = 20))
+  })
+
+  output$rp_table <- DT::renderDataTable({
+    req(rp_open(), rp_cid()); d <- rp_data()
+    DT::datatable(d$table, rownames = FALSE, selection = "none", options = list(pageLength = 12, dom = "tip", scrollX = TRUE))
+  })
+
+  output$rp_download <- downloadHandler(
+    filename = function() sprintf("event_replay_%s_%s.csv", gsub("[^A-Za-z0-9]", "", rp_cid() %||% "none"), format(Sys.Date(), "%Y%m%d")),
+    content = function(file) data.table::fwrite(rp_data()$table, file, bom = TRUE))
+
+  # ---------------------------------------------------------------------------
   # Pipeline health badge (job 22).
   #
   # Reads the `overall` row. Click opens the full list of checks. "fail" or

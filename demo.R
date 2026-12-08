@@ -1358,6 +1358,19 @@ invisible(demo_situation("developing"))
 
 
 # ---- Data sources (the "data as of" notes and the Data health page) ---------------------------------------------------------
+# Demo forecast history: each demo statement's risk for the constituency, from the same demo intersections the other views use.
+fetch_constituency_forecast_history <- function(constituency_id, from, to) {
+  st <- fetch_recent_statements(100L); cid_ <- as.character(constituency_id)
+  rows <- lapply(seq_len(nrow(st)), function(i) {
+    x <- fetch_constituency_intersections(st$statement_id[i]); if (is.null(x) || nrow(x) == 0L) return(NULL)
+    x <- as.data.frame(x); x <- x[x$constituency_id == cid_, , drop = FALSE]
+    if (nrow(x) == 0L) return(NULL)
+    data.table(statement_id = st$statement_id[i], issued_at = as.character(st$issued_at[i]), forecast_date = as.Date(x$forecast_date), day_index = x$day_index, risk_level = x$risk_level)
+  })
+  out <- rbindlist(rows); if (nrow(out) == 0L) return(data.table(statement_id = integer(), issued_at = character(), forecast_date = as.Date(character()), day_index = integer(), risk_level = character()))
+  out[]
+}
+
 # Demo storms: one that covers the demo statements, and an older one that covers none.
 fetch_named_events <- function() {
   d <- Sys.Date()

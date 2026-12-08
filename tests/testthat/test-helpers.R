@@ -1850,3 +1850,28 @@ test_that("issued on a day keeps the highest level per area, drops those not in 
   expect_equal(r$area[2L], "D")
   expect_equal(nrow(issued_on_day(ep[0L, ], as.Date("2025-10-03"))), 0L)
 })
+
+test_that("event replay: in force by level at an instant, the forecast then current, and the window rules", {
+  ep <- data.frame(ea_area_code = c("A", "A", "B", "C"), ea_area_name = c("Alpha", "Alpha", "Beta", "Gamma"), ea_area_type = c("flood_alert", "flood_warning", "flood_alert", "flood_warning"),
+                   start_time = as.POSIXct(c("2025-10-03 06:00", "2025-10-03 10:00", "2025-10-03 08:00", "2025-10-01 00:00"), tz = "UTC"),
+                   end_time = as.POSIXct(c("2025-10-03 20:00", "2025-10-03 14:00", NA, NA), tz = "UTC"), had_severe = c(FALSE, TRUE, FALSE, FALSE), stale_open = c(FALSE, FALSE, FALSE, TRUE))
+  fc <- data.frame(statement_id = c(1L, 1L, 2L, 2L), issued_at = c("2025-10-02 09:30:00", "2025-10-02 09:30:00", "2025-10-03 09:30:00", "2025-10-03 09:30:00"),
+                   forecast_date = as.Date(c("2025-10-03", "2025-10-04", "2025-10-03", "2025-10-04")), risk_level = c("Low", "High", "Medium", "Low"), stringsAsFactors = FALSE)
+  s0 <- replay_state("2025-10-03 07:00", ep, fc)
+  expect_equal(c(s0$severe, s0$warnings, s0$alerts), c(0L, 0L, 1L))
+  expect_equal(s0$statement, 1L); expect_equal(s0$risk_today, 2L); expect_equal(s0$risk_worst, 4L)
+  s1 <- replay_state("2025-10-03 12:00", ep, fc)
+  expect_equal(c(s1$severe, s1$warnings, s1$alerts), c(1L, 0L, 1L))
+  expect_equal(s1$areas$level, c("Severe flood warning", "Flood alert")); expect_equal(s1$statement, 2L); expect_equal(s1$risk_today, 3L); expect_equal(s1$risk_worst, 3L)
+  s2 <- replay_state("2025-10-03 23:00", ep, fc)
+  expect_equal(c(s2$severe, s2$warnings, s2$alerts), c(0L, 0L, 1L))                  # B still open; C is stale and A has ended
+  s3 <- replay_state("2025-10-01 00:00", ep, NULL)
+  expect_true(is.na(s3$statement)); expect_true(is.na(s3$risk_today))
+  tb <- replay_table(replay_steps(as.Date("2025-10-03"), as.Date("2025-10-03")), ep, fc)
+  expect_equal(nrow(tb), 5L); expect_equal(tb$time_utc[1L], "2025-10-03 00:00")
+  expect_equal(replay_window(data.frame(season = "s", name = "Amy", impact_start = as.Date("2025-10-03"), impact_end = as.Date("2025-10-04")), "s|Amy")$from, as.Date("2025-09-28"))
+  expect_equal(replay_window(data.frame(season = "s", name = "Amy", impact_start = as.Date("2025-10-03"), impact_end = as.Date("2025-10-04")), "s|Amy")$to, as.Date("2025-10-09"))
+  expect_null(replay_window(NULL, "", NULL))
+  w <- replay_window(NULL, "", as.Date(c("2025-10-01", "2025-12-31")))
+  expect_true(w$capped); expect_equal(w$to, as.Date("2025-10-30"))
+})

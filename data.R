@@ -1697,6 +1697,22 @@ fetch_data_sources <- function() {
   db_query(sprintf("SELECT source_key, label, table_name, built_at, source_detail, refresh_days, row_count, job FROM %s", TBL_DATA_SOURCES))
 }
 
+# What each statement said about one constituency: one row per statement, forecast date and source, with the risk level, for statements issued from `from` less
+# six days to `to`. issued_at stays text, as the other statement reads give it. Intersections under CONTACT_MIN_PCT of the constituency are ignored, as elsewhere.
+fetch_constituency_forecast_history <- function(constituency_id, from, to) {
+  cid <- gsub("[^A-Za-z0-9_]", "", as.character(constituency_id))
+  f <- format(as.Date(from) - 6L); t <- format(as.Date(to) + 1L)
+  db_query(sprintf("
+    SELECT s.statement_id, s.issued_at, i.forecast_date, i.day_index, i.risk_level
+    FROM %s s
+    JOIN %s i ON i.statement_id = s.statement_id
+    WHERE i.constituency_id = '%s' AND i.geometry_source = '%s'
+      AND (i.intersection_pct IS NULL OR i.intersection_pct >= %s)
+      AND s.issued_at >= '%s' AND s.issued_at < '%s'
+    ORDER BY s.issued_at, i.forecast_date
+  ", TBL_STATEMENTS, TBL_CONST_INTERSECT, cid, GEOMETRY_SOURCE, format(CONTACT_MIN_PCT), f, t))
+}
+
 # The Met Office named storms with an impact window (job 40). Storms named but with no impact dates, and rows that could not be read, are left out.
 fetch_named_events <- function() {
   db_query(sprintf("SELECT season, name, named_date, impact_start, impact_end FROM %s WHERE status = 'impact' AND impact_start IS NOT NULL ORDER BY impact_start DESC", TBL_NAMED_EVENTS))
@@ -1882,6 +1898,7 @@ fetch_coverage_summary             <- with_cache(fetch_coverage_summary,        
 fetch_coverage_warnings            <- with_cache(fetch_coverage_warnings,            "cov_warnings", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_coverage_detail              <- with_cache(fetch_coverage_detail,              "cov_detail", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_coverage_span                <- with_cache(fetch_coverage_span,                "cov_span", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
+fetch_constituency_forecast_history <- with_cache(fetch_constituency_forecast_history, "const_forecast_history", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_named_events                 <- with_cache(fetch_named_events,                 "named_events", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_issued_between               <- with_cache(fetch_issued_between,               "issued_between", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_data_sources                 <- with_cache(fetch_data_sources,                 "data_sources", ttl = min(CACHE_TTL_SECONDS, 300))

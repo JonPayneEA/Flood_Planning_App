@@ -82,6 +82,7 @@ APP_SECTIONS <- list(
   list(id = "history", label = "History",
        intro = "Earlier statements and past situations: how often and how long warnings were in force, and how well the forecast matched them.",
        views = list(list(value = "Previous forecasts", label = "Previous forecast statements"),
+                    list(value = "Event replay", label = "Event replay"),
                     list(value = "Warning history",   label = "Warning history"),
                     list(value = "EA Area history", label = "EA Area history"),
                     list(value = "Constituency history", label = "Constituency history"),
@@ -770,6 +771,12 @@ watchlist_css <- function() r"---(
 .watch-table { max-width: 1400px; }
 .watch-table td:last-child, .watch-table th:last-child { text-align: right; white-space: nowrap; }
 .watch-note { max-width: 60em; }
+.rp-pick { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--sp-4); max-width: 1000px; }
+.rp-card { border-left: 5px solid var(--gov-border); background: var(--gov-grey); padding: var(--sp-3) var(--sp-4); margin: var(--sp-4) 0; max-width: 1000px; }
+.rp-card h2 { margin-top: 0; }
+.rp-counts { display: flex; flex-wrap: wrap; gap: var(--sp-4); margin: var(--sp-2) 0; }
+.rp-count { font-size: 19px; }
+.rp-count strong { font-size: 28px; display: block; line-height: 1.1; }
 .cmp-pick { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--sp-4); max-width: 900px; }
 .cmp-strips { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--sp-4); margin: var(--sp-4) 0; }
 .cmp-days { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
