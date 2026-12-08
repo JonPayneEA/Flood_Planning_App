@@ -1601,7 +1601,7 @@ server <- function(input, output, session) {
     if (is.null(w)) return(tags$div(class = "alert alert-secondary", role = "status", "Choose an event, or a custom window with the start before the end."))
     d <- rp_data()
     tagList(
-      tags$p(class = "app-caption", sprintf("%s to %s, every six hours, times in UTC.%s", format(w$from, "%d %b %Y"), format(w$to, "%d %b %Y"), if (isTRUE(w$capped)) " The window is capped at 21 days." else "")),
+      tags$p(class = "app-caption", sprintf("%s to %s, every six hours, times in UTC.%s", format(w$from, "%d %b %Y"), format(w$to, "%d %b %Y"), if (isTRUE(w$capped)) " The window is capped at 30 days." else "")),
       if (is.null(d$ep)) tags$div(class = "alert alert-warning", role = "status", "The warning episodes could not be read, so no alerts or warnings are shown."),
       if (is.null(d$fc) || nrow(d$fc) == 0L) tags$div(class = "alert alert-secondary", role = "status", "No statement is kept for this constituency in this window, so no forecast risk is shown. The alerts and warnings still are."))
   })

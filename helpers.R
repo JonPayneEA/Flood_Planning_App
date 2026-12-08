@@ -3121,11 +3121,13 @@ replay_table <- function(steps, ep, fc) {
   do.call(rbind, rows)
 }
 
-# The window for a named storm (a day before its impact to a day after) or for a custom pair of dates; NULL when neither is usable.
-replay_window <- function(ev, storm_key, custom = NULL, max_days = 21L) {
+# The window for a named storm (five days before its impact to five days after: the statements look five days ahead, and responses lag) or for a custom pair
+# of dates; NULL when neither is usable.
+REPLAY_LEAD_DAYS <- 5L
+replay_window <- function(ev, storm_key, custom = NULL, max_days = 30L) {
   w <- storm_window(ev, storm_key)
-  a <- if (!is.null(w)) w$start - 1L else if (!is.null(custom) && length(custom) == 2L) as.Date(custom[1L]) else NA
-  b <- if (!is.null(w)) w$end + 1L else if (!is.null(custom) && length(custom) == 2L) as.Date(custom[2L]) else NA
+  a <- if (!is.null(w)) w$start - REPLAY_LEAD_DAYS else if (!is.null(custom) && length(custom) == 2L) as.Date(custom[1L]) else NA
+  b <- if (!is.null(w)) w$end + REPLAY_LEAD_DAYS else if (!is.null(custom) && length(custom) == 2L) as.Date(custom[2L]) else NA
   if (is.na(a) || is.na(b) || b < a) return(NULL)
   list(from = a, to = min(b, a + max_days - 1L), name = if (!is.null(w)) w$name else NA_character_, capped = b > a + max_days - 1L)
 }

@@ -714,7 +714,7 @@ guide_products <- function(s) {
       answers = "What was in force over a past event, and what had the forecast said by then?",
       tables = c("ea_warning_episodes", "fgs_statements", "fgs_constituency_intersections", "ea_named_events"),
       steps = c(
-        "Choose a constituency, then a Met Office named storm or a custom window of up to 21 days. A storm's window runs from a day before its impact to a day after.",
+        "Choose a constituency, then a Met Office named storm or a custom window of up to 30 days. A storm's window runs from five days before its impact to five days after, because each statement looks five days ahead and responses can lag.",
         "Drag the time slider, or press play, to step through the window every six hours. The panel shows how many severe flood warnings, flood warnings and flood alerts were in force over the constituency, and which target areas they were for.",
         "The same panel gives the forecast then current: the newest statement issued at or before that time, its risk for that day and its worst risk over its five days.",
         "The chart shows the three counts over the whole window with the chosen time marked. Every step is in the table, and Download as CSV takes it away."

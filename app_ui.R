@@ -1471,7 +1471,7 @@ make_replay_tab <- function() tags$div(
   tags$div(class = "rp-pick",
     selectizeInput("rp_const", "Constituency", choices = NULL, width = "100%", options = list(placeholder = "Type a name")),
     selectInput("rp_storm", "Event", choices = c(`Custom window` = ""), selectize = FALSE, width = "100%"),
-    conditionalPanel("input.rp_storm == ''", dateRangeInput("rp_range", "Custom window (up to 21 days)", start = Sys.Date() - 7, end = Sys.Date() - 1, max = Sys.Date(), weekstart = 1, width = "100%"))),
+    conditionalPanel("input.rp_storm == ''", dateRangeInput("rp_range", "Custom window (up to 30 days)", start = Sys.Date() - 7, end = Sys.Date() - 1, max = Sys.Date(), weekstart = 1, width = "100%"))),
   uiOutput("rp_note"),
   uiOutput("rp_slider"),
   uiOutput("rp_card"),
