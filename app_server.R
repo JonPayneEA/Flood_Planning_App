@@ -1379,7 +1379,7 @@ server <- function(input, output, session) {
     "refresh_data", "show_health", "goto_constituency", "exp_pick", "nav_to",
     "rv_reviewed", "rv_sent", "rv_rejected", "demo_reset",
     "area_row_click", "download_ea_areas", "download_situation",
-    "copy_link_click", "goto_gauge", "area_open", "area_report", "rep_pick", "areas_open_selected", "download_exp_links", "download_exp_cons", "download_exp_mail", "download_exp_areas",
+    "copy_link_click", "save_view", "goto_gauge", "area_open", "area_report", "rep_pick", "areas_open_selected", "download_exp_links", "download_exp_cons", "download_exp_mail", "download_exp_areas",
     "download_areas", "download_const_exp", "download_const_brief", "download_exp_bands", "download_exp_responders", "download_area_cells", "download_area_issues",
     "download_area_brief", "download_area_sites", "download_brief_pdf", "download_briefs_csv", "download_tb", "download_ah", "download_ah_detail", "download_eh", "download_eh_areas", "download_gv",
     "econ_try_open_a", "econ_try_open_t", "econ_try_open_g", "econ_try_open_a_clear", "econ_try_open_t_clear", "econ_try_open_g_clear", "econ_try_apply",
@@ -1401,7 +1401,16 @@ server <- function(input, output, session) {
   # Copy link saves the view on the server and sends the short link back for the browser to copy (see the copy_link handler in design.R). The address
   # bar is left alone: a long address in it is what the gateway refused.
   observeEvent(input$copy_link_click, session$doBookmark(), ignoreInit = TRUE)
+
+  # Saved views use the same saved state. The browser asks for one with a name; the link goes back to be kept there, and no box opens.
+  save_view_pending <- reactiveVal(NULL)
+  observeEvent(input$save_view, {
+    save_view_pending(list(name = clean_view_name(input$save_view$name, view_title(input$main_tabs)), view = view_title(input$main_tabs)))
+    session$doBookmark()
+  }, ignoreInit = TRUE)
   onBookmarked(function(url) {
+    p <- isolate(save_view_pending())
+    if (!is.null(p)) { save_view_pending(NULL); session$sendCustomMessage("view_saved", list(name = p$name, url = url, view = p$view)); return(invisible()) }
     session$sendCustomMessage("copy_link", list(url = url))
     # What the app produced, in a box that wraps, so a wrong link can be read and traced (a notification truncates a long address).
     showModal(modalDialog(title = "The link the app made", easyClose = TRUE, footer = modalButton("Close"),

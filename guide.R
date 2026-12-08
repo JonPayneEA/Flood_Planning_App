@@ -732,6 +732,24 @@ guide_products <- function(s) {
     ),
 
     list(
+      id = "saved-views", title = "Saved views", where = "Overview",
+      answers = "How do I get back to the page and filters I use most?",
+      tables = character(),
+      steps = c(
+        "Choose Saved views in the header, type a name and choose Save. The page you are on and every filter on it are saved, in the same way Copy link saves them.",
+        "To go back, open Saved views and choose the name. The page opens with the same tab and filters.",
+        "Choose Delete beside a name to remove it."
+      ),
+      read = c(
+        "Your list is kept in this browser, on this device. It is not saved in the warehouse and nobody else can see it, so it does not follow you to another browser, and clearing the browser's site data clears it. Up to 30 views are kept, newest first."
+      ),
+      limits = c(
+        "A saved view stores the state on the server as a short link, like any Copy link. It restores filters, not the data: it shows the data as it is when you open it, not as it was when you saved.",
+        "A link made on one copy of the app does not open on another."
+      )
+    ),
+
+    list(
       id = "health", title = "Pipeline status and the banners", where = "Header",
       answers = "Can I trust what I am looking at?",
       tables = c("pipeline_health", "data_sources", "job_runs"),
