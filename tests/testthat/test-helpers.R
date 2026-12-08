@@ -1793,3 +1793,36 @@ test_that("the star carries the kind, id and name, and is not pressed until the 
   expect_match(h, 'data-kind="area"', fixed = TRUE); expect_match(h, 'data-id="A1"', fixed = TRUE); expect_match(h, 'aria-pressed="false"', fixed = TRUE)
   expect_error(watch_star("bogus", "x"))
 })
+
+
+test_that("compare profiles hold the moving figures, the baseline and the history, and a missing source reads not available", {
+  sit <- function(r, esc, chd, w) data.frame(constituency_id = "C", fgs_rank_day1 = r[1], fgs_rank_day2 = r[2], fgs_rank_day3 = r[3], fgs_rank_day4 = r[4], fgs_rank_day5 = r[5],
+                                             fgs_escalated = esc, fgs_changed = chd, severe_warnings = 0L, warnings = w, alerts = 1L, fgs_issued_at = "2026-12-08T09:30:00")
+  ex <- function(p, hm, gap) data.frame(people = p, people_rs_high_medium = hm, people_high_medium_not_in_warning_area = gap, sites = 10, sites_rs_high_medium = 2)
+  fl <- list(in_force = data.frame(), potential = data.frame(area = c("x", "y")))
+  a <- compare_profile("C1", "Alpha", sit(c(1L, 2L, 3L, 2L, 1L), TRUE, TRUE, 2L), ex(100000, 5000, 1000), fl, list(last12 = 4L, severe = 1L))
+  b <- compare_profile("C2", "Beta", NULL, NULL, NULL, NULL)
+  expect_equal(a$now$worst, 3L); expect_true(a$now$rose); expect_equal(a$now$issued, "2026-12-08 09:30"); expect_equal(a$now$potential, 2L)
+  r <- compare_rows(a, b)
+  expect_equal(unique(r$block), c("now", "baseline", "history"))
+  expect_equal(r$a[r$measure == "Highest forecast risk, days 1 to 5"], "Medium")
+  expect_equal(r$b[r$measure == "Highest forecast risk, days 1 to 5"], "not available")
+  expect_equal(r$b[r$measure == "Against the previous statement"], "not in the latest statement")
+  expect_equal(r$a[r$measure == "Share of people in a High or Medium band"], "5.0%")
+  expect_equal(r$diff[r$measure == "Flood warnings in force"], "")
+  b2 <- compare_profile("C2", "Beta", sit(c(0L, 0L, 0L, 0L, 0L), FALSE, FALSE, 5L), ex(100000, 7000, 3000), fl, list(last12 = 4L, severe = 0L))
+  r2 <- compare_rows(a, b2)
+  expect_equal(r2$diff[r2$measure == "Flood warnings in force"], "+3")
+  expect_equal(r2$diff[r2$measure == "Warnings and alerts issued in the last 12 months"], "same")
+  expect_equal(r2$diff[r2$measure == "Of which severe flood warnings"], "-1")
+  expect_equal(r2$diff[r2$measure == "People in a High or Medium band, in no flood warning area"], "+2,000")
+})
+
+test_that("the compare page renders both names, three labelled blocks and the day strips", {
+  a <- compare_profile("C1", "Alpha"); b <- compare_profile("C2", "Beta")
+  h <- as.character(compare_ui(a, b))
+  expect_match(h, "Alpha"); expect_match(h, "Beta")
+  expect_match(h, "Now, from the latest statement"); expect_match(h, "Baseline, does not change with the forecast"); expect_match(h, "History")
+  expect_equal(lengths(regmatches(h, gregexpr("Day [1-5]", h)))[1L], 10L)
+  expect_lt(regexpr("Now, from the latest", h), regexpr("Baseline, does not", h))
+})

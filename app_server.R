@@ -1523,6 +1523,43 @@ server <- function(input, output, session) {
   })
 
   # ---------------------------------------------------------------------------
+  # Compare constituencies. Two pickers; the figures that move come from the situation table, the baseline from the exposure table and the history from
+  # the warning episodes. Each side is described by compare_profile(), so a missing source leaves "not available" rather than an error.
+  # ---------------------------------------------------------------------------
+  cmp_open <- reactive(identical(input$main_tabs, "Compare constituencies"))
+  cmp_sit <- reactive({ req(cmp_open()); data_version(); tryCatch(as.data.table(situation_latest_clean()), error = function(e) NULL) })
+
+  observeEvent(cmp_sit(), {
+    s <- cmp_sit(); req(!is.null(s), nrow(s) > 0L)
+    ch <- stats::setNames(s$constituency_id, ifelse(is.na(s$constituency_name), s$constituency_id, s$constituency_name))
+    ch <- ch[order(names(ch))]
+    updateSelectizeInput(session, "cmp_a", choices = c(Choose = "", ch), selected = isolate(input$cmp_a) %||% "", server = FALSE)
+    updateSelectizeInput(session, "cmp_b", choices = c(Choose = "", ch), selected = isolate(input$cmp_b) %||% "", server = FALSE)
+  }, ignoreNULL = TRUE)
+
+  cmp_exposure <- reactive({ req(cmp_open()); data_version(); tryCatch(as.data.table(fetch_constituency_exposure()), error = function(e) NULL) })
+
+  cmp_profile <- function(id) {
+    s <- cmp_sit(); sit <- if (is.null(s)) NULL else as.data.frame(s[constituency_id == id])
+    e <- cmp_exposure(); ex <- if (is.null(e)) NULL else as.data.frame(e[constituency_code == id])
+    nm <- if (!is.null(sit) && nrow(sit) == 1L && !is.na(sit$constituency_name)) sit$constituency_name else if (!is.null(ex) && nrow(ex) == 1L) ex$constituency_name else id
+    sid <- if (is.null(s) || nrow(s) == 0L) NA else suppressWarnings(as.integer(s$fgs_statement_id[1L]))
+    pot <- if (is.na(sid)) NULL else tryCatch(fetch_potential_area_list(sid, 2L), error = function(e) NULL)
+    links <- tryCatch(fetch_area_constituency_links(), error = function(e) NULL)
+    flags <- constituency_flags(inforce_rv(), pot, links, id)
+    ep <- tryCatch(fetch_warning_episodes(id), error = function(e) NULL)
+    compare_profile(id, nm, sit, ex, flags, if (is.null(ep)) NULL else area_issue_summary(ep))
+  }
+
+  output$cmp_out <- renderUI({
+    req(cmp_open()); a <- input$cmp_a; b <- input$cmp_b
+    if (is.null(a) || is.null(b) || !nzchar(a) || !nzchar(b))
+      return(tags$div(class = "alert alert-secondary", role = "status", "Choose two constituencies to compare."))
+    if (identical(a, b)) return(tags$div(class = "alert alert-secondary", role = "status", "Choose two different constituencies."))
+    compare_ui(cmp_profile(a), cmp_profile(b))
+  })
+
+  # ---------------------------------------------------------------------------
   # Pipeline health badge (job 22).
   #
   # Reads the `overall` row. Click opens the full list of checks. "fail" or

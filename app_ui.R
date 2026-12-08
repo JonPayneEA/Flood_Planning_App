@@ -1461,6 +1461,15 @@ make_watchlist_tab <- function() tags$div(
   uiOutput("wl_cons"),
   uiOutput("wl_sites"))
 
+make_compare_tab <- function() tags$div(
+  class = "cmp-wrap",
+  tags$h1(class = "app-title", "Compare constituencies"),
+  tags$p(class = "app-lead", "Two constituencies side by side. What moves with the forecast comes first. The baseline and the history follow, and are labelled as such."),
+  tags$div(class = "cmp-pick",
+    selectizeInput("cmp_a", "First constituency", choices = NULL, width = "100%", options = list(placeholder = "Type a name")),
+    selectizeInput("cmp_b", "Second constituency", choices = NULL, width = "100%", options = list(placeholder = "Type a name"))),
+  uiOutput("cmp_out"))
+
 make_data_health_tab <- function() tags$div(
   class = "data-health-page",
   tags$h1(class = "app-title", "Data health"),
@@ -1571,6 +1580,7 @@ ui <- function(request) {
     tabPanel("My watchlist",           make_watchlist_tab()),
     tabPanel("Rapid Flood Guidance",   make_rfg_tab()),
     tabPanel("Constituency situation", make_situation_tab()),
+    tabPanel("Compare constituencies", make_compare_tab()),
     tabPanel("LRF Situation",          make_lrf_tab()),
     tabPanel("River and Tidal Levels", make_levels_tab()),
     tabPanel("Target Area Summary",    make_area_report_tab()),

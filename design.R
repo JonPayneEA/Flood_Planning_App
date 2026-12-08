@@ -65,6 +65,7 @@ APP_SECTIONS <- list(
                     list(value = "My watchlist",     label = "My watchlist"),
                     list(value = "Rapid Flood Guidance", label = "Rapid Flood Guidance"),
                     list(value = "Constituency situation", label = "Constituency Situation"),
+                    list(value = "Compare constituencies", label = "Compare constituencies"),
                     list(value = "LRF Situation",    label = "LRF Situation"),
                     list(value = "River and Tidal Levels", label = "River and Tidal Levels"),
                     list(value = "Target Area Summary", label = "Target Area Summary"))),
@@ -769,5 +770,16 @@ watchlist_css <- function() r"---(
 .watch-table { max-width: 1400px; }
 .watch-table td:last-child, .watch-table th:last-child { text-align: right; white-space: nowrap; }
 .watch-note { max-width: 60em; }
+.cmp-pick { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--sp-4); max-width: 900px; }
+.cmp-strips { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--sp-4); margin: var(--sp-4) 0; }
+.cmp-days { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.cmp-day { display: inline-flex; flex-direction: column; gap: 2px; }
+.cmp-dlab { font-size: 14px; color: var(--gov-secondary); }
+.cmp-na { background: var(--gov-grey); color: var(--gov-text); }
+.cmp-block { margin-top: var(--sp-5); }
+.cmp-table { max-width: 1100px; }
+.cmp-table td:nth-child(n+2), .cmp-table th:nth-child(n+2) { text-align: right; }
+.cmp-table tbody th { font-weight: 400; }
+.cmp-baseline { border-top: 4px solid var(--gov-grey); padding-top: var(--sp-3); }
 .page-title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-4); flex-wrap: wrap; }
 )---"

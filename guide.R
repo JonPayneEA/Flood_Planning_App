@@ -690,6 +690,26 @@ guide_products <- function(s) {
     ),
 
     list(
+      id = "compare", title = "Compare constituencies", where = "Compare constituencies",
+      answers = "How do two constituencies differ, now and underneath?",
+      tables = c("constituency_flood_situation", "constituency_flood_exposure", "flood_warnings_current", "fgs_ea_area_intersections", "ea_warning_episodes"),
+      steps = c(
+        "Choose two different constituencies. A forecast strip shows the risk for each of the five days of the latest statement, with the time the statement was issued.",
+        "The first table is what moves with the forecast: the highest risk, whether it rose or changed against the previous statement, the severe flood warnings, flood warnings and flood alerts in force, and the target areas under a forecast risk polygon that could still become warnings.",
+        "The second table is the baseline and does not change with the forecast: people in a High or Medium NaFRA2 band for rivers and the sea, the share they are of the population, those in no flood warning area, and the critical sites in a band.",
+        "The third table is the history: warnings and alerts issued in the last 12 months, and how many were severe. The last column is the second constituency minus the first."
+      ),
+      read = c(
+        "Read the first table for what to act on today. The baseline tells you how exposed each place is when nothing is forecast."
+      ),
+      limits = c(
+        "The change is against the previous Flood Guidance Statement, not against yesterday.",
+        "The baseline is built by hand from NaFRA2, so it holds until NaFRA2 is rebuilt. A figure the pipeline has not produced reads not available.",
+        "The critical sites figures read the restricted sites table."
+      )
+    ),
+
+    list(
       id = "health", title = "Pipeline status and the banners", where = "Header",
       answers = "Can I trust what I am looking at?",
       tables = c("pipeline_health", "data_sources"),
