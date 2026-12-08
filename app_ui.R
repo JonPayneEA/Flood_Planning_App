@@ -1464,6 +1464,21 @@ make_watchlist_tab <- function() tags$div(
   uiOutput("wl_cons"),
   uiOutput("wl_sites"))
 
+make_replay_tab <- function() tags$div(
+  class = "rp-wrap",
+  tags$h1(class = "app-title", "Event replay"),
+  tags$p(class = "app-lead", "Step through a past event for one constituency: the alerts and warnings in force, and the forecast risk the newest statement gave, at each step."),
+  tags$div(class = "rp-pick",
+    selectizeInput("rp_const", "Constituency", choices = NULL, width = "100%", options = list(placeholder = "Type a name")),
+    selectInput("rp_storm", "Event", choices = c(`Custom window` = ""), selectize = FALSE, width = "100%"),
+    conditionalPanel("input.rp_storm == ''", dateRangeInput("rp_range", "Custom window (up to 21 days)", start = Sys.Date() - 7, end = Sys.Date() - 1, max = Sys.Date(), weekstart = 1, width = "100%"))),
+  uiOutput("rp_note"),
+  uiOutput("rp_slider"),
+  uiOutput("rp_card"),
+  if (requireNamespace("plotly", quietly = TRUE)) plotly::plotlyOutput("rp_plot", height = "auto"),
+  tags$div(class = "page-title-row", tags$h2("Every step"), downloadButton("rp_download", "Download as CSV", class = "btn btn-sm btn-outline-secondary")),
+  DT::dataTableOutput("rp_table"))
+
 make_compare_tab <- function() tags$div(
   class = "cmp-wrap",
   tags$h1(class = "app-title", "Compare constituencies"),
@@ -1584,6 +1599,7 @@ ui <- function(request) {
     tabPanel("Rapid Flood Guidance",   make_rfg_tab()),
     tabPanel("Constituency situation", make_situation_tab()),
     tabPanel("Compare constituencies", make_compare_tab()),
+    tabPanel("Event replay",           make_replay_tab()),
     tabPanel("LRF Situation",          make_lrf_tab()),
     tabPanel("River and Tidal Levels", make_levels_tab()),
     tabPanel("Target Area Summary",    make_area_report_tab()),

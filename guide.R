@@ -710,6 +710,26 @@ guide_products <- function(s) {
     ),
 
     list(
+      id = "replay", title = "Event replay", where = "Event replay",
+      answers = "What was in force over a past event, and what had the forecast said by then?",
+      tables = c("ea_warning_episodes", "fgs_statements", "fgs_constituency_intersections", "ea_named_events"),
+      steps = c(
+        "Choose a constituency, then a Met Office named storm or a custom window of up to 21 days. A storm's window runs from a day before its impact to a day after.",
+        "Drag the time slider, or press play, to step through the window every six hours. The panel shows how many severe flood warnings, flood warnings and flood alerts were in force over the constituency, and which target areas they were for.",
+        "The same panel gives the forecast then current: the newest statement issued at or before that time, its risk for that day and its worst risk over its five days.",
+        "The chart shows the three counts over the whole window with the chosen time marked. Every step is in the table, and Download as CSV takes it away."
+      ),
+      read = c(
+        "Read the forecast against what followed: a statement that said Medium for a day, and the warnings that were in force on it."
+      ),
+      limits = c(
+        "The alerts and warnings are the episodes the pipeline kept, by the times they were raised and withdrawn. An episode the feed never closed is left out.",
+        "The forecast is the highest risk over the parts of the constituency the statement's polygons touch, as the pipeline stored it. A statement the pipeline did not keep is missing, and the panel says so.",
+        "Times are UTC, and a statement's day is its calendar date in UTC."
+      )
+    ),
+
+    list(
       id = "health", title = "Pipeline status and the banners", where = "Header",
       answers = "Can I trust what I am looking at?",
       tables = c("pipeline_health", "data_sources"),

@@ -3058,3 +3058,74 @@ issued_on_day <- function(ep, day) {
   rownames(o) <- NULL
   o
 }
+
+
+# ---- Event replay ---------------------------------------------------------------------------------------------------------
+# One constituency over a window, stepped through in time. `ep` is its warning episodes (fetch_warning_episodes: ea_area_code, ea_area_name, ea_area_type,
+# start_time, end_time, had_severe, stale_open). `fc` is its forecast history (fetch_constituency_forecast_history: statement_id, issued_at, forecast_date,
+# day_index, risk_level), one row per statement, day and the highest risk that day. Both are what the pipeline kept: nothing here is rebuilt from today.
+
+# The instants to step through: every `by_hours` from the start of `from` to the end of `to`. Capped so a long window cannot freeze the page.
+replay_steps <- function(from, to, by_hours = 6, max_steps = 400L) {
+  a <- as.POSIXct(format(as.Date(from)), tz = "UTC"); b <- as.POSIXct(format(as.Date(to)), tz = "UTC") + 86400
+  if (is.na(a) || is.na(b) || b <= a) return(as.POSIXct(character(), tz = "UTC"))
+  s <- seq(a, b, by = by_hours * 3600)
+  head(s, max_steps)
+}
+
+# What was in force at one instant, by level, and the forecast then current: the newest statement issued at or before it, and what it said about that day and
+# about its whole five days. A still-open episode counts as in force; a stale one (never closed by the feed) does not.
+replay_state <- function(t, ep, fc) {
+  t <- as.POSIXct(t, tz = "UTC")
+  out <- list(time = t, severe = 0L, warnings = 0L, alerts = 0L, areas = data.frame(area = character(), level = character(), stringsAsFactors = FALSE),
+              statement = NA_integer_, issued = as.POSIXct(NA, tz = "UTC"), risk_today = NA_integer_, risk_worst = NA_integer_)
+  if (!is.null(ep) && nrow(ep) > 0L) {
+    x <- as.data.frame(ep, stringsAsFactors = FALSE)
+    st <- as.POSIXct(x$start_time, tz = "UTC"); en <- as.POSIXct(x$end_time, tz = "UTC")
+    stale <- !is.na(x$stale_open) & as.logical(x$stale_open)
+    on <- !is.na(st) & st <= t & (is.na(en) | en > t) & !(is.na(en) & stale)
+    x <- x[on, , drop = FALSE]
+    if (nrow(x) > 0L) {
+      sev <- ifelse(as.logical(x$had_severe) %in% TRUE, 1L, ifelse(x$ea_area_type == "flood_warning", 2L, 3L))
+      nm <- if ("ea_area_name" %in% names(x)) ifelse(is.na(x$ea_area_name) | !nzchar(x$ea_area_name), x$ea_area_code, x$ea_area_name) else x$ea_area_code
+      o <- order(x$ea_area_code, sev); keep <- !duplicated(x$ea_area_code[o]); i <- o[keep]
+      out$severe <- sum(sev[i] == 1L); out$warnings <- sum(sev[i] == 2L); out$alerts <- sum(sev[i] == 3L)
+      a <- data.frame(area = nm[i], level = unname(ISSUED_LEVELS[as.character(sev[i])]), sev = sev[i], stringsAsFactors = FALSE)
+      out$areas <- a[order(a$sev, a$area), c("area", "level"), drop = FALSE]; rownames(out$areas) <- NULL
+    }
+  }
+  if (!is.null(fc) && nrow(fc) > 0L) {
+    f <- as.data.frame(fc, stringsAsFactors = FALSE)
+    iss <- as.POSIXct(f$issued_at, tz = "UTC")
+    ok <- !is.na(iss) & iss <= t
+    if (any(ok)) {
+      newest <- max(iss[ok]); g <- f[ok & iss == newest, , drop = FALSE]
+      rk <- match(g$risk_level, POC_RANK_LEVELS)
+      out$statement <- as.integer(g$statement_id[1L]); out$issued <- newest
+      day <- as.Date(g$forecast_date) == as.Date(t)
+      out$risk_today <- if (any(day, na.rm = TRUE)) max(rk[day], na.rm = TRUE) else 0L
+      out$risk_worst <- if (all(is.na(rk))) 0L else max(rk, na.rm = TRUE)
+    }
+  }
+  out
+}
+
+# One row per step: the figures the page and the CSV share.
+replay_table <- function(steps, ep, fc) {
+  if (length(steps) == 0L) return(data.frame())
+  rows <- lapply(steps, function(t) { s <- replay_state(t, ep, fc)
+    data.frame(time_utc = format(s$time, "%Y-%m-%d %H:%M"), severe_flood_warnings = s$severe, flood_warnings = s$warnings, flood_alerts = s$alerts,
+               statement_id = s$statement, statement_issued_utc = if (is.na(s$issued)) NA_character_ else format(s$issued, "%Y-%m-%d %H:%M"),
+               forecast_risk_this_day = if (is.na(s$risk_today)) NA_character_ else if (s$risk_today == 0L) "None" else RANK_LABELS[s$risk_today + 1L],
+               forecast_risk_five_days = if (is.na(s$risk_worst)) NA_character_ else if (s$risk_worst == 0L) "None" else RANK_LABELS[s$risk_worst + 1L], stringsAsFactors = FALSE) })
+  do.call(rbind, rows)
+}
+
+# The window for a named storm (a day before its impact to a day after) or for a custom pair of dates; NULL when neither is usable.
+replay_window <- function(ev, storm_key, custom = NULL, max_days = 21L) {
+  w <- storm_window(ev, storm_key)
+  a <- if (!is.null(w)) w$start - 1L else if (!is.null(custom) && length(custom) == 2L) as.Date(custom[1L]) else NA
+  b <- if (!is.null(w)) w$end + 1L else if (!is.null(custom) && length(custom) == 2L) as.Date(custom[2L]) else NA
+  if (is.na(a) || is.na(b) || b < a) return(NULL)
+  list(from = a, to = min(b, a + max_days - 1L), name = if (!is.null(w)) w$name else NA_character_, capped = b > a + max_days - 1L)
+}
