@@ -1697,6 +1697,24 @@ fetch_data_sources <- function() {
   db_query(sprintf("SELECT source_key, label, table_name, built_at, source_detail, refresh_days, row_count, job FROM %s", TBL_DATA_SOURCES))
 }
 
+# The Met Office named storms with an impact window (job 40). Storms named but with no impact dates, and rows that could not be read, are left out.
+fetch_named_events <- function() {
+  db_query(sprintf("SELECT season, name, named_date, impact_start, impact_end FROM %s WHERE status = 'impact' AND impact_start IS NOT NULL ORDER BY impact_start DESC", TBL_NAMED_EVENTS))
+}
+
+# Every alert or warning that was in force at any time between two instants: started before `to` and not ended before `from`. The area's name comes from the area tables.
+fetch_issued_between <- function(from, to) {
+  f <- format(as_utc(from), "%Y-%m-%d %H:%M:%S", tz = "UTC"); t <- format(as_utc(to), "%Y-%m-%d %H:%M:%S", tz = "UTC")
+  db_query(sprintf("
+    SELECT e.episode_id, e.ea_area_code, n.ea_area_name, LOWER(e.area_type) AS ea_area_type, e.start_time, e.end_time, e.peak_level, e.had_severe, e.stale_open
+    FROM %s e
+    LEFT JOIN (SELECT ea_area_code, ea_area_name FROM %s UNION ALL SELECT ea_area_code, ea_area_name FROM %s) n ON n.ea_area_code = e.ea_area_code
+    WHERE LOWER(e.area_type) IN ('flood_alert', 'flood_warning')
+      AND e.start_time < TIMESTAMP '%s' AND (e.end_time IS NULL OR e.end_time >= TIMESTAMP '%s')
+    ORDER BY e.start_time
+  ", TBL_WARNING_EPISODES, TBL_EA_FWA, TBL_EA_FAA, t, f))
+}
+
 HEALTH_COUNT_TABLES <- function() c(
   `Flood warning areas` = TBL_EA_FWA, `Flood alert areas` = TBL_EA_FAA, `Warnings in force now` = TBL_FLOOD_WARN_CURRENT,
   `Constituencies` = TBL_CONSTITUENCIES, `MPs` = TBL_MP_CONTACTS, `NaFRA2 area and band rows` = TBL_AREA_NAFRA,
@@ -1864,6 +1882,8 @@ fetch_coverage_summary             <- with_cache(fetch_coverage_summary,        
 fetch_coverage_warnings            <- with_cache(fetch_coverage_warnings,            "cov_warnings", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_coverage_detail              <- with_cache(fetch_coverage_detail,              "cov_detail", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_coverage_span                <- with_cache(fetch_coverage_span,                "cov_span", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
+fetch_named_events                 <- with_cache(fetch_named_events,                 "named_events", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
+fetch_issued_between               <- with_cache(fetch_issued_between,               "issued_between", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_data_sources                 <- with_cache(fetch_data_sources,                 "data_sources", ttl = min(CACHE_TTL_SECONDS, 300))
 fetch_table_counts                 <- with_cache(fetch_table_counts,                 "table_counts", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_nafra_gaps                   <- with_cache(fetch_nafra_gaps,                   "nafra_gaps", ttl = max(CACHE_TTL_SECONDS, 0) * 6)

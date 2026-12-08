@@ -2925,3 +2925,136 @@ watch_table_ui <- function(rows, with_band = FALSE, first = "Name") {
       if (with_band) htmltools::tags$td(rows$band[i]),
       htmltools::tags$td(rows$change[i]), htmltools::tags$td(watch_star(rows$kind[i], rows$id[i], rows$name[i]))))))
 }
+
+
+# ---- Compare two constituencies ------------------------------------------------------------------------------------------
+# One constituency, described for the side by side view. `sit` is its row of the situation table, `ex` its row of the exposure table, `flags` is
+# constituency_flags() and `hist` is area_issue_summary() over its episodes. Any of them can be NULL: the field then reads NA and the view says "not available".
+# The figures sit in three blocks. "now" moves with the forecast. "baseline" does not: it is the NaFRA2 exposure. "history" is the last 12 months.
+compare_profile <- function(id, name, sit = NULL, ex = NULL, flags = NULL, hist = NULL) {
+  one <- function(x, col, default = NA) if (!is.null(x) && nrow(x) == 1L && col %in% names(x)) x[[col]][1L] else default
+  ranks <- vapply(1:5, function(d) suppressWarnings(as.integer(one(sit, paste0("fgs_rank_day", d), NA_integer_))), integer(1))
+  issued <- one(sit, "fgs_issued_at", NA_character_)
+  list(id = id, name = name,
+       now = list(ranks = ranks, worst = if (all(is.na(ranks))) NA_integer_ else max(ranks, na.rm = TRUE),
+                  rose = isTRUE(as.logical(one(sit, "fgs_escalated", NA))), changed = isTRUE(as.logical(one(sit, "fgs_changed", NA))), known = !is.null(sit) && nrow(sit) == 1L,
+                  issued = if (is.na(issued)) NA_character_ else substr(sub("T", " ", as.character(issued)), 1L, 16L),
+                  severe = suppressWarnings(as.integer(one(sit, "severe_warnings", NA_integer_))), warnings = suppressWarnings(as.integer(one(sit, "warnings", NA_integer_))),
+                  alerts = suppressWarnings(as.integer(one(sit, "alerts", NA_integer_))),
+                  potential = if (is.null(flags)) NA_integer_ else nrow(flags$potential)),
+       baseline = list(people = suppressWarnings(as.numeric(one(ex, "people", NA_real_))), hm = suppressWarnings(as.numeric(one(ex, "people_rs_high_medium", NA_real_))),
+                       gap = suppressWarnings(as.numeric(one(ex, "people_high_medium_not_in_warning_area", NA_real_))),
+                       sites = suppressWarnings(as.numeric(one(ex, "sites", NA_real_))), sites_hm = suppressWarnings(as.numeric(one(ex, "sites_rs_high_medium", NA_real_)))),
+       history = list(last12 = if (is.null(hist)) NA_integer_ else as.integer(hist$last12), severe = if (is.null(hist)) NA_integer_ else as.integer(hist$severe)))
+}
+
+# The two profiles as rows: block, measure, a, b, and a plain difference (b minus a, "same" when equal, blank when either side is unknown).
+compare_rows <- function(a, b) {
+  num <- function(v) ifelse(is.na(v), "not available", formatC(round(v), format = "d", big.mark = ","))
+  diff_of <- function(x, y) if (is.na(x) || is.na(y)) "" else if (round(x) == round(y)) "same" else sprintf("%s%s", if (y > x) "+" else "-", formatC(abs(round(y - x)), format = "d", big.mark = ","))
+  pct <- function(h, p) if (is.na(h) || is.na(p) || p <= 0) NA_real_ else 100 * h / p
+  pct_txt <- function(v) ifelse(is.na(v), "not available", sprintf("%.1f%%", v))
+  row <- function(block, measure, x, y, fmt = num, diff = TRUE) data.frame(block = block, measure = measure, a = fmt(x), b = fmt(y),
+                                                                          diff = if (diff) diff_of(x, y) else "", stringsAsFactors = FALSE)
+  step_diff <- function(x, y) if (is.na(x) || is.na(y)) "" else if (x == y) "same" else sprintf("%d step%s %s", abs(y - x), if (abs(y - x) == 1L) "" else "s", if (y > x) "higher" else "lower")
+  change <- function(p) if (!p$now$known) "not in the latest statement" else if (p$now$rose) "forecast risk rose" else if (p$now$changed) "forecast risk changed" else "no change"
+  worst_txt <- function(p) if (is.na(p$now$worst)) "not available" else RANK_LABELS[p$now$worst + 1L]
+  out <- rbind(
+    data.frame(block = "now", measure = "Highest forecast risk, days 1 to 5", a = worst_txt(a), b = worst_txt(b), diff = step_diff(a$now$worst, b$now$worst), stringsAsFactors = FALSE),
+    data.frame(block = "now", measure = "Against the previous statement", a = change(a), b = change(b), diff = "", stringsAsFactors = FALSE),
+    row("now", "Severe flood warnings in force", a$now$severe, b$now$severe),
+    row("now", "Flood warnings in force", a$now$warnings, b$now$warnings),
+    row("now", "Flood alerts in force", a$now$alerts, b$now$alerts),
+    row("now", "Target areas under a forecast risk polygon that could still become warnings", a$now$potential, b$now$potential),
+    row("baseline", "People", a$baseline$people, b$baseline$people),
+    row("baseline", "People in a High or Medium band, rivers and the sea", a$baseline$hm, b$baseline$hm),
+    row("baseline", "Share of people in a High or Medium band", pct(a$baseline$hm, a$baseline$people), pct(b$baseline$hm, b$baseline$people), pct_txt, diff = FALSE),
+    row("baseline", "People in a High or Medium band, in no flood warning area", a$baseline$gap, b$baseline$gap),
+    row("baseline", "Critical sites", a$baseline$sites, b$baseline$sites),
+    row("baseline", "Critical sites in a High or Medium band", a$baseline$sites_hm, b$baseline$sites_hm),
+    row("history", "Warnings and alerts issued in the last 12 months", a$history$last12, b$history$last12),
+    row("history", "Of which severe flood warnings", a$history$severe, b$history$severe))
+  rownames(out) <- NULL
+  out
+}
+
+# The page for the two profiles: a forecast strip for each, then three tables (now, baseline, history) with a difference column.
+compare_ui <- function(a, b) {
+  tg <- htmltools::tags
+  rows <- compare_rows(a, b)
+  chip <- function(r) { r <- suppressWarnings(as.integer(r)); if (is.na(r) || r < 0L || r > 4L) return(tg$span(class = "rank-chip cmp-na", "n/a"))
+    tg$span(class = "rank-chip", style = sprintf("background:%s;color:%s;", RANK_HEX[r + 1L], if (r %in% c(1L, 4L)) "#ffffff" else "#212529"), RANK_LABELS[r + 1L]) }
+  strip <- function(p) tg$div(class = "cmp-strip", tg$strong(p$name),
+    tg$div(class = "cmp-days", lapply(1:5, function(d) tg$span(class = "cmp-day", tg$span(class = "cmp-dlab", paste("Day", d)), chip(p$now$ranks[d])))),
+    tg$p(class = "app-caption", if (is.na(p$now$issued)) "Latest statement: not available." else paste0("Latest statement issued ", p$now$issued, ".")))
+  block <- function(key, title, note = NULL) {
+    r <- rows[rows$block == key, , drop = FALSE]
+    tg$section(class = paste("cmp-block", paste0("cmp-", key)), tg$h2(title), if (!is.null(note)) tg$p(class = "app-caption", note),
+      tg$table(class = "table table-sm cmp-table",
+        tg$thead(tg$tr(tg$th(tg$span(class = "visually-hidden", "Measure")), tg$th(a$name), tg$th(b$name), tg$th(paste("Difference,", b$name, "minus", a$name)))),
+        tg$tbody(lapply(seq_len(nrow(r)), function(i) tg$tr(tg$th(scope = "row", r$measure[i]), tg$td(r$a[i]), tg$td(r$b[i]), tg$td(r$diff[i]))))))
+  }
+  tg$div(class = "cmp-page",
+    tg$div(class = "cmp-strips", strip(a), strip(b)),
+    block("now", "Now, from the latest statement", "This block moves with the forecast. The change is against the previous Flood Guidance Statement, not against yesterday."),
+    block("baseline", "Baseline, does not change with the forecast", "NaFRA2 exposure and the critical sites. It is built by hand, so it holds until NaFRA2 is rebuilt."),
+    block("history", "History"))
+}
+
+
+# ---- Named storms on the Previous forecast statements page --------------------------------------------------------------
+# `ev` is fetch_named_events(): name, season, impact_start, impact_end. The picker's values are "season|name" so two storms with one name stay apart.
+storm_choices <- function(ev) {
+  if (is.null(ev) || nrow(ev) == 0L) return(c(`All statements` = ""))
+  x <- as.data.frame(ev, stringsAsFactors = FALSE)
+  s <- as.Date(x$impact_start); e <- as.Date(x$impact_end)
+  span <- ifelse(s == e, format(s, "%d %b %Y"), ifelse(format(s, "%Y") == format(e, "%Y"), paste0(format(s, "%d %b"), " to ", format(e, "%d %b %Y")), paste0(format(s, "%d %b %Y"), " to ", format(e, "%d %b %Y"))))
+  c(`All statements` = "", stats::setNames(paste(x$season, x$name, sep = "|"), sprintf("Storm %s, %s", x$name, span)))
+}
+
+# The storm's window as two dates, or NULL for no storm or an unknown one.
+storm_window <- function(ev, key) {
+  if (is.null(ev) || nrow(ev) == 0L || is.null(key) || !nzchar(key)) return(NULL)
+  x <- as.data.frame(ev, stringsAsFactors = FALSE)
+  i <- match(key, paste(x$season, x$name, sep = "|"))
+  if (is.na(i)) return(NULL)
+  list(name = x$name[i], start = as.Date(x$impact_start[i]), end = as.Date(x$impact_end[i]))
+}
+
+# The statements that bear on a storm: issued from `lead_days` before the impact window to the end of its last day. With no window every statement stays.
+storm_filter_statements <- function(st, win, lead_days = 3L) {
+  if (is.null(win) || is.null(st) || nrow(st) == 0L) return(st)
+  t <- as.Date(as_utc(st$issued_at))
+  st[!is.na(t) & t >= win$start - lead_days & t <= win$end, ]
+}
+
+# The storm a statement's issue date falls in (impact window and the lead days), as a name, or NA.
+storm_of_statement <- function(issued_at, ev, lead_days = 3L) {
+  if (is.null(ev) || nrow(ev) == 0L) return(rep(NA_character_, length(issued_at)))
+  t <- as.Date(as_utc(issued_at)); x <- as.data.frame(ev, stringsAsFactors = FALSE)
+  vapply(t, function(d) { h <- which(!is.na(d) & d >= as.Date(x$impact_start) - lead_days & d <= as.Date(x$impact_end)); if (length(h)) x$name[h[1L]] else NA_character_ }, character(1))
+}
+
+# The alerts and warnings in force at any time on one UTC day, one row per area at its highest level. `ep` has ea_area_code, ea_area_name, ea_area_type,
+# start_time, end_time, had_severe. Severe first, then warnings, then alerts, then by name. A still-open episode counts as in force through the day.
+ISSUED_LEVELS <- c(`1` = "Severe flood warning", `2` = "Flood warning", `3` = "Flood alert")
+ISSUED_COLOURS <- c(`Severe flood warning` = "#B00020", `Flood warning` = "#D4351C", `Flood alert` = "#F47738")
+issued_on_day <- function(ep, day) {
+  empty <- data.frame(area_code = character(), area = character(), level = character(), severity = integer(), from = as.POSIXct(character(), tz = "UTC"), to = as.POSIXct(character(), tz = "UTC"), stringsAsFactors = FALSE)
+  if (is.null(ep) || nrow(ep) == 0L || is.na(day)) return(empty)
+  x <- as.data.frame(ep, stringsAsFactors = FALSE)
+  d0 <- as.POSIXct(format(as.Date(day)), tz = "UTC"); d1 <- d0 + 86400
+  st <- as.POSIXct(x$start_time, tz = "UTC"); en <- as.POSIXct(x$end_time, tz = "UTC")
+  keep <- !is.na(st) & st < d1 & (is.na(en) | en >= d0)
+  x <- x[keep, , drop = FALSE]; st <- st[keep]; en <- en[keep]
+  if (nrow(x) == 0L) return(empty)
+  sev <- ifelse(as.logical(x$had_severe) %in% TRUE, 1L, ifelse(x$ea_area_type == "flood_warning", 2L, 3L))
+  nm <- if ("ea_area_name" %in% names(x)) ifelse(is.na(x$ea_area_name) | !nzchar(x$ea_area_name), x$ea_area_code, x$ea_area_name) else x$ea_area_code
+  o <- data.frame(area_code = x$ea_area_code, area = nm, severity = sev, from = st, to = en, stringsAsFactors = FALSE)
+  o <- o[order(o$area_code, o$severity, o$from), , drop = FALSE]
+  o <- o[!duplicated(o$area_code), , drop = FALSE]
+  o$level <- unname(ISSUED_LEVELS[as.character(o$severity)])
+  o <- o[order(o$severity, o$area), c("area_code", "area", "level", "severity", "from", "to")]
+  rownames(o) <- NULL
+  o
+}

@@ -1358,6 +1358,24 @@ invisible(demo_situation("developing"))
 
 
 # ---- Data sources (the "data as of" notes and the Data health page) ---------------------------------------------------------
+# Demo storms: one that covers the demo statements, and an older one that covers none.
+fetch_named_events <- function() {
+  d <- Sys.Date()
+  data.table(season = c("2026-27", "2025-26"), name = c("Demo", "Old demo"), named_date = c(d - 6L, d - 400L),
+             impact_start = c(d - 4L, d - 399L), impact_end = c(d - 1L, d - 398L))
+}
+
+# Demo episodes: a spread of areas, each issued inside the window it is asked for, so the map and the list have something to show.
+fetch_issued_between <- function(from, to) demo_with_seed(5521, {
+  a <- demo_ea_areas()$table
+  from <- as_utc(from); to <- as_utc(to)
+  n <- min(14L, nrow(a)); k <- sample.int(nrow(a), n)
+  span <- as.numeric(difftime(to, from, units = "secs"))
+  st <- from + runif(n, -0.3, 0.9) * span
+  data.table(episode_id = sprintf("demo_%d", seq_len(n)), ea_area_code = a$ea_area_code[k], ea_area_name = a$ea_area_name[k], ea_area_type = a$ea_area_type[k],
+             start_time = st, end_time = st + runif(n, 3, 30) * 3600, peak_level = NA_character_, had_severe = a$ea_area_type[k] == "flood_warning" & runif(n) < .15, stale_open = FALSE)
+})
+
 fetch_data_sources <- function() {
   at <- function(days_ago) format(Sys.time() - days_ago * 86400, "%Y-%m-%d %H:%M:%S")
   data.table(

@@ -158,6 +158,7 @@ TBL_BRIEFINGS <- paste(CAT, SCH, "mp_briefing_drafts",          sep = ".")  # 20
 TBL_FLOOD_WARN_CURRENT <- paste(CAT, SCH, "flood_warnings_current", sep = ".")  # 11 (the live feed: one row per area in force)
 TBL_EXPOSURE  <- paste(CAT, SCH, "fgs_constituency_exposure",   sep = ".")  # 21
 TBL_HEALTH    <- paste(CAT, SCH, "pipeline_health",             sep = ".")  # 22
+TBL_NAMED_EVENTS <- paste(CAT, SCH, "ea_named_events",                sep = ".")  # the Met Office named storms and their impact windows (job 40)
 TBL_DATA_SOURCES <- paste(CAT, SCH, "data_sources",                 sep = ".")  # what each build of the data came from and when it finished (written by jobs 03, 04, 05, 30, 39 and 40)
 TBL_RT_REGISTER <- paste(CAT, SCH, "ea_rt_measure_register",  sep = ".")  # 09 (what each gauge measures)
 TBL_RT_MAPPED   <- paste(CAT, SCH, "ea_rt_measures_mapped",    sep = ".")  # 16 (the register with gauge names, FFFS and WISKI ids; optional)

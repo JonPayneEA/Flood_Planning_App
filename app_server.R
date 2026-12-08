@@ -57,13 +57,20 @@ server <- function(input, output, session) {
 
   recent_rv <- reactiveVal(data.table())
 
+  # The Met Office named storms, read once per session. A failure leaves the page working without the picker.
+  storm_events <- local({ ev <- NULL; got <- FALSE; function() { if (!got) { ev <<- tryCatch(as.data.table(fetch_named_events()), error = function(e) NULL); got <<- TRUE }; ev } })
+
   load_statements <- function(keep_selected = FALSE) {
     dt <- fetch_recent_statements(100L)
     recent_rv(dt)
     if (nrow(dt) == 0L) return()
-    labels  <- sprintf("%s  (#%d)",
+    ev <- storm_events()
+    updateSelectInput(session, "arch_storm", choices = storm_choices(ev), selected = isolate(input$arch_storm) %||% "")
+    dt <- storm_filter_statements(dt, storm_window(ev, isolate(input$arch_storm)))
+    storm <- storm_of_statement(dt$issued_at, ev)
+    labels  <- sprintf("%s  (#%d)%s",
                        fmt_statement_time(dt$issued_at),
-                       dt$statement_id)
+                       dt$statement_id, ifelse(is.na(storm), "", paste0(", storm ", storm)))
     choices <- setNames(as.character(dt$statement_id), labels)
     # Keep the current selection if it still exists, with one exception: a
     # user who was looking at the newest statement follows to the new newest
@@ -77,6 +84,7 @@ server <- function(input, output, session) {
   }
 
   newest_seen <- reactiveVal(NULL)
+  observeEvent(input$arch_storm, load_statements(keep_selected = TRUE), ignoreInit = TRUE)
 
   # keep_selected = TRUE also on first load: a fresh session has no selection
   # (so it takes the newest) and a restored bookmark has one (so it is kept).
@@ -1520,6 +1528,43 @@ server <- function(input, output, session) {
     r <- watch_site_rows(ws, sa, wl_area_rows_all())
     tagList(tags$h2("Critical sites"), watch_table_ui(r, with_band = TRUE, first = "Site"),
             tags$p(class = "app-caption watch-note", "A site has no warning of its own. The warning shown is the target area's, and the band is the site's own rivers and sea band. Restricted: handle as the data is classified."))
+  })
+
+  # ---------------------------------------------------------------------------
+  # Compare constituencies. Two pickers; the figures that move come from the situation table, the baseline from the exposure table and the history from
+  # the warning episodes. Each side is described by compare_profile(), so a missing source leaves "not available" rather than an error.
+  # ---------------------------------------------------------------------------
+  cmp_open <- reactive(identical(input$main_tabs, "Compare constituencies"))
+  cmp_sit <- reactive({ req(cmp_open()); data_version(); tryCatch(as.data.table(situation_latest_clean()), error = function(e) NULL) })
+
+  observeEvent(cmp_sit(), {
+    s <- cmp_sit(); req(!is.null(s), nrow(s) > 0L)
+    ch <- stats::setNames(s$constituency_id, ifelse(is.na(s$constituency_name), s$constituency_id, s$constituency_name))
+    ch <- ch[order(names(ch))]
+    updateSelectizeInput(session, "cmp_a", choices = c(Choose = "", ch), selected = isolate(input$cmp_a) %||% "", server = FALSE)
+    updateSelectizeInput(session, "cmp_b", choices = c(Choose = "", ch), selected = isolate(input$cmp_b) %||% "", server = FALSE)
+  }, ignoreNULL = TRUE)
+
+  cmp_exposure <- reactive({ req(cmp_open()); data_version(); tryCatch(as.data.table(fetch_constituency_exposure()), error = function(e) NULL) })
+
+  cmp_profile <- function(id) {
+    s <- cmp_sit(); sit <- if (is.null(s)) NULL else as.data.frame(s[constituency_id == id])
+    e <- cmp_exposure(); ex <- if (is.null(e)) NULL else as.data.frame(e[constituency_code == id])
+    nm <- if (!is.null(sit) && nrow(sit) == 1L && !is.na(sit$constituency_name)) sit$constituency_name else if (!is.null(ex) && nrow(ex) == 1L) ex$constituency_name else id
+    sid <- if (is.null(s) || nrow(s) == 0L) NA else suppressWarnings(as.integer(s$fgs_statement_id[1L]))
+    pot <- if (is.na(sid)) NULL else tryCatch(fetch_potential_area_list(sid, 2L), error = function(e) NULL)
+    links <- tryCatch(fetch_area_constituency_links(), error = function(e) NULL)
+    flags <- constituency_flags(inforce_rv(), pot, links, id)
+    ep <- tryCatch(fetch_warning_episodes(id), error = function(e) NULL)
+    compare_profile(id, nm, sit, ex, flags, if (is.null(ep)) NULL else area_issue_summary(ep))
+  }
+
+  output$cmp_out <- renderUI({
+    req(cmp_open()); a <- input$cmp_a; b <- input$cmp_b
+    if (is.null(a) || is.null(b) || !nzchar(a) || !nzchar(b))
+      return(tags$div(class = "alert alert-secondary", role = "status", "Choose two constituencies to compare."))
+    if (identical(a, b)) return(tags$div(class = "alert alert-secondary", role = "status", "Choose two different constituencies."))
+    compare_ui(cmp_profile(a), cmp_profile(b))
   })
 
   # ---------------------------------------------------------------------------
@@ -4524,6 +4569,42 @@ server <- function(input, output, session) {
   observe({
     proxy <- leaflet::clearGroup(leaflet::leafletProxy("arch_map"), "arch_polygons")
     add_fgs_shapes(proxy, arch_polys(), "arch_polygons", RISK_COLOUR_HEX)
+  })
+
+  # The alerts and warnings that were in force on the chosen forecast day (day 1 is the statement's own date, in UTC). They sit beside the forecast, not in place of it.
+  arch_day_date <- reactive({ s <- selected_statement(); req(s); as.Date(as_utc(s$issued_at)) + (as.integer(input$arch_day %||% 1L) - 1L) })
+  arch_issued <- reactive({
+    d <- arch_day_date(); data_version()
+    d0 <- as.POSIXct(format(d), tz = "UTC")
+    ep <- tryCatch(as.data.table(fetch_issued_between(d0, d0 + 86400)), error = function(e) NULL)
+    if (is.null(ep)) return(NULL)
+    issued_on_day(ep, d)
+  })
+
+  observe({
+    proxy <- leaflet::clearGroup(leaflet::leafletProxy("arch_map"), "arch_issued")
+    if (!isTRUE(input$arch_issued_on)) return()
+    x <- arch_issued(); if (is.null(x) || nrow(x) == 0L) return()
+    shp <- tryCatch(fetch_area_shapes(x$area_code), error = function(e) NULL)
+    if (is.null(shp) || nrow(shp) == 0L) return()
+    k <- match(shp$ea_area_code, x$area_code)
+    col <- unname(ISSUED_COLOURS[x$level[k]])
+    leaflet::addPolygons(proxy, data = shp, group = "arch_issued", color = col, weight = 3, fillColor = col, fillOpacity = 0.12, dashArray = "6 4",
+                         popup = sprintf("<strong>%s</strong><br>%s, in force on this day", htmltools::htmlEscape(x$area[k]), x$level[k]))
+  })
+
+  output$arch_issued_list <- renderUI({
+    s <- selected_statement(); if (is.null(s)) return(NULL)
+    x <- arch_issued(); d <- arch_day_date()
+    head <- tags$h2(sprintf("Alerts and warnings issued on %s", format(d, "%a %d %b %Y")))
+    if (is.null(x)) return(tagList(head, tags$p(class = "text-muted", "The issued alerts and warnings could not be read.")))
+    if (nrow(x) == 0L) return(tagList(head, tags$p(class = "text-muted", "No flood alert or flood warning was in force on this day.")))
+    n <- table(factor(x$level, levels = unname(ISSUED_LEVELS)))
+    tagList(head,
+      tags$p(class = "app-caption", paste0(paste(sprintf("%d %s%s", n, tolower(names(n)), ifelse(n == 1L, "", "s"))[n > 0L], collapse = ", "), ". Dashed outlines on the map are these target areas; the filled polygons are the forecast risk. Times are UTC.")),
+      tags$table(class = "table table-sm", tags$thead(tags$tr(tags$th("Level"), tags$th("Target area"), tags$th("Raised"), tags$th("Withdrawn"))),
+        tags$tbody(lapply(seq_len(nrow(x)), function(i) tags$tr(tags$td(x$level[i]), tags$td(x$area[i]),
+          tags$td(format(x$from[i], "%d %b %H:%M")), tags$td(if (is.na(x$to[i])) "Still in force" else format(x$to[i], "%d %b %H:%M")))))))
   })
 
   arch_situation <- reactive({
