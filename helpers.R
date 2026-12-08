@@ -3077,7 +3077,7 @@ replay_steps <- function(from, to, by_hours = 6, max_steps = 400L) {
 # about its whole five days. A still-open episode counts as in force; a stale one (never closed by the feed) does not.
 replay_state <- function(t, ep, fc) {
   t <- as.POSIXct(t, tz = "UTC")
-  out <- list(time = t, severe = 0L, warnings = 0L, alerts = 0L, areas = data.frame(area = character(), level = character(), stringsAsFactors = FALSE),
+  out <- list(time = t, severe = 0L, warnings = 0L, alerts = 0L, areas = data.frame(area = character(), level = character(), code = character(), stringsAsFactors = FALSE),
               statement = NA_integer_, issued = as.POSIXct(NA, tz = "UTC"), risk_today = NA_integer_, risk_worst = NA_integer_)
   if (!is.null(ep) && nrow(ep) > 0L) {
     x <- as.data.frame(ep, stringsAsFactors = FALSE)
@@ -3090,8 +3090,8 @@ replay_state <- function(t, ep, fc) {
       nm <- if ("ea_area_name" %in% names(x)) ifelse(is.na(x$ea_area_name) | !nzchar(x$ea_area_name), x$ea_area_code, x$ea_area_name) else x$ea_area_code
       o <- order(x$ea_area_code, sev); keep <- !duplicated(x$ea_area_code[o]); i <- o[keep]
       out$severe <- sum(sev[i] == 1L); out$warnings <- sum(sev[i] == 2L); out$alerts <- sum(sev[i] == 3L)
-      a <- data.frame(area = nm[i], level = unname(ISSUED_LEVELS[as.character(sev[i])]), sev = sev[i], stringsAsFactors = FALSE)
-      out$areas <- a[order(a$sev, a$area), c("area", "level"), drop = FALSE]; rownames(out$areas) <- NULL
+      a <- data.frame(area = nm[i], level = unname(ISSUED_LEVELS[as.character(sev[i])]), code = x$ea_area_code[i], sev = sev[i], stringsAsFactors = FALSE)
+      out$areas <- a[order(a$sev, a$area), c("area", "level", "code"), drop = FALSE]; rownames(out$areas) <- NULL
     }
   }
   if (!is.null(fc) && nrow(fc) > 0L) {
@@ -3111,14 +3111,30 @@ replay_state <- function(t, ep, fc) {
 }
 
 # One row per step: the figures the page and the CSV share.
-replay_table <- function(steps, ep, fc) {
+# With forecast = FALSE (the national replay) the risk columns are left blank: a constituency's risk means nothing for the whole country, and the statement still shows.
+replay_table <- function(steps, ep, fc, forecast = TRUE) {
   if (length(steps) == 0L) return(data.frame())
   rows <- lapply(steps, function(t) { s <- replay_state(t, ep, fc)
     data.frame(time_utc = format(s$time, "%Y-%m-%d %H:%M"), severe_flood_warnings = s$severe, flood_warnings = s$warnings, flood_alerts = s$alerts,
                statement_id = s$statement, statement_issued_utc = if (is.na(s$issued)) NA_character_ else format(s$issued, "%Y-%m-%d %H:%M"),
                forecast_risk_this_day = if (is.na(s$risk_today)) NA_character_ else if (s$risk_today == 0L) "None" else RANK_LABELS[s$risk_today + 1L],
                forecast_risk_five_days = if (is.na(s$risk_worst)) NA_character_ else if (s$risk_worst == 0L) "None" else RANK_LABELS[s$risk_worst + 1L], stringsAsFactors = FALSE) })
-  do.call(rbind, rows)
+  out <- do.call(rbind, rows)
+  if (!forecast) out[, c("forecast_risk_this_day", "forecast_risk_five_days")] <- NA_character_
+  out
+}
+
+# The statements as a forecast table with no risk, for the national replay: replay_state() then reports which statement was current and nothing else.
+replay_statements_frame <- function(st) {
+  if (is.null(st) || nrow(st) == 0L) return(data.frame(statement_id = integer(), issued_at = character(), forecast_date = as.Date(character()), risk_level = character(), stringsAsFactors = FALSE))
+  data.frame(statement_id = as.integer(st$statement_id), issued_at = format(as_utc(st$issued_at), "%Y-%m-%d %H:%M:%S", tz = "UTC"), forecast_date = as.Date(NA), risk_level = NA_character_, stringsAsFactors = FALSE)
+}
+
+# Which forecast day of a statement a given instant falls on (1 to 5), or NA when it is before the statement or past its fifth day.
+replay_forecast_day <- function(t, issued) {
+  if (is.na(issued)) return(NA_integer_)
+  d <- as.integer(as.Date(t) - as.Date(issued)) + 1L
+  if (d < 1L || d > 5L) NA_integer_ else d
 }
 
 # The window for a named storm (five days before its impact to five days after: the statements look five days ahead, and responses lag) or for a custom pair
