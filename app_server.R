@@ -1452,6 +1452,10 @@ server <- function(input, output, session) {
   })
   output$dh_freshness <- renderUI(freshness_table_ui(sources_rv()))
   output$dh_counts    <- renderUI(completeness_table_ui(dh_counts_data()))
+  output$dh_runs <- renderUI({
+    req(dh_started()); data_version()
+    job_runs_ui(tryCatch(as.data.table(fetch_job_runs()), error = function(e) NULL))
+  })
   output$dh_gaps <- renderUI({
     req(dh_started()); data_version()
     g <- tryCatch(fetch_nafra_gaps(), error = function(e) NULL)

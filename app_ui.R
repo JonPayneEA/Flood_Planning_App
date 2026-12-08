@@ -1502,7 +1502,11 @@ make_data_health_tab <- function() tags$div(
     tags$p("Rows in each table the views read. An empty or missing table means the view that depends on it is blank or falls back."),
     uiOutput("dh_counts"),
     tags$h3("Areas with no NaFRA2 bands"),
-    uiOutput("dh_gaps")))
+    uiOutput("dh_gaps")),
+  tags$section(class = "dh-section",
+    tags$h2("Job runs"),
+    tags$p("The long jobs (30, 33, 34, 35 and 39) take hours and can stop part way. Each records when a run started and how it ended, so a run that never finished shows here."),
+    uiOutput("dh_runs")))
 
 make_exports_tab <- function() tags$div(
   class = "exports-page",

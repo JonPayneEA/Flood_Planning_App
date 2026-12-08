@@ -1731,6 +1731,11 @@ fetch_issued_between <- function(from, to) {
   ", TBL_WARNING_EPISODES, TBL_EA_FWA, TBL_EA_FAA, t, f))
 }
 
+# The recent runs of the long jobs, newest first (run_id, job, label, started_at, finished_at, status, duration_seconds, row_count, note). NULL-safe: the caller handles an absent table.
+fetch_job_runs <- function(n = 60L) {
+  db_query(sprintf("SELECT run_id, job, label, started_at, finished_at, status, duration_seconds, row_count, note FROM %s ORDER BY started_at DESC LIMIT %d", TBL_JOB_RUNS, as.integer(n)))
+}
+
 HEALTH_COUNT_TABLES <- function() c(
   `Flood warning areas` = TBL_EA_FWA, `Flood alert areas` = TBL_EA_FAA, `Warnings in force now` = TBL_FLOOD_WARN_CURRENT,
   `Constituencies` = TBL_CONSTITUENCIES, `MPs` = TBL_MP_CONTACTS, `NaFRA2 area and band rows` = TBL_AREA_NAFRA,
@@ -1899,6 +1904,7 @@ fetch_coverage_warnings            <- with_cache(fetch_coverage_warnings,       
 fetch_coverage_detail              <- with_cache(fetch_coverage_detail,              "cov_detail", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_coverage_span                <- with_cache(fetch_coverage_span,                "cov_span", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_constituency_forecast_history <- with_cache(fetch_constituency_forecast_history, "const_forecast_history", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
+fetch_job_runs                     <- with_cache(fetch_job_runs,                     "job_runs", ttl = min(CACHE_TTL_SECONDS, 300))
 fetch_named_events                 <- with_cache(fetch_named_events,                 "named_events", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_issued_between               <- with_cache(fetch_issued_between,               "issued_between", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_data_sources                 <- with_cache(fetch_data_sources,                 "data_sources", ttl = min(CACHE_TTL_SECONDS, 300))
