@@ -2795,3 +2795,133 @@ nafra_gaps_ui <- function(gaps, total = NA_real_) {
       htmltools::tags$tbody(lapply(seq_len(min(n, 200L)), function(i) htmltools::tags$tr(htmltools::tags$td(g$name[i]), htmltools::tags$td(g$kind[i]), htmltools::tags$td(htmltools::tags$code(g$area_id[i])))))),
     if (n > 200L) htmltools::tags$p(class = "app-caption", sprintf("The first 200 of %d.", n)))
 }
+
+
+# ---- My watchlist ----------------------------------------------------------------------------------------------------------
+# A watchlist is kept in the browser (local storage) and sent to the app as JSON: an array of {k, id, n} for kind, id and the name seen when it was
+# added. Three kinds: "area" (a target area, by its EA code), "constituency" (ONS code) and "site" (a critical site's id).
+
+WATCH_KINDS  <- c("area", "constituency", "site")
+WATCH_MAX    <- 200L
+WATCH_LEVELS <- c(`1` = "Severe flood warning", `2` = "Flood warning", `3` = "Flood alert")
+
+# Ids come from the browser, so they are cut to a safe set of characters before they reach SQL or the page.
+watch_clean_id <- function(x) substr(gsub("[^A-Za-z0-9_.:|/#() -]", "", as.character(x)), 1L, 100L)
+
+# The JSON from the browser as a data frame (kind, id, name). Anything malformed, an unknown kind or a duplicate is dropped; at most WATCH_MAX items.
+parse_watchlist <- function(json) {
+  empty <- data.frame(kind = character(), id = character(), name = character(), stringsAsFactors = FALSE)
+  if (is.null(json) || !is.character(json) || length(json) != 1L || !nzchar(json)) return(empty)
+  x <- tryCatch(jsonlite::fromJSON(json, simplifyDataFrame = TRUE), error = function(e) NULL)
+  if (!is.data.frame(x) || !all(c("k", "id") %in% names(x))) return(empty)
+  out <- data.frame(kind = as.character(x$k), id = watch_clean_id(x$id),
+                    name = if ("n" %in% names(x)) substr(as.character(x$n), 1L, 200L) else NA_character_, stringsAsFactors = FALSE)
+  out$name[is.na(out$name) | !nzchar(out$name)] <- out$id[is.na(out$name) | !nzchar(out$name)]
+  out <- out[out$kind %in% WATCH_KINDS & nzchar(out$id) & !duplicated(paste(out$kind, out$id)), , drop = FALSE]
+  rownames(out) <- NULL
+  utils::head(out, WATCH_MAX)
+}
+
+# The star that adds or removes one item. The page's script sets its look and its state from the saved list.
+watch_star <- function(kind, id, name = id) {
+  stopifnot(kind %in% WATCH_KINDS)
+  htmltools::tags$button(type = "button", class = "watch-star", `data-kind` = kind, `data-id` = as.character(id), `data-name` = as.character(name),
+    `aria-pressed` = "false", `aria-label` = sprintf("Add %s to my watchlist", name),
+    htmltools::tags$span(class = "ws-icon", `aria-hidden` = "true", "☆"), htmltools::tags$span(class = "ws-text", "Watch"))
+}
+
+# What changed for a target area in force in the last `hours`, from the Environment Agency's own times: time_raised (when the current warning or alert was
+# first raised) and time_severity_changed (when its level last changed). The direction of a level change is not in the feed, so it says "changed".
+warning_change_text <- function(time_raised, time_severity_changed, now = Sys.time(), hours = 24) {
+  raised <- parse_utc(time_raised); changed <- parse_utc(time_severity_changed)
+  cut <- now - hours * 3600
+  new <- !is.na(raised) & raised >= cut
+  lvl <- !new & !is.na(changed) & changed >= cut & (is.na(raised) | changed > raised)
+  ifelse(new, paste0("New: raised ", format(raised, "%d %b %H:%M"), " UTC"),
+         ifelse(lvl, paste0("Level changed ", format(changed, "%d %b %H:%M"), " UTC"), "No change"))
+}
+
+# The worst forecast risk over the days, per target area. `fc` has ea_area_code, day_index, risk_colour, risk_level. Red over Amber over Yellow over Green; the earliest day breaks a tie.
+watch_forecast_worst <- function(fc) {
+  if (is.null(fc) || nrow(fc) == 0L) return(data.frame(ea_area_code = character(), forecast = character(), stringsAsFactors = FALSE))
+  f <- as.data.frame(fc, stringsAsFactors = FALSE)
+  f$ord <- match(f$risk_colour, c("Red", "Amber", "Yellow", "Green")); f$ord[is.na(f$ord)] <- 9L
+  f <- f[order(f$ea_area_code, f$ord, f$day_index), , drop = FALSE]
+  f <- f[!duplicated(f$ea_area_code), , drop = FALSE]
+  data.frame(ea_area_code = f$ea_area_code, forecast = sprintf("%s risk, day %d", f$risk_level, as.integer(f$day_index)), stringsAsFactors = FALSE)
+}
+
+# One row per watched target area: the level in force now, the worst forecast over the next five days, and what changed in 24 hours (a withdrawal too).
+# `inforce` is fetch_warnings_in_force(), `forecast` is watch_forecast_worst(), `withdrawn` has ea_area_code and ended_at.
+watch_area_rows <- function(w, inforce = NULL, forecast = NULL, withdrawn = NULL, now = Sys.time()) {
+  if (nrow(w) == 0L) return(NULL)
+  inf <- if (is.null(inforce)) data.frame() else as.data.frame(inforce, stringsAsFactors = FALSE)
+  k <- match(w$id, inf$flood_area_id)
+  level <- ifelse(is.na(k), "Nothing in force", unname(WATCH_LEVELS[as.character(inf$severity_level[k])]))
+  chg <- ifelse(is.na(k), "No change", warning_change_text(inf$time_raised[k], inf$time_severity_changed[k], now))
+  if (!is.null(withdrawn) && nrow(withdrawn) > 0L) {
+    wd <- as.data.frame(withdrawn, stringsAsFactors = FALSE); j <- match(w$id, wd$ea_area_code)
+    chg <- ifelse(is.na(k) & !is.na(j), paste0("Withdrawn ", format(parse_utc(wd$ended_at[j]), "%d %b %H:%M"), " UTC"), chg)
+  }
+  fc <- rep("None flagged", nrow(w))
+  if (!is.null(forecast) && nrow(forecast) > 0L) { m <- match(w$id, forecast$ea_area_code); fc[!is.na(m)] <- forecast$forecast[m[!is.na(m)]] }
+  data.frame(kind = "area", id = w$id, name = w$name, now = level, forecast = fc, change = chg, stringsAsFactors = FALSE)
+}
+
+# One row per watched constituency from the situation table: the worst forecast risk and its day, the warnings in force, and whether the forecast moved against the previous statement.
+watch_constituency_rows <- function(w, situation = NULL) {
+  if (nrow(w) == 0L) return(NULL)
+  s <- if (is.null(situation)) data.frame() else as.data.frame(situation, stringsAsFactors = FALSE)
+  k <- match(w$id, s$constituency_id)
+  has <- !is.na(k)
+  count <- function(col) if (col %in% names(s)) as.integer(s[[col]][k]) else rep(NA_integer_, length(k))
+  sev <- count("severe_warnings"); wrn <- count("warnings"); alt <- count("alerts")
+  inforce <- vapply(seq_along(k), function(i) {
+    if (!has[i]) return("Not in the latest statement")
+    parts <- c(if_n(sev[i], "severe flood warning"), if_n(wrn[i], "flood warning"), if_n(alt[i], "flood alert"))
+    if (length(parts) == 0L) "Nothing in force" else paste(parts, collapse = ", ")
+  }, character(1))
+  lvl <- if ("fgs_worst_level" %in% names(s)) as.character(s$fgs_worst_level[k]) else rep(NA_character_, length(k))
+  day <- if ("fgs_worst_date" %in% names(s)) as.character(s$fgs_worst_date[k]) else rep(NA_character_, length(k))
+  fc <- ifelse(!has | is.na(lvl) | lvl %in% c("None", ""), ifelse(has, "No risk flagged", "Not in the latest statement"), ifelse(is.na(day), lvl, paste0(lvl, ", ", substr(day, 1L, 10L))))
+  esc <- if ("fgs_escalated" %in% names(s)) as.logical(s$fgs_escalated[k]) else rep(NA, length(k))
+  chd <- if ("fgs_changed" %in% names(s)) as.logical(s$fgs_changed[k]) else rep(NA, length(k))
+  chg <- ifelse(!has, "Not known", ifelse(isTRUE_vec(esc), "Forecast risk rose", ifelse(isTRUE_vec(chd), "Forecast risk changed", "No change")))
+  iss <- if ("fgs_issued_at" %in% names(s)) substr(sub("T", " ", as.character(s$fgs_issued_at[k])), 1L, 16L) else rep(NA_character_, length(k))
+  data.frame(kind = "constituency", id = w$id, name = ifelse(has & "constituency_name" %in% names(s), s$constituency_name[k], w$name), now = inforce, forecast = fc,
+             change = ifelse(has & !is.na(iss), paste0(chg, " (since the previous statement, issued ", iss, ")"), chg), stringsAsFactors = FALSE)
+}
+if_n <- function(n, word) if (is.na(n) || n == 0L) character() else sprintf("%d %s%s", n, word, if (n == 1L) "" else "s")
+isTRUE_vec <- function(x) !is.na(x) & x
+
+# One row per watched site. A site has no warning of its own, so it shows the status of the target area it lies in (the highest level where it lies in more than one),
+# and its own rivers and sea band. `site_areas` has site_id, area_id, name, site_type, band; `area_rows` is watch_area_rows() for the areas those sites lie in.
+watch_site_rows <- function(w, site_areas = NULL, area_rows = NULL) {
+  if (nrow(w) == 0L) return(NULL)
+  sa <- if (is.null(site_areas)) data.frame() else as.data.frame(site_areas, stringsAsFactors = FALSE)
+  ar <- if (is.null(area_rows)) data.frame() else as.data.frame(area_rows, stringsAsFactors = FALSE)
+  lv <- c("Severe flood warning", "Flood warning", "Flood alert", "Nothing in force")
+  one <- lapply(w$id, function(id) {
+    r <- sa[sa$site_id == id, , drop = FALSE]
+    if (nrow(r) == 0L) return(list(name = NA, now = "Not found", forecast = "", change = "", band = ""))
+    a <- ar[ar$id %in% r$area_id, , drop = FALSE]
+    if (nrow(a) == 0L) return(list(name = r$name[1L], now = "Target area status not available", forecast = "", change = "", band = r$band[1L]))
+    a <- a[order(match(a$now, lv)), , drop = FALSE][1L, ]
+    list(name = r$name[1L], now = paste0(a$now, " (target area: ", a$name, ")"), forecast = a$forecast, change = a$change, band = r$band[1L])
+  })
+  data.frame(kind = "site", id = w$id, name = ifelse(vapply(one, function(o) is.na(o$name), logical(1)), w$name, vapply(one, function(o) as.character(o$name), character(1))),
+             now = vapply(one, `[[`, "", "now"), forecast = vapply(one, `[[`, "", "forecast"), change = vapply(one, `[[`, "", "change"),
+             band = ifelse(is.na(vapply(one, function(o) as.character(o$band), character(1))), "", vapply(one, function(o) as.character(o$band), character(1))), stringsAsFactors = FALSE)
+}
+
+# A watchlist table: a heading row per kind is the caller's business. `rows` as the three builders return them; `with_band` adds the site's own band.
+watch_table_ui <- function(rows, with_band = FALSE, first = "Name") {
+  if (is.null(rows) || nrow(rows) == 0L) return(NULL)
+  htmltools::tags$table(class = "table table-sm watch-table",
+    htmltools::tags$thead(htmltools::tags$tr(htmltools::tags$th(first), htmltools::tags$th("Now"), htmltools::tags$th("Forecast"), if (with_band) htmltools::tags$th("Rivers and sea band"),
+                                             htmltools::tags$th("Change"), htmltools::tags$th(htmltools::tags$span(class = "visually-hidden", "Remove")))),
+    htmltools::tags$tbody(lapply(seq_len(nrow(rows)), function(i) htmltools::tags$tr(
+      htmltools::tags$td(rows$name[i]), htmltools::tags$td(rows$now[i]), htmltools::tags$td(rows$forecast[i]),
+      if (with_band) htmltools::tags$td(rows$band[i]),
+      htmltools::tags$td(rows$change[i]), htmltools::tags$td(watch_star(rows$kind[i], rows$id[i], rows$name[i]))))))
+}

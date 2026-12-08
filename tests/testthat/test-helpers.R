@@ -1729,3 +1729,67 @@ test_that("the completeness table calls a missing or empty table by name and the
   expect_match(paste(as.character(nafra_gaps_ui(g[0L], 4225)), collapse = ""), "Every area has its bands.")
   expect_match(paste(as.character(nafra_gaps_ui(NULL)), collapse = ""), "could not be read")
 })
+
+# ---- watchlist ---------------------------------------------------------------------------------------------------------
+test_that("the watchlist from the browser is cleaned: bad kinds, duplicates, odd characters and excess are dropped", {
+  j <- '[{"k":"area","id":"061WAF28Wye","n":"Wye at Hereford"},{"k":"area","id":"061WAF28Wye","n":"dup"},{"k":"site","id":"abc:12|3\' OR 1=1","n":""},{"k":"bogus","id":"x","n":"y"},{"k":"constituency","id":"E14000001","n":"Alpha"}]'
+  w <- parse_watchlist(j)
+  expect_equal(w$kind, c("area", "site", "constituency"))
+  expect_false(grepl("'", w$id[2L], fixed = TRUE))                       # the quote is gone
+  expect_equal(w$name[2L], w$id[2L])                                     # no name given: the id stands in
+  expect_equal(nrow(parse_watchlist("not json")), 0L)
+  expect_equal(nrow(parse_watchlist(NULL)), 0L)
+  many <- jsonlite::toJSON(data.frame(k = "area", id = paste0("A", 1:500), n = "x"))
+  expect_equal(nrow(parse_watchlist(as.character(many))), WATCH_MAX)
+})
+
+test_that("a change in the last 24 hours is read from the Environment Agency's times", {
+  now <- as.POSIXct("2026-12-08 12:00:00", tz = "UTC")
+  r <- c("2026-12-08 06:00:00", "2026-12-01 06:00:00", "2026-12-01 06:00:00", "2026-12-01 06:00:00")
+  ch <- c("2026-12-08 06:00:00", "2026-12-08 09:00:00", "2026-12-01 06:00:00", NA)
+  got <- warning_change_text(r, ch, now)
+  expect_match(got[1L], "^New: raised 08 Dec 06:00")
+  expect_match(got[2L], "^Level changed 08 Dec 09:00")
+  expect_equal(got[3:4], c("No change", "No change"))
+})
+
+test_that("watched target areas show the level now, the worst forecast and the change, and a withdrawal", {
+  now <- as.POSIXct("2026-12-08 12:00:00", tz = "UTC")
+  w <- data.frame(kind = "area", id = c("A1", "A2", "A3"), name = c("One", "Two", "Three"), stringsAsFactors = FALSE)
+  inf <- data.frame(flood_area_id = "A1", severity_level = 2L, time_raised = "2026-12-08 08:00:00", time_severity_changed = "2026-12-08 08:00:00")
+  fc <- watch_forecast_worst(data.frame(ea_area_code = c("A1", "A1", "A2"), day_index = c(1L, 3L, 2L), risk_colour = c("Yellow", "Amber", "Green"), risk_level = c("Low", "Medium", "Very Low")))
+  wd <- data.frame(ea_area_code = "A2", ended_at = "2026-12-08 10:30:00")
+  r <- watch_area_rows(w, inf, fc, wd, now)
+  expect_equal(r$now, c("Flood warning", "Nothing in force", "Nothing in force"))
+  expect_equal(r$forecast, c("Medium risk, day 3", "Very Low risk, day 2", "None flagged"))
+  expect_match(r$change[1L], "^New:"); expect_match(r$change[2L], "^Withdrawn 08 Dec 10:30"); expect_equal(r$change[3L], "No change")
+  expect_null(watch_area_rows(w[0L, ], inf, fc, wd, now))
+})
+
+test_that("watched constituencies read from the situation table, and one that is not in it says so", {
+  w <- data.frame(kind = "constituency", id = c("C1", "C2", "C9"), name = c("A", "B", "Gone"), stringsAsFactors = FALSE)
+  s <- data.frame(constituency_id = c("C1", "C2"), constituency_name = c("Alpha", "Beta"), severe_warnings = c(0L, 0L), warnings = c(2L, 0L), alerts = c(1L, 0L),
+                  fgs_worst_level = c("Medium", "None"), fgs_worst_date = c("2026-12-09", NA), fgs_changed = c(TRUE, FALSE), fgs_escalated = c(TRUE, FALSE), fgs_issued_at = c("2026-12-08T09:30:00", "2026-12-08T09:30:00"))
+  r <- watch_constituency_rows(w, s)
+  expect_equal(r$name, c("Alpha", "Beta", "Gone"))
+  expect_equal(r$now, c("2 flood warnings, 1 flood alert", "Nothing in force", "Not in the latest statement"))
+  expect_equal(r$forecast, c("Medium, 2026-12-09", "No risk flagged", "Not in the latest statement"))
+  expect_match(r$change[1L], "^Forecast risk rose \\(since the previous statement, issued 2026-12-08 09:30\\)")
+  expect_match(r$change[2L], "^No change"); expect_equal(r$change[3L], "Not known")
+})
+
+test_that("a watched site shows its target area's status, its own band, and the highest level where it lies in two areas", {
+  w <- data.frame(kind = "site", id = c("S1", "S2", "S3"), name = c("Hospital", "School", "Lost"), stringsAsFactors = FALSE)
+  sa <- data.frame(site_id = c("S1", "S1", "S2"), area_id = c("A1", "A2", "A3"), name = c("Royal Infirmary", "Royal Infirmary", "St Mary's"), site_type = "x", band = c("High", "High", "Low"))
+  ar <- data.frame(kind = "area", id = c("A1", "A2"), name = c("One", "Two"), now = c("Flood alert", "Flood warning"), forecast = c("None flagged", "Medium risk, day 2"), change = c("No change", "New: raised 08 Dec 06:00 UTC"))
+  r <- watch_site_rows(w, sa, ar)
+  expect_equal(r$name, c("Royal Infirmary", "St Mary's", "Lost"))
+  expect_match(r$now[1L], "^Flood warning \\(target area: Two\\)"); expect_equal(r$band[1L], "High")
+  expect_equal(r$now[2L], "Target area status not available"); expect_equal(r$now[3L], "Not found")
+})
+
+test_that("the star carries the kind, id and name, and is not pressed until the script says so", {
+  h <- as.character(watch_star("area", "A1", "Wye at Hereford"))
+  expect_match(h, 'data-kind="area"', fixed = TRUE); expect_match(h, 'data-id="A1"', fixed = TRUE); expect_match(h, 'aria-pressed="false"', fixed = TRUE)
+  expect_error(watch_star("bogus", "x"))
+})
