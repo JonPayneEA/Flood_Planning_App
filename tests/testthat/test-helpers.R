@@ -1703,7 +1703,8 @@ test_that("the data as of line names each source, says what it came from and fla
   now <- as.POSIXct("2026-12-08 12:00:00", tz = "UTC")
   txt <- function(x) gsub("\\s+", " ", paste(as.character(x), collapse = " "))
   o <- txt(data_as_of_ui(src_fixture(), "Overview", now))
-  expect_match(o, "NaFRA2 snapshot 2025-11-14, built 01 Dec 2026", fixed = TRUE)
+  expect_match(o, "NaFRA2 snapshot 2025-11-14, built 01 Dec 2026.", fixed = TRUE)          # the full stop follows at once
+  expect_match(o, "Data as of: ", fixed = TRUE)
   expect_match(o, "(overdue)", fixed = TRUE)                                      # areas built 37 days ago against a promise of 8
   t <- txt(data_as_of_ui(src_fixture(), "Target Area Summary", now))
   expect_match(t, "NaFRA2 flood risk bands inside each warning area: not recorded.", fixed = TRUE)

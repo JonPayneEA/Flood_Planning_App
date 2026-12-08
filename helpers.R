@@ -2725,15 +2725,17 @@ data_as_of_ui <- function(sources, view, now = Sys.time()) {
   s <- as.data.frame(sources, stringsAsFactors = FALSE)
   items <- lapply(keys, function(k) {
     r <- s[s$source_key == k, , drop = FALSE]
+    esc <- htmltools::htmlEscape
     if (nrow(r) == 0L) return(htmltools::tags$span(class = "dao-item dao-unknown", sprintf("%s: not recorded.", FRESHNESS_LABELS[[k]] %||% k)))
     st <- source_status(r$built_at[1L], r$refresh_days[1L], now)
     built <- format(parse_utc(r$built_at[1L]), "%d %b %Y")
-    detail <- if (is.na(r$source_detail[1L]) || !nzchar(r$source_detail[1L])) "" else paste0(r$source_detail[1L], ", ")
+    detail <- if (is.na(r$source_detail[1L]) || !nzchar(r$source_detail[1L])) "" else paste0(esc(r$source_detail[1L]), ", ")
+    flag <- if (st %in% c("late", "overdue")) paste0(" <span class=\"dao-flag\">(", tolower(SOURCE_STATUS_LABELS[[st]]), ")</span>") else ""
+    # One piece of text per item: separate children are written on separate lines, which shows as a space before the full stop.
     htmltools::tags$span(class = paste("dao-item", paste0("dao-", st)),
-      htmltools::tags$b(paste0(r$label[1L], ": ")), sprintf("%sbuilt %s", detail, built),
-      if (st %in% c("late", "overdue")) htmltools::tags$span(class = "dao-flag", paste0(" (", tolower(SOURCE_STATUS_LABELS[[st]]), ")")), ".")
+      htmltools::HTML(sprintf("<b>%s:</b> %sbuilt %s%s.", esc(r$label[1L]), detail, built, flag)))
   })
-  htmltools::tags$p(class = "data-as-of", role = "note", htmltools::tags$span(class = "dao-lead", "Data as of "), items)
+  htmltools::tags$p(class = "data-as-of", role = "note", htmltools::tags$span(class = "dao-lead", "Data as of: "), items)
 }
 
 # The names shown when a source has no row yet.
