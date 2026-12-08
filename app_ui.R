@@ -824,6 +824,7 @@ make_situation_tab <- function() tags$div(
   tags$div(class = "d-flex align-items-center gap-3 flex-wrap mb-2",
            downloadButton("download_briefs_csv", "Download all drafts as CSV (mail merge)", class = "btn-sm btn-outline-secondary"),
            uiOutput("briefs_csv_note")),
+  uiOutput("sit_star"),
   uiOutput("briefing_panel")
 )
 
@@ -1449,6 +1450,17 @@ make_const_exposure_tab <- function() tags$div(
 # Nothing here is sent anywhere. The exports ignore the nations filter: each file holds everything it describes.
 # -----------------------------------------------------------------------------
 
+make_watchlist_tab <- function() tags$div(
+  class = "watch-page",
+  tags$div(class = "page-title-row", tags$h1(class = "app-title", "My watchlist"),
+           tags$button(type = "button", class = "btn btn-sm btn-outline-secondary watch-clear", "Clear my watchlist")),
+  tags$p(class = "app-lead watch-note", "The target areas, constituencies and critical sites you follow: what is in force now, the forecast, and what has changed. Use Watch on a Target Area, a constituency or a critical site to add one."),
+  tags$p(class = "app-caption watch-note", "Your list is kept in this browser, on this device. It is not saved anywhere else and nobody else can see it. Clearing the browser's site data clears it."),
+  uiOutput("wl_empty"),
+  uiOutput("wl_areas"),
+  uiOutput("wl_cons"),
+  uiOutput("wl_sites"))
+
 make_data_health_tab <- function() tags$div(
   class = "data-health-page",
   tags$h1(class = "app-title", "Data health"),
@@ -1556,6 +1568,7 @@ make_demo_controls <- function() {
 ui <- function(request) {
   tabs <- list(
     tabPanel("Overview", make_overview_tab()),
+    tabPanel("My watchlist",           make_watchlist_tab()),
     tabPanel("Rapid Flood Guidance",   make_rfg_tab()),
     tabPanel("Constituency situation", make_situation_tab()),
     tabPanel("LRF Situation",          make_lrf_tab()),
@@ -1585,8 +1598,8 @@ ui <- function(request) {
   bslib::page_fluid(
     theme = app_theme(),
     tags$head(tags$title(if (DEMO_MODE) "Flood Intelligence Tool (demonstration)" else "Flood Intelligence Tool"),
-              tags$style(HTML(paste(app_css_variables(), custom_css, design_css(), areas_css(), table_css(), dark_css(), data_health_css()))),
-              tags$script(HTML(theme_js())),
+              tags$style(HTML(paste(app_css_variables(), custom_css, design_css(), areas_css(), table_css(), dark_css(), data_health_css(), watchlist_css()))),
+              tags$script(HTML(theme_js())), tags$script(HTML(watchlist_js())),
               tags$script(HTML(app_nav_js()))),
     if (DEMO_MODE) tags$div(class = "demo-ribbon", "Demonstration: synthetic data. Nothing is connected, saved or sent."),
     tags$a(class = "skip-link", href = "#main-content", "Skip to main content"),

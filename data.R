@@ -1722,6 +1722,35 @@ fetch_nafra_gaps <- function() {
 }
 
 
+# -----------------------------------------------------------------------------
+# My watchlist
+#
+# fetch_site_areas(): the target areas each watched site lies in (site_id, area_id, name, site_type, band, rofrs_rank), from job 35's ea_area_sites. Restricted.
+# fetch_recent_withdrawals(): the target areas among those given whose warning or alert ended in the last `hours` hours (ea_area_code, ended_at), from the
+#   warning episodes (job 25). An area still in force has no ended episode, so the caller only reads this for areas not in force.
+# The ids come from the browser. They are cut to a safe set of characters and quoted, and there are never more than 200.
+# -----------------------------------------------------------------------------
+
+watch_sql_ids <- function(ids) {
+  ids <- unique(substr(gsub("[^A-Za-z0-9_.:|/#() -]", "", as.character(ids)), 1L, 100L))
+  ids <- utils::head(ids[nzchar(ids)], 200L)
+  if (length(ids) == 0L) "''" else paste0("'", ids, "'", collapse = ", ")
+}
+
+fetch_site_areas <- function(site_ids) {
+  db_query(sprintf("SELECT site_id, area_id, name, site_type, band, rofrs_rank FROM %s WHERE site_id IN (%s)", TBL_AREA_SITES, watch_sql_ids(site_ids)))
+}
+
+fetch_recent_withdrawals <- function(area_ids, hours = 24L) {
+  db_query(sprintf("
+    SELECT ea_area_code, MAX(end_time) AS ended_at
+    FROM %s
+    WHERE end_time IS NOT NULL AND end_time >= current_timestamp() - INTERVAL %d HOURS AND ea_area_code IN (%s)
+    GROUP BY ea_area_code
+  ", TBL_WARNING_EPISODES, as.integer(hours), watch_sql_ids(area_ids)))
+}
+
+
 # =============================================================================
 # QUERY CACHE
 #
@@ -1838,6 +1867,8 @@ fetch_coverage_span                <- with_cache(fetch_coverage_span,           
 fetch_data_sources                 <- with_cache(fetch_data_sources,                 "data_sources", ttl = min(CACHE_TTL_SECONDS, 300))
 fetch_table_counts                 <- with_cache(fetch_table_counts,                 "table_counts", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_nafra_gaps                   <- with_cache(fetch_nafra_gaps,                   "nafra_gaps", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
+fetch_site_areas                   <- with_cache(fetch_site_areas,                   "site_areas", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
+fetch_recent_withdrawals           <- with_cache(fetch_recent_withdrawals,           "recent_withdrawals", ttl = min(CACHE_TTL_SECONDS, 60))
 fetch_area_exposure                <- with_cache(fetch_area_exposure,                "area_exposure", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_area_shape                   <- with_cache(fetch_area_shape,                   "area_shape", group = "geometry")
 fetch_area_constituency_links      <- with_cache(fetch_area_constituency_links,      "area_cons_links", ttl = max(CACHE_TTL_SECONDS, 0) * 6)

@@ -1453,6 +1453,76 @@ server <- function(input, output, session) {
   })
 
   # ---------------------------------------------------------------------------
+  # My watchlist. The list lives in the browser; the page script sends it as input$watchlist. Each item shows what is in force now, the forecast and what changed.
+  # Nothing is written anywhere. A site shows the status of the target area it lies in.
+  # ---------------------------------------------------------------------------
+
+  output$sit_star <- renderUI({
+    row <- input$situation_table_rows_selected; req(row)
+    d <- situation_filtered(); req(row <= nrow(d))
+    tags$p(watch_star("constituency", d$constituency_id[row], d$constituency_name[row]))
+  })
+
+  watch <- reactive(parse_watchlist(input$watchlist))
+  wl_open <- reactive(identical(input$main_tabs, "My watchlist"))
+
+  wl_site_info <- reactive({
+    req(wl_open()); w <- watch(); ids <- w$id[w$kind == "site"]
+    if (length(ids) == 0L) return(NULL)
+    tryCatch(fetch_site_areas(ids), error = function(e) NULL)
+  })
+
+  # The target areas to describe: the ones watched, and the ones the watched sites lie in.
+  wl_area_rows_all <- reactive({
+    req(wl_open()); w <- watch(); data_version()
+    sa <- wl_site_info()
+    ids <- unique(c(w$id[w$kind == "area"], if (!is.null(sa)) as.character(sa$area_id)))
+    if (length(ids) == 0L) return(NULL)
+    known <- tryCatch(as.data.table(areas_all()), error = function(e) NULL)
+    nm <- w$name[match(ids, ifelse(w$kind == "area", w$id, NA))]
+    if (!is.null(known)) { k <- match(ids, known$area_id); nm <- ifelse(is.na(k), nm, known$area_name[k]) }
+    nm[is.na(nm)] <- ids[is.na(nm)]
+    cur <- current_statement()
+    fc <- if (is.null(cur)) NULL else data.table::rbindlist(lapply(1:5, function(dd) {
+      x <- tryCatch(as.data.table(fetch_ea_areas_for_statement(cur$statement_id, dd)), error = function(e) NULL)
+      if (is.null(x) || nrow(x) == 0L) return(NULL)
+      x <- x[ea_area_code %in% ids, .(ea_area_code, risk_colour, risk_level)]; x[, day_index := dd]; x
+    }), use.names = TRUE, fill = TRUE)
+    wd <- tryCatch(fetch_recent_withdrawals(ids), error = function(e) NULL)
+    watch_area_rows(data.frame(kind = "area", id = ids, name = nm, stringsAsFactors = FALSE), inforce_rv(), watch_forecast_worst(fc), wd)
+  })
+
+  output$wl_empty <- renderUI({
+    if (nrow(watch()) > 0L) return(NULL)
+    tags$div(class = "alert alert-secondary", role = "status", tags$strong("Nothing is on your watchlist yet. "),
+             "Open a Target Area, a constituency or a critical site and choose Watch.")
+  })
+
+  output$wl_areas <- renderUI({
+    req(wl_open()); w <- watch(); wa <- w[w$kind == "area", , drop = FALSE]
+    if (nrow(wa) == 0L) return(NULL)
+    r <- wl_area_rows_all(); r <- r[match(wa$id, r$id), , drop = FALSE]
+    tagList(tags$h2("Target areas"), watch_table_ui(r, first = "Target area"))
+  })
+
+  output$wl_cons <- renderUI({
+    req(wl_open()); w <- watch(); wc <- w[w$kind == "constituency", , drop = FALSE]
+    if (nrow(wc) == 0L) return(NULL)
+    r <- watch_constituency_rows(wc, tryCatch(situation_latest_clean(), error = function(e) NULL))
+    tagList(tags$h2("Constituencies"), watch_table_ui(r, first = "Constituency"),
+            tags$p(class = "app-caption watch-note", "The forecast change is against the previous Flood Guidance Statement, not against yesterday."))
+  })
+
+  output$wl_sites <- renderUI({
+    req(wl_open()); w <- watch(); ws <- w[w$kind == "site", , drop = FALSE]
+    if (nrow(ws) == 0L) return(NULL)
+    sa <- wl_site_info()
+    r <- watch_site_rows(ws, sa, wl_area_rows_all())
+    tagList(tags$h2("Critical sites"), watch_table_ui(r, with_band = TRUE, first = "Site"),
+            tags$p(class = "app-caption watch-note", "A site has no warning of its own. The warning shown is the target area's, and the band is the site's own rivers and sea band. Restricted: handle as the data is classified."))
+  })
+
+  # ---------------------------------------------------------------------------
   # Pipeline health badge (job 22).
   #
   # Reads the `overall` row. Click opens the full list of checks. "fail" or
@@ -2939,7 +3009,7 @@ server <- function(input, output, session) {
     a <- tryCatch(area_sel(), error = function(e) NULL)
     if (is.null(a)) return(tags$p(class = "text-muted", "Choose an area above, or select one in the Warning areas table."))
     cells <- tryCatch(area_cells(), error = function(e) NULL)
-    tags$div(tags$h1(class = "app-title", a$area_name),
+    tags$div(tags$div(class = "page-title-row", tags$h1(class = "app-title", a$area_name), watch_star("area", a$area_id, a$area_name)),
              tags$p(class = "app-lead", sprintf("%s %s.%s", a$type_text, a$area_id,
                                                 if (!is.null(cells) && nrow(cells)) sprintf(" Held in %s cells of 100 m.", area_n(nrow(cells))) else ""),
                     {  ot <- area_owner_text(tryCatch(area_owners_d(), error = function(e) NULL), a$area_id)
@@ -3049,9 +3119,11 @@ server <- function(input, output, session) {
   output$area_sites_table <- DT::renderDataTable({
     s <- area_sites_data(); req(!is.null(s)); s <- as.data.table(s); req(nrow(s) > 0L)
     chip <- function(b) if (!is.na(b) && b %in% FLOOD_BANDS$band) band_chip(b) else "<span class=\"text-muted\">Outside the bands</span>"
-    d <- data.table(Site = site_display_name(s$name, s$site_type), Type = s$site_type, Band = vapply(s$band, chip, character(1)))
+    nm <- site_display_name(s$name, s$site_type)
+    star <- vapply(seq_len(nrow(s)), function(i) as.character(watch_star("site", s$site_id[i], nm[i])), character(1))
+    d <- data.table(Site = nm, Type = s$site_type, Band = vapply(s$band, chip, character(1)), Watch = star)
     DT::datatable(d, rownames = FALSE, selection = "none", escape = FALSE,
-                  options = list(pageLength = 10, dom = "tip", order = list(), scrollX = TRUE, columnDefs = list(list(orderable = FALSE, targets = 2L))))
+                  options = list(pageLength = 10, dom = "tip", order = list(), scrollX = TRUE, columnDefs = list(list(orderable = FALSE, targets = c(2L, 3L)))))
   })
 
   output$area_sites_download <- renderUI({
@@ -3813,7 +3885,8 @@ server <- function(input, output, session) {
     fl <- const_flags(); n <- function(v) formatC(round(as.numeric(v)), format = "d", big.mark = ",")
     inf <- fl$flags$in_force; pot <- fl$flags$potential
     tags$div(
-      tags$h3(if (is.na(c$constituency_name)) c$constituency_code else c$constituency_name),
+      tags$div(class = "page-title-row", tags$h3(if (is.na(c$constituency_name)) c$constituency_code else c$constituency_name),
+               watch_star("constituency", c$constituency_code, if (is.na(c$constituency_name)) c$constituency_code else c$constituency_name)),
       if (!is.null(fl$sit) && nrow(fl$sit) == 1L && !is.na(fl$sit$mp_name)) tags$p(class = "app-caption", sprintf("MP: %s%s.", fl$sit$mp_name, if (!is.na(fl$sit$mp_party)) paste0(" (", fl$sit$mp_party, ")") else "")),
       tags$ul(
         tags$li(sprintf("%s people; %s (%.0f%%) are in a High or Medium band for rivers and the sea, and %s of those are in no flood warning area.", n(c$people), n(c$people_rs_high_medium),

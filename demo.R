@@ -1371,3 +1371,16 @@ fetch_data_sources <- function() {
 fetch_table_counts <- function() data.table(label = names(HEALTH_COUNT_TABLES()), table_name = unname(HEALTH_COUNT_TABLES()),
                                             rows = c(2100, 2125, 14, 650, 650, 15174, 4225, 31000))
 fetch_nafra_gaps <- function() data.table(area_id = c("DEMO_OFFSHORE_1", "DEMO_ESTUARY_2"), name = c("Demo offshore waters", "Demo estuary mouth"), kind = c("Flood alert", "Flood warning"))
+
+
+# ---- My watchlist -------------------------------------------------------------------------------------------------------
+# A demo site id is "demo:<area code>:<n>", so its area is in the id.
+fetch_site_areas <- function(site_ids) {
+  rows <- lapply(unique(as.character(site_ids)), function(id) {
+    area <- sub("^demo:(.*):[0-9]+$", "\\1", id)
+    s <- fetch_area_sites(area)
+    s[s$site_id == id, .(site_id, area_id = area, name, site_type, band, rofrs_rank)]
+  })
+  rbindlist(rows, use.names = TRUE, fill = TRUE)
+}
+fetch_recent_withdrawals <- function(area_ids, hours = 24L) data.table(ea_area_code = character(), ended_at = character())

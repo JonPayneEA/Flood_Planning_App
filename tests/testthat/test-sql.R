@@ -214,3 +214,18 @@ test_that("the table counts read each table once and a table that fails is NA, n
   expect_equal(nrow(r), length(d$HEALTH_COUNT_TABLES()))
   expect_true(is.na(r$rows[3L])); expect_equal(r$rows[1L], 7)
 })
+
+test_that("the watchlist queries quote and cap the ids that come from the browser", {
+  d <- load_data_layer()
+  d$fetch_site_areas(c("S1", "x'; DROP TABLE t; --"))
+  d$fetch_recent_withdrawals(c("A1", "A2"))
+  expect_match(d$captured[1L], "ea_area_sites", fixed = TRUE)
+  expect_false(grepl("DROP TABLE t; --", d$captured[1L], fixed = TRUE) && grepl("'x'; DROP", d$captured[1L], fixed = TRUE))
+  expect_match(d$captured[1L], "'S1'", fixed = TRUE)
+  expect_false(grepl(";", d$captured[1L], fixed = TRUE))                          # the semicolon is stripped, so nothing can end the statement
+  expect_match(d$captured[2L], "ea_warning_episodes", fixed = TRUE)
+  expect_match(d$captured[2L], "INTERVAL 24 HOURS", fixed = TRUE)
+  expect_match(d$captured[2L], "IN ('A1', 'A2')", fixed = TRUE)
+  expect_match(d$watch_sql_ids(character()), "''", fixed = TRUE)
+  expect_equal(length(strsplit(d$watch_sql_ids(paste0("A", 1:500)), ",")[[1L]]), 200L)
+})

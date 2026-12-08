@@ -62,6 +62,7 @@ APP_SECTIONS <- list(
   list(id = "now", label = "Current Situation",
        intro = "What is happening now, from the latest statement and the latest observations.",
        views = list(list(value = "Overview",         label = "Overview"),
+                    list(value = "My watchlist",     label = "My watchlist"),
                     list(value = "Rapid Flood Guidance", label = "Rapid Flood Guidance"),
                     list(value = "Constituency situation", label = "Constituency Situation"),
                     list(value = "LRF Situation",    label = "LRF Situation"),
@@ -712,4 +713,56 @@ data_health_css <- function() r"---(
 .data-as-of .dao-unknown { font-style: italic; }
 .dh-table { max-width: 1200px; }
 .dh-section { margin-bottom: var(--sp-8); }
+)---"
+
+# My watchlist: kept in the browser (local storage), so it is private to this person and this device. The script sends the list to the app as the input
+# `watchlist` when the page connects and whenever it changes, and keeps every star on the page in step with it.
+watchlist_js <- function() r"---(
+(function () {
+  var KEY = 'fgs-watchlist', mem = null;
+  function load() { try { var a = JSON.parse(localStorage.getItem(KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
+  function list() { return mem !== null ? mem : load(); }
+  function save(a) { mem = a; try { localStorage.setItem(KEY, JSON.stringify(a)); } catch (e) {} }
+  function has(a, k, id) { return a.some(function (x) { return x.k === k && x.id === id; }); }
+  function push() { if (window.Shiny && Shiny.setInputValue) Shiny.setInputValue('watchlist', JSON.stringify(list()), { priority: 'event' }); }
+  function setText(el, t) { if (el && el.textContent !== t) el.textContent = t; }
+  function paint() {
+    var a = list();
+    document.querySelectorAll('.watch-star').forEach(function (b) {
+      var on = has(a, b.dataset.kind, b.dataset.id), v = on ? 'true' : 'false', name = b.dataset.name || b.dataset.id;
+      if (b.getAttribute('aria-pressed') !== v) b.setAttribute('aria-pressed', v);
+      b.classList.toggle('on', on);
+      var l = (on ? 'Remove ' : 'Add ') + name + (on ? ' from' : ' to') + ' my watchlist';
+      if (b.getAttribute('aria-label') !== l) b.setAttribute('aria-label', l);
+      setText(b.querySelector('.ws-icon'), on ? '\u2605' : '\u2606');
+      setText(b.querySelector('.ws-text'), on ? 'Watching' : 'Watch');
+    });
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest ? e.target.closest('.watch-star') : null;
+    if (b) {
+      var a = list().slice(), k = b.dataset.kind, id = b.dataset.id;
+      if (has(a, k, id)) a = a.filter(function (x) { return !(x.k === k && x.id === id); });
+      else a.push({ k: k, id: id, n: b.dataset.name || id });
+      save(a); paint(); push(); return;
+    }
+    if (e.target.closest && e.target.closest('.watch-clear')) { save([]); paint(); push(); }
+  });
+  var t = null;
+  new MutationObserver(function () { clearTimeout(t); t = setTimeout(paint, 60); }).observe(document.documentElement, { childList: true, subtree: true });
+  document.addEventListener('shiny:connected', function () { paint(); push(); });
+  paint();
+})();
+)---"
+
+watchlist_css <- function() r"---(
+.watch-star { display: inline-flex; align-items: center; gap: 6px; background: transparent; color: var(--gov-text); border: 2px solid var(--gov-text);
+  padding: 2px 10px; font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; line-height: 1.3; }
+.watch-star:hover { background: var(--gov-grey); }
+.watch-star.on { background: var(--gov-text); color: #FFFFFF; }
+.watch-star .ws-icon { font-size: 18px; line-height: 1; }
+.watch-table { max-width: 1400px; }
+.watch-table td:last-child, .watch-table th:last-child { text-align: right; white-space: nowrap; }
+.watch-note { max-width: 60em; }
+.page-title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-4); flex-wrap: wrap; }
 )---"
