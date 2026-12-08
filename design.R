@@ -89,8 +89,9 @@ APP_SECTIONS <- list(
        intro = "Lists to take away: areas by constituency, MP contact details and the current briefing emails.",
        views = list(list(value = "Exports", label = "Exports"))),
   list(id = "help", label = "Help",
-       intro = "How the figures are made, and what is planned.",
+       intro = "How the figures are made, how fresh the data is, and what is planned.",
        views = list(list(value = "Guide",   label = "Guide"),
+                    list(value = "Data health", label = "Data health"),
                     list(value = "Economics research", label = "Economics research", poc = TRUE),
                     list(value = "Planned", label = "Planned"),
                     list(value = "MP audit log",  label = "MP audit log",  demo = TRUE),
@@ -701,3 +702,14 @@ theme_js <- function() {
 })();
 )---"
 }
+
+# The "data as of" line and the Data health tables.
+data_health_css <- function() r"---(
+.data-as-of { font-size: 16px; color: var(--gov-secondary); margin: var(--sp-3) 0 var(--sp-4); }
+.data-as-of .dao-lead { font-weight: 700; color: var(--gov-text); }
+.data-as-of .dao-item { margin-right: var(--sp-3); }
+.data-as-of .dao-flag, .data-as-of .dao-late .dao-flag { font-weight: 700; color: var(--gov-error); }
+.data-as-of .dao-unknown { font-style: italic; }
+.dh-table { max-width: 1200px; }
+.dh-section { margin-bottom: var(--sp-8); }
+)---"

@@ -158,6 +158,7 @@ TBL_BRIEFINGS <- paste(CAT, SCH, "mp_briefing_drafts",          sep = ".")  # 20
 TBL_FLOOD_WARN_CURRENT <- paste(CAT, SCH, "flood_warnings_current", sep = ".")  # 11 (the live feed: one row per area in force)
 TBL_EXPOSURE  <- paste(CAT, SCH, "fgs_constituency_exposure",   sep = ".")  # 21
 TBL_HEALTH    <- paste(CAT, SCH, "pipeline_health",             sep = ".")  # 22
+TBL_DATA_SOURCES <- paste(CAT, SCH, "data_sources",                 sep = ".")  # what each build of the data came from and when it finished (written by jobs 03, 04, 05, 30, 39 and 40)
 TBL_RT_REGISTER <- paste(CAT, SCH, "ea_rt_measure_register",  sep = ".")  # 09 (what each gauge measures)
 TBL_RT_MAPPED   <- paste(CAT, SCH, "ea_rt_measures_mapped",    sep = ".")  # 16 (the register with gauge names, FFFS and WISKI ids; optional)
 TBL_RT_ALL      <- paste(CAT, SCH, "ea_rt_readings_all",      sep = ".")  # 23 (archive and live tail as one series)
@@ -264,7 +265,7 @@ CONTACT_MIN_PCT <- env_number("FGS_CONTACT_MIN_PCT", 0.01)
 # pipeline's WARNING_CONTACT_MIN_PCT in config.py (0.01 = 1%).
 # The newest change merged into this app (the pull request number and date), shown in the footer with how shared links are saved, so what is running on
 # Connect can be told from a glance. Update it with each merge to main.
-APP_BUILD <- "PR 121, 03 Dec 2026"
+APP_BUILD <- "PR 124, 08 Dec 2026"
 
 TARGET_AREA_MIN_PCT <- env_number("FGS_WARNING_CONTACT_MIN_PCT", 0.01)
 

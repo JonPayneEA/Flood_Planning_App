@@ -1355,3 +1355,19 @@ fetch_data_signature <- function() {
 
 # Warm the default scenario at start-up, so the first page load is quick.
 invisible(demo_situation("developing"))
+
+
+# ---- Data sources (the "data as of" notes and the Data health page) ---------------------------------------------------------
+fetch_data_sources <- function() {
+  at <- function(days_ago) format(Sys.time() - days_ago * 86400, "%Y-%m-%d %H:%M:%S")
+  data.table(
+    source_key = c("ea_flood_areas", "mp_contacts", "constituency_boundaries", "nafra2_grid", "nafra2_bands", "named_storms"),
+    label = c("EA flood warning and alert areas", "MPs and their contact details", "Constituency boundaries", "NaFRA2 flood risk bands on the 100 m grid",
+              "NaFRA2 flood risk bands inside each warning area", "Met Office named storms"),
+    table_name = "demo", built_at = c(at(2), at(2), at(40), at(20), at(20), at(30)),
+    source_detail = c("Environment Agency flood areas feed", "UK Parliament members API", "ONS constituency boundaries (generalised)", "NaFRA2 snapshot 2025-11-14", "NaFRA2 snapshot 2025-11-14", "Met Office UK Storm Centre"),
+    refresh_days = c(8, 8, 100, NA, NA, 8), row_count = c(4225L, 650L, 650L, 7300000L, 15174L, 96L), job = c("03", "04", "05", "30", "39", "40"))
+}
+fetch_table_counts <- function() data.table(label = names(HEALTH_COUNT_TABLES()), table_name = unname(HEALTH_COUNT_TABLES()),
+                                            rows = c(2100, 2125, 14, 650, 650, 15174, 4225, 31000))
+fetch_nafra_gaps <- function() data.table(area_id = c("DEMO_OFFSHORE_1", "DEMO_ESTUARY_2"), name = c("Demo offshore waters", "Demo estuary mouth"), kind = c("Flood alert", "Flood warning"))

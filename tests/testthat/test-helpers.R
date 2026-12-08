@@ -1679,3 +1679,52 @@ test_that("the in-force summary is reused for the same warnings and redone when 
   ex2 <- ex; ex2$people <- c(200, 50)                                       # a rebuilt table
   expect_equal(sum(inforce_exposure_summary(f, ex2)$people), 250)
 })
+
+# ---- data sources ------------------------------------------------------------------------------------------------------
+test_that("a source is up to date, late or overdue by its refresh interval, and a hand-built one is never overdue", {
+  now <- as.POSIXct("2026-12-08 12:00:00", tz = "UTC")
+  b <- c("2026-12-06 12:00:00", "2026-11-25 12:00:00", "2026-10-01 12:00:00", NA, "2025-01-01 00:00:00")
+  d <- c(8, 8, 8, 8, NA)
+  expect_equal(source_status(b, d, now), c("ok", "late", "overdue", "unknown", "manual"))
+})
+
+test_that("age reads in words", {
+  now <- as.POSIXct("2026-12-08 12:00:00", tz = "UTC")
+  expect_equal(age_text(c("2026-12-08 11:59:00", "2026-12-08 10:00:00", "2026-12-08 02:00:00", "2026-12-05 12:00:00", NA), now),
+               c("just now", "120 minutes ago", "10 hours ago", "3 days ago", "not recorded"))
+})
+
+src_fixture <- function() data.table::data.table(
+  source_key = c("ea_flood_areas", "nafra2_grid"), label = c("EA flood warning and alert areas", "NaFRA2 flood risk bands on the 100 m grid"),
+  table_name = "t", built_at = c("2026-11-01 00:00:00", "2026-12-01 09:30:00"), source_detail = c("Environment Agency flood areas feed", "NaFRA2 snapshot 2025-11-14"),
+  refresh_days = c(8, NA), row_count = c(4225L, 7000000L), job = c("03", "30"))
+
+test_that("the data as of line names each source, says what it came from and flags an overdue or unrecorded one", {
+  now <- as.POSIXct("2026-12-08 12:00:00", tz = "UTC")
+  txt <- function(x) gsub("\\s+", " ", paste(as.character(x), collapse = " "))
+  o <- txt(data_as_of_ui(src_fixture(), "Overview", now))
+  expect_match(o, "NaFRA2 snapshot 2025-11-14, built 01 Dec 2026", fixed = TRUE)
+  expect_match(o, "(overdue)", fixed = TRUE)                                      # areas built 37 days ago against a promise of 8
+  t <- txt(data_as_of_ui(src_fixture(), "Target Area Summary", now))
+  expect_match(t, "NaFRA2 flood risk bands inside each warning area: not recorded.", fixed = TRUE)
+  expect_null(data_as_of_ui(src_fixture(), "Gauge value", now))                    # a view with no sources shows no line
+  expect_null(data_as_of_ui(NULL, "Overview", now))                                # nothing recorded yet: no line at all
+  expect_null(data_as_of_ui(src_fixture()[0L], "Overview", now))
+})
+
+test_that("the freshness table puts the worst first and says when nothing is recorded", {
+  now <- as.POSIXct("2026-12-08 12:00:00", tz = "UTC")
+  h <- paste(as.character(freshness_table_ui(src_fixture(), now)), collapse = "")
+  expect_lt(regexpr("Overdue", h), regexpr("Rebuilt by hand", h))
+  expect_match(paste(as.character(freshness_table_ui(NULL)), collapse = ""), "No source has been recorded yet")
+})
+
+test_that("the completeness table calls a missing or empty table by name and the gaps list says how many areas have no bands", {
+  cn <- data.table::data.table(label = c("A", "B", "C"), table_name = "t", rows = c(10, 0, NA))
+  h <- paste(as.character(completeness_table_ui(cn)), collapse = "")
+  expect_match(h, "Has rows"); expect_match(h, "Empty"); expect_match(h, "Missing or unreadable")
+  g <- data.table::data.table(area_id = c("X1", "X2"), name = c("Offshore", "Estuary"), kind = c("Flood alert", "Flood warning"))
+  expect_match(paste(as.character(nafra_gaps_ui(g, 4225)), collapse = ""), "2 of 4,225 areas have no NaFRA2 band polygons.", fixed = TRUE)
+  expect_match(paste(as.character(nafra_gaps_ui(g[0L], 4225)), collapse = ""), "Every area has its bands.")
+  expect_match(paste(as.character(nafra_gaps_ui(NULL)), collapse = ""), "could not be read")
+})
