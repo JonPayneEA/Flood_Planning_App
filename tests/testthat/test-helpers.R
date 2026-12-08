@@ -1920,3 +1920,20 @@ test_that("the saved views script keeps its list in local storage and the header
   expect_match(js, "jQuery(document).on('shiny:connected'", fixed = TRUE)
   expect_match(saved_views_css(), ".views-panel", fixed = TRUE)
 })
+
+test_that("the LRF roll-up counts each area once at its highest level, honours the overlap rule and counts potential areas not in force", {
+  lrfs <- data.frame(lrf_id = c("L1", "L2", "L3"), name = c("Alpha", "Beta", "Gamma"), stringsAsFactors = FALSE)
+  links <- data.frame(ea_area_code = c("A1", "A2", "A3", "A3", "A4", "A5"), lrf_id = c("L1", "L1", "L1", "L2", "L2", "L2"), intersection_pct = c(1, 1, 0.5, 0.5, 1, 0.001))
+  f <- data.frame(flood_area_id = c("A1", "A1", "A2", "A3", "A5"), severity_level = c(3L, 2L, 3L, 1L, 2L), description = c("One", "One", "Two", "Three", "Five"),
+                  time_raised = c("2026-12-08 08:00:00", "2026-12-08 09:00:00", "2026-12-08 07:00:00", "2026-12-08 06:00:00", "2026-12-08 05:00:00"), stringsAsFactors = FALSE)
+  pot <- data.frame(ea_area_code = c("A4", "A2", "A9"), worst_rank = c(2L, 3L, 4L), first_day = 1L)
+  r <- lrf_rollup(f, pot, links, lrfs)
+  a <- r[r$lrf_id == "L1", ]; b <- r[r$lrf_id == "L2", ]; g <- r[r$lrf_id == "L3", ]
+  expect_equal(c(a$areas, a$severe, a$warnings, a$alerts, a$potential), c(3L, 1L, 1L, 1L, 0L))     # A1 counts once as a warning, A2 an alert, A3 severe; A2 is in force so not potential
+  expect_equal(c(b$areas, b$severe, b$warnings, b$alerts, b$potential), c(2L, 1L, 0L, 0L, 1L))     # A3 in both forums; A5 under 1% so not in L2; A4 potential
+  expect_equal(c(g$areas, g$severe, g$potential), c(0L, 0L, 0L)); expect_equal(g$worst, "Nothing in force")
+  expect_equal(r$name[1L], "Alpha")                                                              # one severe each: ties broken by warnings
+  x <- lrf_in_force_areas(f, links, "L1")
+  expect_equal(x$level, c("Severe flood warning", "Flood warning", "Flood alert")); expect_equal(x$area, c("Three", "One", "Two"))
+  expect_equal(nrow(lrf_in_force_areas(NULL, links, "L1")), 0L)
+})

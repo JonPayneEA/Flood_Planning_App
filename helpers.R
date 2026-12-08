@@ -2715,7 +2715,8 @@ FRESHNESS_VIEWS <- list(
   `Constituency exposure`  = c("constituency_boundaries", "nafra2_grid"),
   `Constituency situation` = c("constituency_boundaries", "mp_contacts"),
   `Exports`                = c("ea_flood_areas", "nafra2_grid", "mp_contacts"),
-  `Warning history`        = c("ea_flood_areas"))
+  `Warning history`        = c("ea_flood_areas"),
+  `LRF Situation`          = c("lrf_boundaries", "ea_flood_areas"))
 
 # The "data as of" line for one view: each source it draws on, what it came from and when it was built. A source with no row says so. NULL when
 # nothing has been recorded at all (the table is not there yet), so that a deployment that has not run the jobs shows no line, not a wall of "not recorded".
@@ -2742,7 +2743,7 @@ data_as_of_ui <- function(sources, view, now = Sys.time()) {
 FRESHNESS_LABELS <- list(
   ea_flood_areas = "EA flood warning and alert areas", nafra2_grid = "NaFRA2 flood risk bands on the 100 m grid",
   nafra2_bands = "NaFRA2 flood risk bands inside each warning area", constituency_boundaries = "Constituency boundaries",
-  mp_contacts = "MPs and their contact details", named_storms = "Met Office named storms")
+  mp_contacts = "MPs and their contact details", named_storms = "Met Office named storms", lrf_boundaries = "Local Resilience Forum boundaries")
 
 # The Freshness table on the Data health page: one row per recorded source with its age and status, the worst first.
 freshness_table_ui <- function(sources, now = Sys.time()) {
@@ -3215,4 +3216,48 @@ clean_view_name <- function(name, view = "View", max_chars = 60L) {
   x <- trimws(gsub("[[:cntrl:]]", " ", x)); x <- gsub("[[:space:]]+", " ", x)
   if (!nzchar(x)) x <- view
   substr(x, 1L, max_chars)
+}
+
+
+# ---- Local Resilience Forums ---------------------------------------------------------------------------------------------------
+# `links` is fetch_lrf_links() (ea_area_code, lrf_id, lrf_name, intersection_pct): an area belongs to a forum when at least min_pct of it lies inside. `f` is
+# fetch_warnings_in_force() (flood_area_id, severity_level, description, time_raised) and `pot` fetch_potential_area_list() (ea_area_code, worst_rank, first_day).
+# One row per forum: the target areas in it, what is in force by level, and how many more lie under a forecast risk polygon.
+lrf_areas <- function(links, min_pct = get0("TARGET_AREA_MIN_PCT", ifnotfound = 0.01)) {
+  if (is.null(links) || nrow(links) == 0L) return(data.frame(ea_area_code = character(), lrf_id = character(), stringsAsFactors = FALSE))
+  l <- as.data.frame(links, stringsAsFactors = FALSE)
+  l[is.na(l$intersection_pct) | l$intersection_pct >= min_pct, c("ea_area_code", "lrf_id"), drop = FALSE]
+}
+
+lrf_rollup <- function(f, pot, links, lrfs, min_pct = get0("TARGET_AREA_MIN_PCT", ifnotfound = 0.01)) {
+  la <- lrf_areas(links, min_pct)
+  ids <- as.character(lrfs$lrf_id)
+  inf <- if (is.null(f) || nrow(f) == 0L) data.frame(flood_area_id = character(), severity_level = integer(), stringsAsFactors = FALSE) else as.data.frame(f, stringsAsFactors = FALSE)
+  inf <- inf[inf$severity_level %in% 1:3, , drop = FALSE]
+  in_force_codes <- unique(inf$flood_area_id)
+  pt <- if (is.null(pot) || nrow(pot) == 0L) character() else as.character(pot$ea_area_code)
+  out <- data.frame(lrf_id = ids, name = as.character(lrfs$name), areas = 0L, severe = 0L, warnings = 0L, alerts = 0L, potential = 0L, stringsAsFactors = FALSE)
+  for (i in seq_along(ids)) {
+    codes <- unique(la$ea_area_code[la$lrf_id == ids[i]])
+    out$areas[i] <- length(codes)
+    x <- inf[inf$flood_area_id %in% codes, , drop = FALSE]
+    x <- x[order(x$flood_area_id, x$severity_level), , drop = FALSE]; x <- x[!duplicated(x$flood_area_id), , drop = FALSE]   # an area counts once, at its highest level
+    out$severe[i] <- sum(x$severity_level == 1L); out$warnings[i] <- sum(x$severity_level == 2L); out$alerts[i] <- sum(x$severity_level == 3L)
+    out$potential[i] <- length(setdiff(intersect(codes, pt), in_force_codes))
+  }
+  out$worst <- ifelse(out$severe > 0L, "Severe flood warning", ifelse(out$warnings > 0L, "Flood warning", ifelse(out$alerts > 0L, "Flood alert", "Nothing in force")))
+  out[order(-out$severe, -out$warnings, -out$alerts, -out$potential, out$name), , drop = FALSE]
+}
+
+# The target areas in force inside one forum, severest first.
+lrf_in_force_areas <- function(f, links, lrf_id, min_pct = get0("TARGET_AREA_MIN_PCT", ifnotfound = 0.01)) {
+  empty <- data.frame(area = character(), level = character(), since = as.POSIXct(character(), tz = "UTC"), severity = integer(), stringsAsFactors = FALSE)
+  la <- lrf_areas(links, min_pct); codes <- unique(la$ea_area_code[la$lrf_id == lrf_id])
+  if (is.null(f) || nrow(f) == 0L || length(codes) == 0L) return(empty)
+  x <- as.data.frame(f, stringsAsFactors = FALSE); x <- x[x$flood_area_id %in% codes & x$severity_level %in% 1:3, , drop = FALSE]
+  if (nrow(x) == 0L) return(empty)
+  x <- x[order(x$flood_area_id, x$severity_level), , drop = FALSE]; x <- x[!duplicated(x$flood_area_id), , drop = FALSE]
+  o <- data.frame(area = ifelse(is.na(x$description) | !nzchar(x$description), x$flood_area_id, x$description), level = unname(IN_FORCE_LABELS[as.character(x$severity_level)]),
+                  since = as.POSIXct(x$time_raised, tz = "UTC"), severity = as.integer(x$severity_level), stringsAsFactors = FALSE)
+  o[order(o$severity, o$area), , drop = FALSE]
 }
