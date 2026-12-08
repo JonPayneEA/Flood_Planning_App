@@ -1905,3 +1905,18 @@ test_that("job runs: running past the limit is unfinished, and the table shows e
   expect_match(h, "Job 30: Hazard rasters"); expect_match(h, "No run recorded")
   expect_match(as.character(job_runs_ui(NULL, now)), "not there yet")
 })
+
+test_that("saved view names are cleaned, and a tab's value maps to its navigation name", {
+  expect_equal(clean_view_name("  Storm   review \n", "Overview"), "Storm review")
+  expect_equal(clean_view_name("", "Event replay"), "Event replay"); expect_equal(clean_view_name(NULL, "Overview"), "Overview")
+  expect_equal(nchar(clean_view_name(strrep("a", 200), "x")), 60L)
+  expect_equal(view_title("Warning areas"), "Target Areas"); expect_equal(view_title("Event replay"), "Event replay")
+  expect_equal(view_title("Not a tab"), "Not a tab"); expect_equal(view_title(NULL), "Overview")
+})
+
+test_that("the saved views script keeps its list in local storage and the header has the panel", {
+  js <- saved_views_js()
+  expect_match(js, "fgs-views", fixed = TRUE); expect_match(js, "view_saved", fixed = TRUE); expect_match(js, "save_view", fixed = TRUE)
+  expect_match(js, "jQuery(document).on('shiny:connected'", fixed = TRUE)
+  expect_match(saved_views_css(), ".views-panel", fixed = TRUE)
+})

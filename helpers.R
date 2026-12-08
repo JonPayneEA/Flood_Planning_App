@@ -3199,3 +3199,20 @@ job_runs_ui <- function(runs, now = Sys.time()) {
       htmltools::tags$tbody(per_job)),
     htmltools::tags$p(class = "app-caption", sprintf("A run still marked running after %d hours is called Did not finish: it stopped without recording its end.", as.integer(JOB_RUN_STALE_HOURS))))
 }
+
+
+# ---- Saved views ----------------------------------------------------------------------------------------------------------
+# The name a view is shown under in the navigation, for a tab's value: "Warning areas" is shown as "Target Areas". An unknown value is returned as it is.
+view_title <- function(value) {
+  if (is.null(value) || length(value) != 1L || is.na(value) || !nzchar(value)) return("Overview")
+  for (s in APP_SECTIONS) for (v in s$views) if (identical(v$value, value)) return(v$label)
+  as.character(value)
+}
+
+# The name a saved view is kept under: what was typed, trimmed, with control characters removed and cut to 60 characters. Blank falls back to the view's own name.
+clean_view_name <- function(name, view = "View", max_chars = 60L) {
+  x <- if (is.null(name) || length(name) != 1L || is.na(name)) "" else as.character(name)
+  x <- trimws(gsub("[[:cntrl:]]", " ", x)); x <- gsub("[[:space:]]+", " ", x)
+  if (!nzchar(x)) x <- view
+  substr(x, 1L, max_chars)
+}

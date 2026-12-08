@@ -437,6 +437,18 @@ app_masthead <- function() {
               "window.fgsCopyTimer=setTimeout(function(){window.fgsCopy(window.location.origin+window.location.pathname,'Copied app link');},4000);",
               "Shiny.setInputValue('copy_link_click',Date.now(),{priority:'event'});"),
             icon("link"), " Copy link"),
+          tags$span(class = "views-wrap",
+            tags$button(type = "button", id = "views_toggle", class = "btn btn-sm btn-outline-secondary", `aria-expanded` = "false", `aria-controls` = "views_panel",
+                        title = "Save this view under a name, or open one you saved", "Saved views"),
+            tags$div(id = "views_panel", class = "views-panel", role = "region", `aria-label` = "Saved views", hidden = NA,
+              tags$h2("Saved views"),
+              tags$p(class = "app-caption", "A saved view is this page and its filters. It is kept in this browser, on this device, and nobody else sees it."),
+              tags$div(class = "views-save",
+                tags$div(style = "flex:1", tags$label(`for` = "views_name", "Name this view"), tags$input(type = "text", id = "views_name", maxlength = "60", autocomplete = "off")),
+                tags$button(type = "button", id = "views_save", class = "btn btn-sm btn-primary", "Save")),
+              tags$p(class = "views-status", id = "views_status", role = "status", `aria-live` = "polite"),
+              tags$p(class = "app-caption", id = "views_empty", "No saved views yet."),
+              tags$ul(id = "views_list", class = "views-list"))),
           uiOutput("health_badge"),
           tags$button(type = "button", id = "theme_toggle", class = "btn btn-sm btn-outline-secondary theme-toggle", `aria-pressed` = "false",
                       title = "Switch between light and dark mode",
@@ -789,4 +801,76 @@ watchlist_css <- function() r"---(
 .cmp-table tbody th { font-weight: 400; }
 .cmp-baseline { border-top: 4px solid var(--gov-grey); padding-top: var(--sp-3); }
 .page-title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-4); flex-wrap: wrap; }
+)---"
+
+
+# Saved views: named views kept in this browser. Saving asks the app to do what Copy link does (save the view on the server as a short link) and keeps the link
+# under a name in local storage (fgs-views). Opening one follows the link, which restores the tab and its filters. Nothing is shared and nobody else sees the list.
+saved_views_js <- function() r"---(
+(function () {
+  var KEY = 'fgs-views', MAX = 30, mem = null;
+  function load() { try { var a = JSON.parse(localStorage.getItem(KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
+  function list() { return mem !== null ? mem : load(); }
+  function save(a) { mem = a; try { localStorage.setItem(KEY, JSON.stringify(a)); } catch (e) {} }
+  function el(id) { return document.getElementById(id); }
+  function status(t) { var s = el('views_status'); if (s) s.textContent = t || ''; }
+  function when(iso) { try { return new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }); } catch (e) { return ''; } }
+  function render() {
+    var ul = el('views_list'); if (!ul) return;
+    var a = list(); ul.textContent = '';
+    var empty = el('views_empty'); if (empty) empty.hidden = a.length > 0;
+    a.forEach(function (v, i) {
+      var li = document.createElement('li'), link = document.createElement('a'), del = document.createElement('button');
+      link.href = v.u; link.textContent = v.n; link.className = 'views-open';
+      var meta = document.createElement('span'); meta.className = 'views-meta'; meta.textContent = (v.v ? v.v + ', ' : '') + when(v.d);
+      del.type = 'button'; del.className = 'views-del btn btn-sm btn-outline-secondary'; del.textContent = 'Delete'; del.setAttribute('aria-label', 'Delete the saved view ' + v.n); del.dataset.i = String(i);
+      li.appendChild(link); li.appendChild(meta); li.appendChild(del); ul.appendChild(li);
+    });
+  }
+  function setOpen(on) {
+    var p = el('views_panel'), b = el('views_toggle'); if (!p || !b) return;
+    p.hidden = !on; b.setAttribute('aria-expanded', on ? 'true' : 'false');
+    if (on) { render(); var n = el('views_name'); if (n) n.focus(); }
+  }
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest ? e.target : null; if (!t) return;
+    if (t.closest('#views_toggle')) { var p = el('views_panel'); setOpen(p && p.hidden); return; }
+    if (t.closest('#views_save')) {
+      var n = el('views_name'); status('Saving the view');
+      if (window.Shiny && Shiny.setInputValue) Shiny.setInputValue('save_view', { name: n ? n.value : '', t: Date.now() }, { priority: 'event' });
+      return;
+    }
+    var d = t.closest('.views-del');
+    if (d) { var a = list().slice(); a.splice(parseInt(d.dataset.i, 10), 1); save(a); render(); status('Deleted'); return; }
+    if (!t.closest('.views-wrap')) setOpen(false);
+  });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { var p = el('views_panel'); if (p && !p.hidden) { setOpen(false); var b = el('views_toggle'); if (b) b.focus(); } } });
+  function register() {
+    if (!(window.Shiny && Shiny.addCustomMessageHandler) || window.fgsViewsReady) return; window.fgsViewsReady = true;
+    Shiny.addCustomMessageHandler('view_saved', function (m) {
+      var a = list().slice(); a.unshift({ n: m.name, u: m.url, v: m.view || '', d: new Date().toISOString() });
+      save(a.slice(0, MAX)); render(); var n = el('views_name'); if (n) n.value = ''; status('Saved');
+    });
+  }
+  if (window.jQuery) jQuery(document).on('shiny:connected', register);
+  var tries = 0, iv = setInterval(function () { register(); if (window.fgsViewsReady || ++tries > 240) clearInterval(iv); }, 250);
+  render();
+})();
+)---"
+
+saved_views_css <- function() r"---(
+.views-wrap { position: relative; display: inline-block; }
+.views-panel { position: absolute; right: 0; top: calc(100% + 6px); z-index: 1200; width: min(380px, 92vw); background: var(--gov-white, #fff); color: var(--gov-text);
+  border: 2px solid var(--gov-text); padding: var(--sp-3); text-align: left; box-shadow: 0 4px 14px rgba(0,0,0,.25); }
+.views-panel[hidden] { display: none; }
+.views-panel h2 { font-size: 19px; margin: 0 0 var(--sp-2); }
+.views-save { display: flex; gap: 8px; align-items: flex-end; margin-bottom: var(--sp-2); }
+.views-save label { display: block; font-weight: 700; font-size: 16px; }
+.views-save input { width: 100%; font: inherit; padding: 4px 8px; border: 2px solid var(--gov-text); }
+.views-list { list-style: none; margin: 0; padding: 0; max-height: 300px; overflow: auto; }
+.views-list li { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; padding: 6px 0; border-top: 1px solid var(--gov-border); align-items: center; }
+.views-list .views-meta { grid-column: 1; font-size: 14px; color: var(--gov-secondary); }
+.views-list .views-del { grid-column: 2; grid-row: 1 / span 2; color: var(--gov-text); background: var(--gov-white, #fff); border: 2px solid var(--gov-text); }
+.views-list .views-del:hover { background: var(--gov-grey); }
+.views-status { min-height: 1.4em; font-size: 15px; color: var(--gov-secondary); margin: 0; }
 )---"
