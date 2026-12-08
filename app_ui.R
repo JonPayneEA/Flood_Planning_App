@@ -837,16 +837,12 @@ make_situation_tab <- function() tags$div(
 make_lrf_tab <- function() tags$div(
   class = "lrf-page",
   tags$h1(class = "app-title", "LRF Situation"),
-  tags$p(class = "app-lead", "The current flood situation for each Local Resilience Forum (LRF)."),
-  tags$div(class = "alert alert-secondary", role = "status",
-           tags$strong("Not available yet. "),
-           "This page is a placeholder. The LRF data have not been added to the pipeline, so nothing is shown here."),
-  tags$h2("What it needs"),
-  tags$ul(
-    tags$li("The boundary of each LRF."),
-    tags$li("A link from each LRF to the Target Areas, and so to the warnings and alerts in force, that lie inside it."),
-    tags$li("Any LRF-level information the page should carry, such as contacts, once it is agreed what it should hold.")),
-  tags$p(class = "app-caption", "Until then, the Overview and the Constituency Situation pages carry the current situation.")
+  tags$p(class = "app-lead", "The current flood situation for each Local Resilience Forum (LRF) in England: the target areas in force, and how many more lie under a forecast risk polygon."),
+  uiOutput("lrf_note"),
+  leaflet::leafletOutput("lrf_map", height = "460px"),
+  tags$h2("Forums"),
+  DT::dataTableOutput("lrf_table"),
+  uiOutput("lrf_detail")
 )
 
 

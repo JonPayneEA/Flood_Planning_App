@@ -1581,6 +1581,61 @@ server <- function(input, output, session) {
   })
 
   # ---------------------------------------------------------------------------
+  # LRF Situation. Each Local Resilience Forum with what is in force inside it now and how many more target areas lie under a forecast risk polygon. The forums
+  # and their link to the target areas come from job 41; until it has run the page says so.
+  # ---------------------------------------------------------------------------
+  lrf_open <- reactive(identical(input$main_tabs, "LRF Situation"))
+  lrf_shapes <- reactive({ req(lrf_open()); tryCatch(fetch_lrf_shapes(), error = function(e) NULL) })
+  lrf_links  <- reactive({ req(lrf_open()); tryCatch(as.data.table(fetch_lrf_links()), error = function(e) NULL) })
+  lrf_roll <- reactive({
+    req(lrf_open()); data_version()
+    sh <- lrf_shapes(); lk <- lrf_links(); req(!is.null(sh), !is.null(lk))
+    cur <- current_statement()
+    pot <- if (is.null(cur)) NULL else tryCatch(fetch_potential_area_list(as.integer(cur$statement_id), 2L), error = function(e) NULL)
+    lrf_rollup(inforce_rv(), pot, lk, sf::st_drop_geometry(sh))
+  })
+
+  output$lrf_note <- renderUI({
+    req(lrf_open())
+    if (is.null(lrf_shapes()) || is.null(lrf_links()))
+      return(tags$div(class = "alert alert-secondary", role = "status", tags$strong("Not available yet. "),
+                      "The Local Resilience Forum boundaries are not in the warehouse. Run job 41 (load LRF boundaries); this page fills in when it has."))
+    tagList(
+      tags$p(class = "app-caption", "A target area is counted in a forum when at least 1% of it lies inside, so an area on a border counts in both forums. Potential means a target area not yet in force that lies under a forecast risk polygon of Low or above in the latest statement."),
+      uiOutput("lrf_kpis"))
+  })
+  output$lrf_kpis <- renderUI({
+    r <- lrf_roll(); n <- function(v) formatC(sum(v), format = "d", big.mark = ",")
+    tags$p(class = "app-caption", sprintf("%s of %s forums have something in force: %s severe flood warnings, %s flood warnings and %s flood alerts in all (an area on a border counts in each forum it lies in).",
+                                          sum(r$worst != "Nothing in force"), nrow(r), n(r$severe), n(r$warnings), n(r$alerts)))
+  })
+
+  output$lrf_map <- leaflet::renderLeaflet({
+    m <- leaflet::setView(leaflet::addProviderTiles(leaflet::leaflet(), leaflet::providers$OpenStreetMap), lng = -1.5, lat = 52.8, zoom = 6)
+    sh <- lrf_shapes(); req(!is.null(sh)); r <- lrf_roll(); req(nrow(r) > 0L)
+    k <- match(sh$lrf_id, r$lrf_id)
+    col <- ifelse(r$worst[k] == "Nothing in force", "#B1B4B6", unname(ISSUED_COLOURS[r$worst[k]]))
+    pop <- sprintf("<strong>%s</strong><br>%s<br>%d severe, %d warnings, %d alerts in force; %d potential", htmltools::htmlEscape(r$name[k]), r$worst[k], r$severe[k], r$warnings[k], r$alerts[k], r$potential[k])
+    leaflet::addPolygons(m, data = sh, group = "lrf", layerId = ~lrf_id, color = "#0B0C0C", weight = 1.5, fillColor = col, fillOpacity = 0.55, popup = pop,
+                         highlightOptions = leaflet::highlightOptions(weight = 3, bringToFront = TRUE))
+  })
+
+  output$lrf_table <- DT::renderDataTable({
+    r <- lrf_roll()
+    tbl <- data.table(`Local Resilience Forum` = r$name, `Target areas` = r$areas, `Severe flood warnings` = r$severe, `Flood warnings` = r$warnings, `Flood alerts` = r$alerts,
+                      `Potential (not in force)` = r$potential, `Highest in force` = r$worst)
+    DT::datatable(tbl, rownames = FALSE, selection = "single", options = list(pageLength = 40, dom = "tip", scrollX = TRUE, order = list()))
+  })
+  output$lrf_detail <- renderUI({
+    row <- input$lrf_table_rows_selected; req(row); r <- lrf_roll(); req(row <= nrow(r))
+    x <- lrf_in_force_areas(inforce_rv(), lrf_links(), r$lrf_id[row])
+    tagList(tags$h2(r$name[row]),
+      if (nrow(x) == 0L) tags$p("Nothing is in force in this forum.")
+      else tags$table(class = "table table-sm", tags$thead(tags$tr(tags$th("Level"), tags$th("Target area"), tags$th("In force since (UTC)"))),
+        tags$tbody(lapply(seq_len(nrow(x)), function(i) tags$tr(tags$td(x$level[i]), tags$td(x$area[i]), tags$td(if (is.na(x$since[i])) "" else format(x$since[i], "%d %b %H:%M")))))))
+  })
+
+  # ---------------------------------------------------------------------------
   # Event replay. One constituency, a named storm or a custom window, stepped every six hours. The warnings are the episodes the pipeline kept; the forecast is
   # the newest statement issued at or before each step, read from the intersections the pipeline keeps for every statement.
   # ---------------------------------------------------------------------------

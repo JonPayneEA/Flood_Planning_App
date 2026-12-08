@@ -1399,6 +1399,20 @@ fetch_data_sources <- function() {
     source_detail = c("Environment Agency flood areas feed", "UK Parliament members API", "ONS constituency boundaries (generalised)", "NaFRA2 snapshot 2025-11-14", "NaFRA2 snapshot 2025-11-14", "Met Office UK Storm Centre"),
     refresh_days = c(8, 8, 100, NA, NA, 8), row_count = c(4225L, 650L, 650L, 7300000L, 15174L, 96L), job = c("03", "04", "05", "30", "39", "40"))
 }
+# Demo forums: the demo flood areas dealt into six groups by where they lie, each forum's shape the hull of its areas.
+demo_lrfs <- function() demo_memo("lrfs", {
+  a <- demo_ea_areas(); xy <- sf::st_coordinates(sf::st_centroid(a$geom4326))
+  col <- findInterval(xy[, 1], stats::quantile(xy[, 1], c(1/3, 2/3)))
+  row <- findInterval(xy[, 2], stats::quantile(xy[, 2], 1/2))
+  grp <- col * 2L + row + 1L
+  ids <- sprintf("DEMO-LRF-%d", 1:6); nms <- sprintf("Demo %s Forum", c("South West", "North West", "South Central", "North Central", "South East", "North East"))
+  shapes <- do.call(c, lapply(1:6, function(k) sf::st_convex_hull(sf::st_union(sf::st_geometry(a$geom4326)[grp == k]))))
+  list(links = data.table(ea_area_code = a$table$ea_area_code, lrf_id = ids[grp], lrf_name = nms[grp], intersection_pct = 1),
+       shapes = sf::st_sf(lrf_id = ids, name = nms, geometry = shapes, crs = 4326))
+})
+fetch_lrf_links <- function() demo_lrfs()$links
+fetch_lrf_shapes <- function() demo_lrfs()$shapes
+
 fetch_job_runs <- function() {
   at <- function(h) format(Sys.time() - h * 3600, "%Y-%m-%d %H:%M:%S")
   data.table(run_id = c("35_demo3", "34_demo2", "30_demo1", "33_demo1", "39_demo1", "39_demo0", "35_demo0"), job = c("35", "34", "30", "33", "39", "39", "35"),
