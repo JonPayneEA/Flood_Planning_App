@@ -1691,7 +1691,7 @@ test_that("a source is up to date, late or overdue by its refresh interval, and 
 test_that("age reads in words", {
   now <- as.POSIXct("2026-12-08 12:00:00", tz = "UTC")
   expect_equal(age_text(c("2026-12-08 11:59:00", "2026-12-08 10:00:00", "2026-12-08 02:00:00", "2026-12-05 12:00:00", NA), now),
-               c("just now", "120 minutes ago", "10 hours ago", "3 days ago", "not recorded"))
+               c("just now", "2 hours ago", "10 hours ago", "3 days ago", "not recorded"))
 })
 
 src_fixture <- function() data.table::data.table(
