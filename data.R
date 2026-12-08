@@ -1686,6 +1686,42 @@ fetch_situation_for_statement <- function(statement_id, issued_at = NA) {  # POC
 }
 
 
+# -----------------------------------------------------------------------------
+# fetch_data_sources(): one row per source the jobs have recorded (source_key, label, table_name, built_at, source_detail, refresh_days, row_count, job).
+#   The "data as of" notes and the Data health page read it. NULL when the table does not exist yet (nothing has been recorded): the caller carries on.
+# fetch_table_counts(): the rows in each table the Data health page reports on (table, rows), NA for one that is missing or unreadable.
+# fetch_nafra_gaps(): the warning and alert areas with no NaFRA2 band polygons (area_id, name, kind), after job 39.
+# -----------------------------------------------------------------------------
+
+fetch_data_sources <- function() {
+  db_query(sprintf("SELECT source_key, label, table_name, built_at, source_detail, refresh_days, row_count, job FROM %s", TBL_DATA_SOURCES))
+}
+
+HEALTH_COUNT_TABLES <- function() c(
+  `Flood warning areas` = TBL_EA_FWA, `Flood alert areas` = TBL_EA_FAA, `Warnings in force now` = TBL_FLOOD_WARN_CURRENT,
+  `Constituencies` = TBL_CONSTITUENCIES, `MPs` = TBL_MP_CONTACTS, `NaFRA2 area and band rows` = TBL_AREA_NAFRA,
+  `Area exposure rows` = TBL_AREA_EXPOSURE, `Critical sites in areas` = TBL_AREA_SITES)
+
+fetch_table_counts <- function() {
+  tb <- HEALTH_COUNT_TABLES()
+  n <- vapply(tb, function(t) tryCatch(as.numeric(db_query(sprintf("SELECT COUNT(*) AS n FROM %s", t))$n[1L]), error = function(e) NA_real_), numeric(1))
+  data.table(label = names(tb), table_name = unname(tb), rows = unname(n))
+}
+
+fetch_nafra_gaps <- function() {
+  db_query(sprintf("
+    SELECT a.ea_area_code AS area_id, a.ea_area_name AS name, a.kind
+    FROM (
+      SELECT ea_area_code, ea_area_name, 'Flood warning' AS kind FROM %s
+      UNION ALL
+      SELECT ea_area_code, ea_area_name, 'Flood alert' AS kind FROM %s
+    ) a
+    LEFT ANTI JOIN (SELECT DISTINCT area_id FROM %s) b ON b.area_id = a.ea_area_code
+    ORDER BY a.kind, a.ea_area_name
+  ", TBL_EA_FWA, TBL_EA_FAA, TBL_AREA_NAFRA))
+}
+
+
 # =============================================================================
 # QUERY CACHE
 #
@@ -1799,6 +1835,9 @@ fetch_coverage_summary             <- with_cache(fetch_coverage_summary,        
 fetch_coverage_warnings            <- with_cache(fetch_coverage_warnings,            "cov_warnings", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_coverage_detail              <- with_cache(fetch_coverage_detail,              "cov_detail", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_coverage_span                <- with_cache(fetch_coverage_span,                "cov_span", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
+fetch_data_sources                 <- with_cache(fetch_data_sources,                 "data_sources", ttl = min(CACHE_TTL_SECONDS, 300))
+fetch_table_counts                 <- with_cache(fetch_table_counts,                 "table_counts", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
+fetch_nafra_gaps                   <- with_cache(fetch_nafra_gaps,                   "nafra_gaps", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_area_exposure                <- with_cache(fetch_area_exposure,                "area_exposure", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_area_shape                   <- with_cache(fetch_area_shape,                   "area_shape", group = "geometry")
 fetch_area_constituency_links      <- with_cache(fetch_area_constituency_links,      "area_cons_links", ttl = max(CACHE_TTL_SECONDS, 0) * 6)

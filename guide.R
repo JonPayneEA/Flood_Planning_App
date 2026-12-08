@@ -48,12 +48,12 @@ GUIDE_TABLES <- data.frame(
             "ea_area_constituency_lookup", "mp_contact_details",
             "fgs_constituency_changes", "fgs_changes_log", "constituency_flood_situation", "mp_briefing_drafts",
             "fgs_constituency_exposure", "pipeline_health", "ea_warning_episodes",
-            "ea_rt_measure_register", "ea_rt_readings_all", "ea_rt_readings_bronze", "ea_warning_fgs_coverage", "ea_rt_measures_mapped", "ea_rt_latest", "flood_warnings_current", "ea_fw_threshold_gauge_links", "ea_area_exposure", "ea_area_overlaps", "ea_area_coverage", "constituency_flood_exposure", "exposure_grid_100m", "ea_area_sites", "ea_area_geographies", "constituency_sites", "rfg_updates", "rfg_polygons", "rfg_polygon_exposure", "rfg_polygon_constituencies", "rfg_polygon_areas", "rfg_polygon_sites", "economics_assumptions", "rfg_checks", "ea_area_nafra_bands"),
-  notebook = c("01", "01", "07", "07", "03", "03", "05", "06", "04", "18", "18", "19", "20", "21", "22", "25", "09", "23", "10", "26", "16", "23", "11", "28", "35", "35", "35", "35", "34", "35", "35", "35", "36", "36", "37", "37", "37", "37", "38", "36", "39"),
+            "ea_rt_measure_register", "ea_rt_readings_all", "ea_rt_readings_bronze", "ea_warning_fgs_coverage", "ea_rt_measures_mapped", "ea_rt_latest", "flood_warnings_current", "ea_fw_threshold_gauge_links", "ea_area_exposure", "ea_area_overlaps", "ea_area_coverage", "constituency_flood_exposure", "exposure_grid_100m", "ea_area_sites", "ea_area_geographies", "constituency_sites", "rfg_updates", "rfg_polygons", "rfg_polygon_exposure", "rfg_polygon_constituencies", "rfg_polygon_areas", "rfg_polygon_sites", "economics_assumptions", "rfg_checks", "ea_area_nafra_bands", "data_sources"),
+  notebook = c("01", "01", "07", "07", "03", "03", "05", "06", "04", "18", "18", "19", "20", "21", "22", "25", "09", "23", "10", "26", "16", "23", "11", "28", "35", "35", "35", "35", "34", "35", "35", "35", "36", "36", "37", "37", "37", "37", "38", "36", "39", "30, 39"),
   refresh = c("Each FGS issue or amendment", "Each FGS issue or amendment", "Each FGS issue", "Each FGS issue",
               "Weekly", "Weekly", "Quarterly, or after an election", "Weekly and quarterly", "Weekly",
               "Every poll", "Every poll", "Every poll", "Every poll", "Daily", "Every poll", "Every poll",
-              "Weekly", "Every 15 minutes", "Daily", "Daily", "When the mapping file changes", "Every 15 minutes", "Every poll", "Manual, when the mapping or thresholds change", "Manual, when the hazard maps or address points change", "Manual, with the table above", "Manual, with the table above", "Manual, with the table above", "Manual, after notebooks 30 to 33", "Manual, with the table above", "Manual, with the table above", "Manual, with the table above", "Every poll, all day", "Every poll, all day", "When an update is stored", "When an update is stored", "When an update is stored", "When an update is stored", "By hand; job 38 only adds missing rows", "Every poll, all day", "Weekly, when the flood areas change"),
+              "Weekly", "Every 15 minutes", "Daily", "Daily", "When the mapping file changes", "Every 15 minutes", "Every poll", "Manual, when the mapping or thresholds change", "Manual, when the hazard maps or address points change", "Manual, with the table above", "Manual, with the table above", "Manual, with the table above", "Manual, after notebooks 30 to 33", "Manual, with the table above", "Manual, with the table above", "Manual, with the table above", "Every poll, all day", "Every poll, all day", "When an update is stored", "When an update is stored", "When an update is stored", "When an update is stored", "By hand; job 38 only adds missing rows", "Every poll, all day", "Weekly, when the flood areas change", "When each job finishes"),
   holds = c("One row per statement: the headline and the forecast text.",
             "One row per risk polygon, flood source and day, with impact, likelihood and risk level.",
             "Each FGS shape that overlaps an EA flood warning or alert area.",
@@ -94,7 +94,7 @@ GUIDE_TABLES <- data.frame(
             "The critical sites inside each polygon, with their rivers and sea band. Restricted schema.",
             "The probability of each flood band and the damage per household per flood event, each low, central and high, behind the indicative expected annual damage. The damage figures are set by hand.",
             "One row, overwritten every run: when the polling job last checked the rapid flood guidance feed and how the run ended. It shows a quiet feed from a stopped poll.",
-            "The NaFRA2 rivers and sea band polygons clipped to each flood warning and alert area, one row per area and band, as GeoJSON. Rivers and sea only. An area with no row has no band inside it. Open data: no addresses."),
+            "The NaFRA2 rivers and sea band polygons clipped to each flood warning and alert area, one row per area and band, as GeoJSON. Rivers and sea only. An area with no row has no band inside it. Open data: no addresses.", "What each build of the data came from and when it finished: one row per source (the EA flood areas, MPs, constituency boundaries, the NaFRA2 grid and bands, the named storms), with the snapshot it was built from and how often it should refresh. It feeds the data as of line on each view and the Data health page. Open data."),
   stringsAsFactors = FALSE
 )
 
@@ -671,7 +671,7 @@ guide_products <- function(s) {
     list(
       id = "health", title = "Pipeline status and the banners", where = "Header",
       answers = "Can I trust what I am looking at?",
-      tables = c("pipeline_health"),
+      tables = c("pipeline_health", "data_sources"),
       steps = c(
         "The pipeline writes one row per check of its own outputs, and an overall row. Each check reads ok, info, warn or fail. Info is worth knowing and is not a problem.",
         sprintf("The checks are: the age of the newest statement (warn after %s hours, fail after %s); the age of the situation table, which proves the polling chain ran (%s hours); the age of the warnings ingest (%s hours); MP details (warn after %s days, fail after %s); and whether the statements are all intersected, whether warnings match a constituency, and whether MPs match.",
@@ -679,7 +679,8 @@ guide_products <- function(s) {
                 paste(th$health_warnings, collapse = " and "), th$health_mp[1], th$health_mp[2]),
         sprintf("A further check watches the live river and sea readings the pipeline keeps for every site. It warns when the newest reading is over %s hour old, and it never fails, because a stale feed is usually a bad spell at the Environment Agency and must not fail the run that carries the forecast and warnings alerts.", th$health_live),
         sprintf("Two completeness checks fail if there are fewer than %s constituencies or fewer than %s MPs.", th$min_constituencies, th$min_mps),
-        "The badge in the header shows the overall result. Click it for every check."
+        "The badge in the header shows the overall result. Click it for every check.",
+        "Under the tabs, a Data as of line says which data the open view is built from and when it was built, for example the NaFRA2 snapshot behind the flood risk bands. A source that should refresh on a schedule is marked late or overdue. The Data health page, under Help, lists every recorded source with its age, counts the rows in each table the views read, and names the areas with no NaFRA2 bands."
       ),
       read = c(
         sprintf("The red or amber banner appears when a check is failing or needs attention. It also appears when the health table has not updated for %s hours, which means the pipeline may have stopped: nothing ran, so nothing failed.", s$stale_hours),

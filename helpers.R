@@ -2681,3 +2681,117 @@ add_nafra_bands <- function(m, bands) {
   }
   m
 }
+
+
+# ---- Data sources: how old is what is shown --------------------------------------------------------------------------------
+# The jobs record what each build came from and when it finished in data_sources (source_key, label, table_name, built_at, source_detail,
+# refresh_days, row_count, job). refresh_days is how often the source should refresh; it is empty for a source rebuilt by hand, which is never
+# called overdue because nobody promised a date.
+
+SOURCE_STATUS_LABELS <- c(ok = "Up to date", late = "Late", overdue = "Overdue", manual = "Rebuilt by hand", unknown = "Not recorded")
+
+# up to the interval: ok. Up to twice the interval: late. Beyond that: overdue.
+source_status <- function(built_at, refresh_days, now = Sys.time()) {
+  built <- parse_utc(built_at)
+  days <- suppressWarnings(as.numeric(refresh_days))
+  age <- as.numeric(difftime(now, built, units = "days"))
+  ifelse(is.na(built), "unknown", ifelse(is.na(days) | days <= 0, "manual", ifelse(age <= days, "ok", ifelse(age <= 2 * days, "late", "overdue"))))
+}
+
+# "3 days ago", "5 hours ago", "just now": the age of a build in words.
+age_text <- function(built_at, now = Sys.time()) {
+  built <- parse_utc(built_at)
+  mins <- as.numeric(difftime(now, built, units = "mins"))
+  ifelse(is.na(mins), "not recorded", ifelse(mins < 2, "just now", ifelse(mins < 120, sprintf("%.0f minutes ago", mins),
+         ifelse(mins < 48 * 60, sprintf("%.0f hours ago", mins / 60), sprintf("%.0f days ago", mins / 1440)))))
+}
+
+# The sources each view draws on, by the tab's value. A view not listed shows no note.
+FRESHNESS_VIEWS <- list(
+  `Overview`               = c("ea_flood_areas", "nafra2_grid"),
+  `Target Area Summary`    = c("ea_flood_areas", "nafra2_bands", "nafra2_grid"),
+  `Warning areas`          = c("ea_flood_areas", "nafra2_grid"),
+  `Target Area`            = c("ea_flood_areas", "nafra2_bands", "nafra2_grid"),
+  `Constituency exposure`  = c("constituency_boundaries", "nafra2_grid"),
+  `Constituency situation` = c("constituency_boundaries", "mp_contacts"),
+  `Exports`                = c("ea_flood_areas", "nafra2_grid", "mp_contacts"),
+  `Warning history`        = c("ea_flood_areas"))
+
+# The "data as of" line for one view: each source it draws on, what it came from and when it was built. A source with no row says so. NULL when
+# nothing has been recorded at all (the table is not there yet), so that a deployment that has not run the jobs shows no line, not a wall of "not recorded".
+data_as_of_ui <- function(sources, view, now = Sys.time()) {
+  keys <- FRESHNESS_VIEWS[[view]]
+  if (is.null(keys) || is.null(sources) || nrow(sources) == 0L) return(NULL)
+  s <- as.data.frame(sources, stringsAsFactors = FALSE)
+  items <- lapply(keys, function(k) {
+    r <- s[s$source_key == k, , drop = FALSE]
+    esc <- htmltools::htmlEscape
+    if (nrow(r) == 0L) return(htmltools::tags$span(class = "dao-item dao-unknown", sprintf("%s: not recorded.", FRESHNESS_LABELS[[k]] %||% k)))
+    st <- source_status(r$built_at[1L], r$refresh_days[1L], now)
+    built <- format(parse_utc(r$built_at[1L]), "%d %b %Y")
+    detail <- if (is.na(r$source_detail[1L]) || !nzchar(r$source_detail[1L])) "" else paste0(esc(r$source_detail[1L]), ", ")
+    flag <- if (st %in% c("late", "overdue")) paste0(" <span class=\"dao-flag\">(", tolower(SOURCE_STATUS_LABELS[[st]]), ")</span>") else ""
+    # One piece of text per item: separate children are written on separate lines, which shows as a space before the full stop.
+    htmltools::tags$span(class = paste("dao-item", paste0("dao-", st)),
+      htmltools::HTML(sprintf("<b>%s:</b> %sbuilt %s%s.", esc(r$label[1L]), detail, built, flag)))
+  })
+  htmltools::tags$p(class = "data-as-of", role = "note", htmltools::tags$span(class = "dao-lead", "Data as of: "), items)
+}
+
+# The names shown when a source has no row yet.
+FRESHNESS_LABELS <- list(
+  ea_flood_areas = "EA flood warning and alert areas", nafra2_grid = "NaFRA2 flood risk bands on the 100 m grid",
+  nafra2_bands = "NaFRA2 flood risk bands inside each warning area", constituency_boundaries = "Constituency boundaries",
+  mp_contacts = "MPs and their contact details", named_storms = "Met Office named storms")
+
+# The Freshness table on the Data health page: one row per recorded source with its age and status, the worst first.
+freshness_table_ui <- function(sources, now = Sys.time()) {
+  if (is.null(sources) || nrow(sources) == 0L) {
+    return(htmltools::tags$p(class = "text-muted", "No source has been recorded yet. Each job records its build when it finishes, so this fills in as the jobs run."))
+  }
+  s <- as.data.frame(sources, stringsAsFactors = FALSE)
+  s$status <- source_status(s$built_at, s$refresh_days, now)
+  s <- s[order(match(s$status, c("overdue", "late", "unknown", "manual", "ok")), s$label), , drop = FALSE]
+  htmltools::tags$table(class = "table table-sm dh-table",
+    htmltools::tags$thead(htmltools::tags$tr(htmltools::tags$th("Source"), htmltools::tags$th("What it came from"), htmltools::tags$th("Built"), htmltools::tags$th("Age"),
+                                             htmltools::tags$th("Should refresh"), htmltools::tags$th(class = "n", "Rows"), htmltools::tags$th("Status"))),
+    htmltools::tags$tbody(lapply(seq_len(nrow(s)), function(i) htmltools::tags$tr(
+      htmltools::tags$td(s$label[i]), htmltools::tags$td(if (is.na(s$source_detail[i])) "" else s$source_detail[i]),
+      htmltools::tags$td(format(parse_utc(s$built_at[i]), "%d %b %Y %H:%M")), htmltools::tags$td(age_text(s$built_at[i], now)),
+      htmltools::tags$td(if (is.na(s$refresh_days[i])) "By hand" else sprintf("every %s days", format(s$refresh_days[i], trim = TRUE))),
+      htmltools::tags$td(class = "n", if (is.na(s$row_count[i])) "" else formatC(as.numeric(s$row_count[i]), format = "d", big.mark = ",")),
+      htmltools::tags$td(htmltools::tags$span(class = paste("health-badge", paste0("health-", c(ok = "ok", late = "warn", overdue = "fail", manual = "info", unknown = "info")[[s$status[i]]])),
+                                              htmltools::tags$span(class = "dot"), SOURCE_STATUS_LABELS[[s$status[i]]]))))))
+}
+
+# The Completeness part of the Data health page. `counts` is fetch_table_counts() (label, table_name, rows); NA rows means missing or unreadable.
+completeness_table_ui <- function(counts) {
+  if (is.null(counts) || nrow(counts) == 0L) return(htmltools::tags$p(class = "text-muted", "The table counts could not be read."))
+  cn <- as.data.frame(counts, stringsAsFactors = FALSE)
+  htmltools::tags$table(class = "table table-sm dh-table",
+    htmltools::tags$thead(htmltools::tags$tr(htmltools::tags$th("Table"), htmltools::tags$th(class = "n", "Rows"), htmltools::tags$th("Status"))),
+    htmltools::tags$tbody(lapply(seq_len(nrow(cn)), function(i) {
+      miss <- is.na(cn$rows[i]); empty <- !miss && cn$rows[i] == 0
+      cls <- if (miss || empty) "fail" else "ok"
+      htmltools::tags$tr(htmltools::tags$td(cn$label[i]),
+        htmltools::tags$td(class = "n", if (miss) "" else formatC(cn$rows[i], format = "d", big.mark = ",")),
+        htmltools::tags$td(htmltools::tags$span(class = paste("health-badge", paste0("health-", cls)), htmltools::tags$span(class = "dot"),
+                                                if (miss) "Missing or unreadable" else if (empty) "Empty" else "Has rows")))
+    })))
+}
+
+# The sentence and the list of areas with no NaFRA2 band polygons. `gaps` is fetch_nafra_gaps(); `total` the number of areas (warning plus alert). NULL gaps: not readable.
+nafra_gaps_ui <- function(gaps, total = NA_real_) {
+  if (is.null(gaps)) return(htmltools::tags$p(class = "text-muted", "The NaFRA2 band table could not be read, so the areas without bands are not known."))
+  n <- nrow(gaps)
+  lead <- if (is.na(total)) sprintf("%s area%s with no NaFRA2 band polygons.", format(n, big.mark = ","), if (n == 1L) "" else "s")
+          else sprintf("%s of %s areas have no NaFRA2 band polygons.", format(n, big.mark = ","), format(total, big.mark = ","))
+  if (n == 0L) return(htmltools::tags$p(lead, " Every area has its bands."))
+  g <- as.data.frame(gaps, stringsAsFactors = FALSE)
+  htmltools::tagList(
+    htmltools::tags$p(lead, " A target area with none is drawn as 100 m squares, and the page says so. The usual cause is an area with no flood risk band inside it, such as one wholly offshore or outside England. A boundary the clip could not handle is the other."),
+    htmltools::tags$table(class = "table table-sm dh-table",
+      htmltools::tags$thead(htmltools::tags$tr(htmltools::tags$th("Area"), htmltools::tags$th("Kind"), htmltools::tags$th("Code"))),
+      htmltools::tags$tbody(lapply(seq_len(min(n, 200L)), function(i) htmltools::tags$tr(htmltools::tags$td(g$name[i]), htmltools::tags$td(g$kind[i]), htmltools::tags$td(htmltools::tags$code(g$area_id[i])))))),
+    if (n > 200L) htmltools::tags$p(class = "app-caption", sprintf("The first 200 of %d.", n)))
+}

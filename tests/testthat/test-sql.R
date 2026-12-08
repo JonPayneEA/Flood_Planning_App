@@ -195,3 +195,22 @@ test_that("the rain gauge query reads the mapped view, falls back to the registe
   d$db_query <- function(sql) stop("[TABLE_OR_VIEW_NOT_FOUND] table or view `cat`.`sch`.`ea_rt_latest` cannot be found")
   expect_error(d$fetch_rain_gauges(), "ea_rt_latest")                         # a missing latest table is a gap, not a fallback
 })
+
+test_that("the data health queries read the right tables, and the gaps query is an anti join on the bands table", {
+  d <- load_data_layer()
+  d$fetch_data_sources(); d$fetch_nafra_gaps()
+  expect_match(d$captured[1L], "data_sources", fixed = TRUE)
+  expect_match(d$captured[2L], "LEFT ANTI JOIN", fixed = TRUE)
+  expect_match(d$captured[2L], "ea_area_nafra_bands", fixed = TRUE)
+  expect_match(d$captured[2L], "ea_flood_warning_areas", fixed = TRUE)
+  expect_match(d$captured[2L], "ea_flood_alert_areas", fixed = TRUE)
+})
+
+test_that("the table counts read each table once and a table that fails is NA, not an error", {
+  d <- load_data_layer()
+  n <- 0L
+  d$db_query <- function(sql) { n <<- n + 1L; if (n == 3L) stop("TABLE_OR_VIEW_NOT_FOUND") else data.table::data.table(n = 7) }
+  r <- d$fetch_table_counts()
+  expect_equal(nrow(r), length(d$HEALTH_COUNT_TABLES()))
+  expect_true(is.na(r$rows[3L])); expect_equal(r$rows[1L], 7)
+})

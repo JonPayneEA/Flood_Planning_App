@@ -932,6 +932,7 @@ server <- function(input, output, session) {
   briefing_rv  <- reactiveVal(NULL)
   exposure_rv  <- reactiveVal(NULL)
   history_rv   <- reactiveVal(NULL)
+  sources_rv   <- reactiveVal(NULL)     # data_sources: what each build came from and when; NULL until a job has recorded one (read quietly, so an absent table raises no gap banner)
   exposure_scoped <- reactive({
     e <- exposure_rv()
     if (is.null(e)) NULL else e[in_nations(constituency_id, nation_codes())]
@@ -944,6 +945,7 @@ server <- function(input, output, session) {
     briefing_rv(safe_fetch(fetch_briefing_drafts))
     exposure_rv(safe_fetch(fetch_exposure, 12L))
     history_rv(safe_fetch(fetch_warning_history))
+    sources_rv(tryCatch(fetch_data_sources(), error = function(e) NULL))
   }
 
   load_products()
@@ -1424,6 +1426,31 @@ server <- function(input, output, session) {
     )
   })
 
+
+  # ---------------------------------------------------------------------------
+  # "Data as of": which data the open view is built from, and how old it is (from data_sources), and the Data health page.
+  # ---------------------------------------------------------------------------
+
+  output$data_as_of <- renderUI({
+    invalidateLater(300000, session)
+    data_as_of_ui(sources_rv(), if (is.null(input$main_tabs)) "Overview" else input$main_tabs)
+  })
+
+  dh_started <- reactiveVal(FALSE)
+  observeEvent(input$main_tabs, if (identical(input$main_tabs, "Data health")) dh_started(TRUE), ignoreNULL = TRUE)
+  dh_counts_data <- reactive({
+    req(dh_started()); data_version()
+    tryCatch(fetch_table_counts(), error = function(e) NULL)
+  })
+  output$dh_freshness <- renderUI(freshness_table_ui(sources_rv()))
+  output$dh_counts    <- renderUI(completeness_table_ui(dh_counts_data()))
+  output$dh_gaps <- renderUI({
+    req(dh_started()); data_version()
+    g <- tryCatch(fetch_nafra_gaps(), error = function(e) NULL)
+    cn <- dh_counts_data()
+    total <- if (is.null(cn)) NA_real_ else sum(cn$rows[cn$label %in% c("Flood warning areas", "Flood alert areas")], na.rm = TRUE)
+    nafra_gaps_ui(g, if (is.na(total) || total == 0) NA_real_ else total)
+  })
 
   # ---------------------------------------------------------------------------
   # Pipeline health badge (job 22).

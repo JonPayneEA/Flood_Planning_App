@@ -1449,6 +1449,21 @@ make_const_exposure_tab <- function() tags$div(
 # Nothing here is sent anywhere. The exports ignore the nations filter: each file holds everything it describes.
 # -----------------------------------------------------------------------------
 
+make_data_health_tab <- function() tags$div(
+  class = "data-health-page",
+  tags$h1(class = "app-title", "Data health"),
+  tags$p(class = "app-lead", "How fresh each source is, and whether the tables behind the views are complete. The pipeline checks in the header say whether the live feeds are running; this page covers the data the jobs build."),
+  tags$section(class = "dh-section",
+    tags$h2("Freshness"),
+    tags$p("Each job records what it built from and when it finished. A source that should refresh on a schedule is marked late after one interval and overdue after two. NaFRA2 is rebuilt by hand, so it carries no schedule and shows the snapshot it was built from."),
+    uiOutput("dh_freshness")),
+  tags$section(class = "dh-section",
+    tags$h2("Completeness"),
+    tags$p("Rows in each table the views read. An empty or missing table means the view that depends on it is blank or falls back."),
+    uiOutput("dh_counts"),
+    tags$h3("Areas with no NaFRA2 bands"),
+    uiOutput("dh_gaps")))
+
 make_exports_tab <- function() tags$div(
   class = "exports-page",
   tags$h1(class = "app-title", "Exports"),
@@ -1559,6 +1574,7 @@ ui <- function(request) {
     tabPanel("Gauge value",            make_gauge_value_tab()),
     tabPanel("Rain gauges",            make_rain_tab()),
     tabPanel("Exports",                make_exports_tab()),
+    tabPanel("Data health",            make_data_health_tab()),
     tabPanel("Guide",                  make_guide_tab()),
     if (POC_FEATURES) tabPanel("Economics research", make_economics_tab()),   # POC-ONLY: working notes on the damage figures
     tabPanel("Planned",                make_planned_tab(DEMO_MODE)),
@@ -1569,7 +1585,7 @@ ui <- function(request) {
   bslib::page_fluid(
     theme = app_theme(),
     tags$head(tags$title(if (DEMO_MODE) "Flood Intelligence Tool (demonstration)" else "Flood Intelligence Tool"),
-              tags$style(HTML(paste(app_css_variables(), custom_css, design_css(), areas_css(), table_css(), dark_css()))),
+              tags$style(HTML(paste(app_css_variables(), custom_css, design_css(), areas_css(), table_css(), dark_css(), data_health_css()))),
               tags$script(HTML(theme_js())),
               tags$script(HTML(app_nav_js()))),
     if (DEMO_MODE) tags$div(class = "demo-ribbon", "Demonstration: synthetic data. Nothing is connected, saved or sent."),
@@ -1584,6 +1600,8 @@ ui <- function(request) {
 
     tags$main(
       id = "main-content", class = "app-container app-main",
+      # Which data the open view is built from, and how old it is. Empty for a view with no recorded source.
+      uiOutput("data_as_of"),
       do.call(tabsetPanel, c(list(id = "main_tabs"), Filter(Negate(is.null), tabs)))
     ),
     app_footer()
