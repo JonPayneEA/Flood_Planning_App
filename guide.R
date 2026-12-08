@@ -669,6 +669,27 @@ guide_products <- function(s) {
     ),
 
     list(
+      id = "watchlist", title = "My watchlist", where = "My watchlist",
+      answers = "What is happening to the target areas, constituencies and critical sites I follow?",
+      tables = c("flood_warnings_current", "fgs_ea_area_intersections", "constituency_flood_situation", "ea_area_sites", "ea_warning_episodes"),
+      steps = c(
+        "Choose Watch on a Target Area page, on a constituency (the Constituency Situation briefing or the Constituency exposure detail) or on a critical site in the Target Area list. The item joins your list.",
+        "A target area shows the level in force now (severe flood warning, flood warning, flood alert or nothing), the worst forecast risk over the five days of the latest statement with the day it starts, and what changed in the last 24 hours.",
+        "The 24 hour change comes from the Environment Agency's own times. A warning or alert raised in the last 24 hours is New. One whose level changed in the last 24 hours says Level changed: the feed does not say whether it rose or fell. One that ended in the last 24 hours, from the warning episodes, says Withdrawn.",
+        "A constituency shows its worst forecast risk and the day, the warnings and alerts in force inside it, and whether the forecast risk rose or changed against the previous statement. That is a comparison between two statements, with the issue time shown, and not a comparison with yesterday.",
+        "A critical site has no warning of its own. It shows the status of the target area it lies in (the highest where it lies in more than one) and its own rivers and sea band."
+      ),
+      read = c(
+        "Your list is kept in this browser, on this device. It is not saved in the warehouse and nobody else can see it, so it does not follow you to another browser, and clearing the browser's site data clears it.",
+        "Items are listed in the order you added them. Choose Watching on any star, or the star in the table, to remove one."
+      ),
+      limits = c(
+        "A site's rows read the restricted critical sites table, so the page is restricted in the same way as the Target Area page.",
+        "A constituency that is not in the latest statement, or a site that is no longer in the sites table, says so in place of a status."
+      )
+    ),
+
+    list(
       id = "health", title = "Pipeline status and the banners", where = "Header",
       answers = "Can I trust what I am looking at?",
       tables = c("pipeline_health", "data_sources"),
