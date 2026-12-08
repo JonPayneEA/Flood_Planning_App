@@ -750,7 +750,12 @@ watchlist_js <- function() r"---(
   });
   var t = null;
   new MutationObserver(function () { clearTimeout(t); t = setTimeout(paint, 60); }).observe(document.documentElement, { childList: true, subtree: true });
-  document.addEventListener('shiny:connected', function () { paint(); push(); });
+  // Shiny's own events are jQuery events, which addEventListener never sees. Listen the jQuery way, and also check until the session is connected, so the saved list reaches the app either way.
+  if (window.jQuery) jQuery(document).on('shiny:connected', function () { paint(); push(); });
+  var tries = 0, iv = setInterval(function () {
+    var up = window.Shiny && Shiny.shinyapp && Shiny.shinyapp.isConnected && Shiny.shinyapp.isConnected();
+    if (up) { clearInterval(iv); paint(); push(); } else if (++tries > 240) clearInterval(iv);
+  }, 250);
   paint();
 })();
 )---"
