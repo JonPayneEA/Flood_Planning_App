@@ -32,6 +32,7 @@ load_data_layer <- function(source_value = "risk_areas", ttl = 0, constants = lo
   for (n in ls(constants, all.names = TRUE)) assign(n, get(n, constants), envir = env)
   assign("GEOMETRY_SOURCE", source_value, envir = env)
   assign("CACHE_TTL_SECONDS", ttl, envir = env)
+  assign("LIVE_CACHE_SECONDS", min(get("LIVE_CACHE_SECONDS", constants), ttl), envir = env)
   env$captured <- character()
   source(file.path(app_root, "data.R"), local = env)
   if (stub_query) env$db_query <- function(sql) { env$captured <- c(env$captured, sql); data.table() }

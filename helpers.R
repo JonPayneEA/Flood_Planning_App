@@ -2132,6 +2132,25 @@ score_bar_html <- function(score) {
 # exact for people in two areas and close for the rare person in three or more, hence "about". People at risk and households are scaled by the
 # same share, because the pairs hold people only.
 inforce_exposure_summary <- function(f, ex, pairs = NULL) {
+  key <- inforce_summary_key(f, ex, pairs)
+  hit <- .inforce_memo[[key]]
+  if (!is.null(hit)) return(hit)
+  out <- inforce_exposure_summary_calc(f, ex, pairs)
+  if (length(ls(.inforce_memo, all.names = TRUE)) >= 20L) rm(list = ls(.inforce_memo, all.names = TRUE), envir = .inforce_memo)
+  assign(key, out, envir = .inforce_memo)
+  out
+}
+
+# The summary depends on the set of areas in force and on the two tables. The key is the sorted set of (area, level) and the size and total
+# people of each table, so a new warning, a withdrawn one, or a rebuilt table gives a new key and the sum is done again. Twenty keys at most.
+.inforce_memo <- new.env(parent = emptyenv())
+inforce_summary_key <- function(f, ex, pairs) {
+  fk <- if (is.null(f) || nrow(f) == 0L) "" else paste(sort(paste(f$flood_area_id, f$severity_level, sep = ":")), collapse = ",")
+  tot <- function(x) if (is.null(x) || nrow(x) == 0L) "0" else paste(nrow(x), sum(as.numeric(x$people), na.rm = TRUE))
+  paste(fk, tot(ex), tot(pairs), sep = "|")
+}
+
+inforce_exposure_summary_calc <- function(f, ex, pairs = NULL) {
   empty <- data.frame(kind = character(), areas = integer(), matched = integer(), people = numeric(), households = numeric(),
                       people_at_risk = numeric(), stringsAsFactors = FALSE)
   if (is.null(f) || nrow(f) == 0L || is.null(ex) || nrow(ex) == 0L) return(empty)
