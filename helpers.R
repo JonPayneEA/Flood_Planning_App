@@ -2956,10 +2956,11 @@ compare_rows <- function(a, b) {
   pct_txt <- function(v) ifelse(is.na(v), "not available", sprintf("%.1f%%", v))
   row <- function(block, measure, x, y, fmt = num, diff = TRUE) data.frame(block = block, measure = measure, a = fmt(x), b = fmt(y),
                                                                           diff = if (diff) diff_of(x, y) else "", stringsAsFactors = FALSE)
+  step_diff <- function(x, y) if (is.na(x) || is.na(y)) "" else if (x == y) "same" else sprintf("%d step%s %s", abs(y - x), if (abs(y - x) == 1L) "" else "s", if (y > x) "higher" else "lower")
   change <- function(p) if (!p$now$known) "not in the latest statement" else if (p$now$rose) "forecast risk rose" else if (p$now$changed) "forecast risk changed" else "no change"
   worst_txt <- function(p) if (is.na(p$now$worst)) "not available" else RANK_LABELS[p$now$worst + 1L]
   out <- rbind(
-    data.frame(block = "now", measure = "Highest forecast risk, days 1 to 5", a = worst_txt(a), b = worst_txt(b), diff = diff_of(a$now$worst, b$now$worst), stringsAsFactors = FALSE),
+    data.frame(block = "now", measure = "Highest forecast risk, days 1 to 5", a = worst_txt(a), b = worst_txt(b), diff = step_diff(a$now$worst, b$now$worst), stringsAsFactors = FALSE),
     data.frame(block = "now", measure = "Against the previous statement", a = change(a), b = change(b), diff = "", stringsAsFactors = FALSE),
     row("now", "Severe flood warnings in force", a$now$severe, b$now$severe),
     row("now", "Flood warnings in force", a$now$warnings, b$now$warnings),

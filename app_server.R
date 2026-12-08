@@ -4601,7 +4601,7 @@ server <- function(input, output, session) {
     if (nrow(x) == 0L) return(tagList(head, tags$p(class = "text-muted", "No flood alert or flood warning was in force on this day.")))
     n <- table(factor(x$level, levels = unname(ISSUED_LEVELS)))
     tagList(head,
-      tags$p(class = "app-caption", paste(sprintf("%d %s%s", n, tolower(names(n)), ifelse(n == 1L, "", "s"))[n > 0L], collapse = ", "), ". Dashed outlines on the map are these target areas; the filled polygons are the forecast risk. Times are UTC."),
+      tags$p(class = "app-caption", paste0(paste(sprintf("%d %s%s", n, tolower(names(n)), ifelse(n == 1L, "", "s"))[n > 0L], collapse = ", "), ". Dashed outlines on the map are these target areas; the filled polygons are the forecast risk. Times are UTC.")),
       tags$table(class = "table table-sm", tags$thead(tags$tr(tags$th("Level"), tags$th("Target area"), tags$th("Raised"), tags$th("Withdrawn"))),
         tags$tbody(lapply(seq_len(nrow(x)), function(i) tags$tr(tags$td(x$level[i]), tags$td(x$area[i]),
           tags$td(format(x$from[i], "%d %b %H:%M")), tags$td(if (is.na(x$to[i])) "Still in force" else format(x$to[i], "%d %b %H:%M")))))))
