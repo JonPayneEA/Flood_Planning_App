@@ -1875,3 +1875,18 @@ test_that("event replay: in force by level at an instant, the forecast then curr
   w <- replay_window(NULL, "", as.Date(c("2025-10-01", "2025-12-31")))
   expect_true(w$capped); expect_equal(w$to, as.Date("2025-10-30"))
 })
+
+
+test_that("national replay: areas carry their codes, the risk columns are blank, and a step maps to a forecast day", {
+  ep <- data.frame(ea_area_code = c("A", "B"), ea_area_name = c("Alpha", "Beta"), ea_area_type = c("flood_alert", "flood_warning"),
+                   start_time = as.POSIXct(c("2025-10-03 06:00", "2025-10-03 08:00"), tz = "UTC"), end_time = as.POSIXct(c(NA, "2025-10-03 20:00"), tz = "UTC"), had_severe = FALSE, stale_open = FALSE)
+  st <- data.frame(statement_id = c(1L, 2L), issued_at = c("2025-10-02T09:30:00", "2025-10-03T09:30:00"), stringsAsFactors = FALSE)
+  fc <- replay_statements_frame(st)
+  s <- replay_state("2025-10-03 12:00", ep, fc)
+  expect_equal(s$areas$code, c("B", "A")); expect_equal(s$statement, 2L)
+  tb <- replay_table(replay_steps(as.Date("2025-10-03"), as.Date("2025-10-03")), ep, fc, forecast = FALSE)
+  expect_true(all(is.na(tb$forecast_risk_this_day))); expect_equal(tb$statement_id[3L], 2L); expect_equal(tb$flood_warnings[3L], 1L)
+  expect_equal(replay_forecast_day(as.POSIXct("2025-10-04 12:00", tz = "UTC"), as.POSIXct("2025-10-03 09:30", tz = "UTC")), 2L)
+  expect_true(is.na(replay_forecast_day(as.POSIXct("2025-10-10 12:00", tz = "UTC"), as.POSIXct("2025-10-03 09:30", tz = "UTC"))))
+  expect_true(is.na(replay_forecast_day(as.POSIXct("2025-10-02 12:00", tz = "UTC"), as.POSIXct("2025-10-03 09:30", tz = "UTC"))))
+})

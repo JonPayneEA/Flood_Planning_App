@@ -714,9 +714,10 @@ guide_products <- function(s) {
       answers = "What was in force over a past event, and what had the forecast said by then?",
       tables = c("ea_warning_episodes", "fgs_statements", "fgs_constituency_intersections", "ea_named_events"),
       steps = c(
-        "Choose a constituency, then a Met Office named storm or a custom window of up to 30 days. A storm's window runs from five days before its impact to five days after, because each statement looks five days ahead and responses can lag.",
+        "Choose a constituency, or the whole country, then a Met Office named storm or a custom window of up to 30 days. A storm's window runs from five days before its impact to five days after, because each statement looks five days ahead and responses can lag.",
         "Drag the time slider, or press play, to step through the window every six hours. The panel shows how many severe flood warnings, flood warnings and flood alerts were in force over the constituency, and which target areas they were for.",
         "The same panel gives the forecast then current: the newest statement issued at or before that time, its risk for that day and its worst risk over its five days.",
+        "For the whole country the panel counts every alert and warning in force, and a map draws the target areas in force over the risk polygons of the newest statement for that day. The forecast risk figures are left blank in the table, because a risk for the country has no single value.",
         "The chart shows the three counts over the whole window with the chosen time marked. Every step is in the table, and Download as CSV takes it away."
       ),
       read = c(
@@ -725,6 +726,7 @@ guide_products <- function(s) {
       limits = c(
         "The alerts and warnings are the episodes the pipeline kept, by the times they were raised and withdrawn. An episode the feed never closed is left out.",
         "The forecast is the highest risk over the parts of the constituency the statement's polygons touch, as the pipeline stored it. A statement the pipeline did not keep is missing, and the panel says so.",
+        "The national map draws a statement's polygons for the day the step falls on, so a step more than five days after the newest statement, or before any, shows no polygons.",
         "Times are UTC, and a statement's day is its calendar date in UTC."
       )
     ),

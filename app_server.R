@@ -1577,22 +1577,29 @@ server <- function(input, output, session) {
   observeEvent(rp_open(), {
     req(rp_open())
     s <- tryCatch(as.data.table(situation_latest_clean()), error = function(e) NULL)
-    if (!is.null(s) && nrow(s) > 0L) {
-      ch <- stats::setNames(s$constituency_id, ifelse(is.na(s$constituency_name), s$constituency_id, s$constituency_name)); ch <- ch[order(names(ch))]
-      updateSelectizeInput(session, "rp_const", choices = c(Choose = "", ch), selected = isolate(input$rp_const) %||% "", server = FALSE)
-    }
+    ch <- if (!is.null(s) && nrow(s) > 0L) { x <- stats::setNames(s$constituency_id, ifelse(is.na(s$constituency_name), s$constituency_id, s$constituency_name)); x[order(names(x))] } else character()
+    updateSelectizeInput(session, "rp_const", choices = c(Choose = "", `Whole country` = "ALL", ch), selected = isolate(input$rp_const) %||% "", server = FALSE)
     updateSelectInput(session, "rp_storm", choices = c(`Custom window` = "", storm_choices(storm_events())[-1L]), selected = isolate(input$rp_storm) %||% "")
   })
 
   rp_window <- reactive({ req(rp_open()); replay_window(storm_events(), input$rp_storm %||% "", input$rp_range) })
   rp_cid <- reactive({ x <- input$rp_const; if (is.null(x) || !nzchar(x)) NULL else x })
 
+  rp_national <- reactive(identical(rp_cid(), "ALL"))
+
   rp_data <- reactive({
     w <- rp_window(); cid <- rp_cid(); req(w, cid); data_version()
+    steps <- replay_steps(w$from, w$to, by_hours = RP_STEP_SECONDS / 3600)
+    if (identical(cid, "ALL")) {
+      # The whole country: every alert and warning in the window, and which statement was current. The risk is shown on the map, not as a figure.
+      ep <- tryCatch(as.data.table(fetch_issued_between(as.POSIXct(format(w$from), tz = "UTC"), as.POSIXct(format(w$to), tz = "UTC") + 86400)), error = function(e) NULL)
+      st <- tryCatch(as.data.table(fetch_recent_statements(100L)), error = function(e) NULL)
+      fc <- replay_statements_frame(if (is.null(st)) NULL else st[as_utc(issued_at) < as.POSIXct(format(w$to), tz = "UTC") + 86400])
+      return(list(ep = ep, fc = fc, steps = steps, table = replay_table(steps, ep, fc, forecast = FALSE), window = w, national = TRUE))
+    }
     ep <- tryCatch(as.data.table(fetch_warning_episodes(cid)), error = function(e) NULL)
     fc <- tryCatch(as.data.table(fetch_constituency_forecast_history(cid, w$from, w$to)), error = function(e) NULL)
-    steps <- replay_steps(w$from, w$to, by_hours = RP_STEP_SECONDS / 3600)
-    list(ep = ep, fc = fc, steps = steps, table = replay_table(steps, ep, fc), window = w)
+    list(ep = ep, fc = fc, steps = steps, table = replay_table(steps, ep, fc), window = w, national = FALSE)
   })
 
   output$rp_note <- renderUI({
@@ -1601,9 +1608,10 @@ server <- function(input, output, session) {
     if (is.null(w)) return(tags$div(class = "alert alert-secondary", role = "status", "Choose an event, or a custom window with the start before the end."))
     d <- rp_data()
     tagList(
-      tags$p(class = "app-caption", sprintf("%s to %s, every six hours, times in UTC.%s", format(w$from, "%d %b %Y"), format(w$to, "%d %b %Y"), if (isTRUE(w$capped)) " The window is capped at 30 days." else "")),
+      tags$p(class = "app-caption", sprintf("%s%s to %s, every six hours, times in UTC.%s", if (identical(cid, "ALL")) "The whole country, " else "", format(w$from, "%d %b %Y"), format(w$to, "%d %b %Y"), if (isTRUE(w$capped)) " The window is capped at 30 days." else "")),
       if (is.null(d$ep)) tags$div(class = "alert alert-warning", role = "status", "The warning episodes could not be read, so no alerts or warnings are shown."),
-      if (is.null(d$fc) || nrow(d$fc) == 0L) tags$div(class = "alert alert-secondary", role = "status", "No statement is kept for this constituency in this window, so no forecast risk is shown. The alerts and warnings still are."))
+      if (is.null(d$fc) || nrow(d$fc) == 0L) tags$div(class = "alert alert-secondary", role = "status",
+        if (isTRUE(d$national)) "No statement is kept for this window, so no forecast is drawn. The alerts and warnings still are." else "No statement is kept for this constituency in this window, so no forecast risk is shown. The alerts and warnings still are."))
   })
 
   output$rp_slider <- renderUI({
@@ -1617,12 +1625,15 @@ server <- function(input, output, session) {
     req(rp_open(), rp_cid(), input$rp_t); d <- rp_data()
     s <- replay_state(as.POSIXct(input$rp_t, origin = "1970-01-01", tz = "UTC"), d$ep, d$fc)
     risk <- function(r) if (is.na(r)) "no statement yet" else if (r == 0L) "None" else RANK_LABELS[r + 1L]
+    nat <- isTRUE(d$national)
     tags$div(class = "rp-card", role = "region", `aria-label` = "State at the chosen time",
       tags$h2(format(s$time, "%A %d %B %Y, %H:%M UTC")),
       tags$div(class = "rp-counts",
         tags$span(class = "rp-count", tags$strong(s$severe), "severe flood warnings"), tags$span(class = "rp-count", tags$strong(s$warnings), "flood warnings"), tags$span(class = "rp-count", tags$strong(s$alerts), "flood alerts")),
-      if (nrow(s$areas) > 0L) tags$p(paste(sprintf("%s (%s)", s$areas$area, tolower(s$areas$level)), collapse = "; "), ".") else tags$p("Nothing was in force."),
-      tags$p(tags$strong("Forecast then: "), if (is.na(s$statement)) "no statement issued yet." else sprintf("statement #%s, issued %s. Risk for this day %s. Worst over its five days %s.", s$statement, format(s$issued, "%d %b %H:%M"), risk(s$risk_today), risk(s$risk_worst))))
+      if (nrow(s$areas) > 0L) tags$p(paste0(paste(sprintf("%s (%s)", head(s$areas$area, 12L), tolower(head(s$areas$level, 12L))), collapse = "; "), if (nrow(s$areas) > 12L) sprintf("; and %d more", nrow(s$areas) - 12L) else "", ".")) else tags$p("Nothing was in force."),
+      tags$p(tags$strong("Forecast then: "), if (is.na(s$statement)) "no statement issued yet."
+             else if (nat) sprintf("statement #%s, issued %s. Its risk polygons for this day are on the map.", s$statement, format(s$issued, "%d %b %H:%M"))
+             else sprintf("statement #%s, issued %s. Risk for this day %s. Worst over its five days %s.", s$statement, format(s$issued, "%d %b %H:%M"), risk(s$risk_today), risk(s$risk_worst))))
   })
 
   output$rp_plot <- plotly::renderPlotly({
@@ -1641,13 +1652,38 @@ server <- function(input, output, session) {
                    margin = list(t = 20, l = 60, r = 20))
   })
 
+  # National map: the newest statement's risk polygons for the day the step falls on, with the target areas in force drawn over them.
+  rp_step_state <- reactive({
+    req(rp_open(), rp_national(), input$rp_t); d <- rp_data()
+    replay_state(as.POSIXct(input$rp_t, origin = "1970-01-01", tz = "UTC"), d$ep, d$fc)
+  })
+  output$rp_map_note <- renderUI(tags$p(class = "app-caption", "Filled polygons are the forecast risk of the newest statement then current, for the day of the step. Dashed outlines are the target areas in force: red for severe flood warnings and flood warnings, orange for flood alerts."))
+  output$rp_map <- leaflet::renderLeaflet(leaflet::setView(leaflet::addProviderTiles(leaflet::leaflet(), leaflet::providers$OpenStreetMap), lng = -2.0, lat = 53.2, zoom = 6))
+  observe({
+    proxy <- leaflet::clearGroup(leaflet::clearGroup(leaflet::leafletProxy("rp_map"), "rp_fc"), "rp_areas")
+    s <- rp_step_state()
+    day <- replay_forecast_day(s$time, s$issued)
+    if (!is.na(s$statement) && !is.na(day)) {
+      poly <- tryCatch(fetch_risk_polygons(as.integer(s$statement), day), error = function(e) NULL)
+      proxy <- add_fgs_shapes(proxy, poly, "rp_fc", RISK_COLOUR_HEX)
+    }
+    if (nrow(s$areas) > 0L) {
+      shp <- tryCatch(fetch_area_shapes(s$areas$code), error = function(e) NULL)
+      if (!is.null(shp) && nrow(shp) > 0L) {
+        k <- match(shp$ea_area_code, s$areas$code); col <- unname(ISSUED_COLOURS[s$areas$level[k]])
+        leaflet::addPolygons(proxy, data = shp, group = "rp_areas", color = col, weight = 3, fillColor = col, fillOpacity = 0.12, dashArray = "6 4",
+                             popup = sprintf("<strong>%s</strong><br>%s", htmltools::htmlEscape(s$areas$area[k]), s$areas$level[k]))
+      }
+    }
+  })
+
   output$rp_table <- DT::renderDataTable({
     req(rp_open(), rp_cid()); d <- rp_data()
     DT::datatable(d$table, rownames = FALSE, selection = "none", options = list(pageLength = 12, dom = "tip", scrollX = TRUE))
   })
 
   output$rp_download <- downloadHandler(
-    filename = function() sprintf("event_replay_%s_%s.csv", gsub("[^A-Za-z0-9]", "", rp_cid() %||% "none"), format(Sys.Date(), "%Y%m%d")),
+    filename = function() sprintf("event_replay_%s_%s.csv", if (identical(rp_cid(), "ALL")) "wholecountry" else gsub("[^A-Za-z0-9]", "", rp_cid() %||% "none"), format(Sys.Date(), "%Y%m%d")),
     content = function(file) data.table::fwrite(rp_data()$table, file, bom = TRUE))
 
   # ---------------------------------------------------------------------------
