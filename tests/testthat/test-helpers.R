@@ -1667,3 +1667,15 @@ test_that("the summary link carries the area's own id and its own input, apart f
   expect_match(area_report_link("011FWFN<1>", "x"), "Shiny.setInputValue('area_report','011FWFN1'", fixed = TRUE)
   expect_false(grepl("area_open", area_report_link("A1", "x")))
 })
+
+test_that("the in-force summary is reused for the same warnings and redone when they change", {
+  f  <- data.frame(flood_area_id = c("a", "b"), severity_level = c(2L, 3L))
+  ex <- data.frame(kind = c("flood_warning", "flood_alert"), area_id = c("a", "b"), people = c(100, 50), households = c(40, 20), people_rs_high_medium = c(10, 5))
+  one <- inforce_exposure_summary(f, ex)
+  expect_identical(inforce_exposure_summary(f[2:1, ], ex), one)             # same set, any order
+  expect_equal(sum(one$people), 150)
+  two <- inforce_exposure_summary(f[1L, ], ex)                              # a warning withdrawn
+  expect_equal(sum(two$people), 100)
+  ex2 <- ex; ex2$people <- c(200, 50)                                       # a rebuilt table
+  expect_equal(sum(inforce_exposure_summary(f, ex2)$people), 250)
+})

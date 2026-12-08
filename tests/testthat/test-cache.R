@@ -127,3 +127,19 @@ test_that("the geometry fetchers are all in the capped group", {
     expect_match(line, 'group = "geometry"', info = nm)
   }
 })
+
+test_that("the live reads are shared for LIVE_CACHE_SECONDS and not beyond", {
+  d <- load_data_layer(ttl = 60); d$cache_clear()
+  d$db_query <- function(sql) { d$captured <- c(d$captured, sql); data.table::data.table(flood_area_id = "a", severity_level = 3L) }
+  d$fetch_warnings_in_force(); d$fetch_warnings_in_force()
+  expect_equal(length(d$captured), 1L)
+  d$cache_clear(); d$fetch_warnings_in_force()
+  expect_equal(length(d$captured), 2L)
+})
+
+test_that("the live cache is off when the cache is off", {
+  d <- load_data_layer(ttl = 0); d$cache_clear()
+  d$db_query <- function(sql) { d$captured <- c(d$captured, sql); data.table::data.table(flood_area_id = "a", severity_level = 3L) }
+  d$fetch_warnings_in_force(); d$fetch_warnings_in_force()
+  expect_equal(length(d$captured), 2L)
+})

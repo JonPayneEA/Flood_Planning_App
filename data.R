@@ -1785,9 +1785,11 @@ fetch_mp_lookup                    <- with_cache(fetch_mp_lookup,               
 fetch_situation_for_statement      <- with_cache(fetch_situation_for_statement,      "situation_for_statement")                                   # POC-ONLY
 fetch_constituency_risk_geometry   <- with_cache(fetch_constituency_risk_geometry,   "const_risk_geometry", ttl = min(CACHE_TTL_SECONDS, 120), group = "geometry")
 
-# Fresh on every call (these are reloaded each poll), but a missing table is remembered.
-fetch_pipeline_health              <- with_cache(fetch_pipeline_health,              "health",    ttl = 0)
-fetch_situation                    <- with_cache(fetch_situation,                    "situation", ttl = 0)
+# The live reads: shared for LIVE_CACHE_SECONDS (a minute) so that every open session does not repeat them on each auto-refresh.
+# Refresh and a new data signature both clear the cache, so neither waits for the minute to pass.
+fetch_pipeline_health              <- with_cache(fetch_pipeline_health,              "health",    ttl = LIVE_CACHE_SECONDS)
+fetch_situation                    <- with_cache(fetch_situation,                    "situation", ttl = LIVE_CACHE_SECONDS)
+fetch_warnings_in_force            <- with_cache(fetch_warnings_in_force,            "inforce",   ttl = LIVE_CACHE_SECONDS)
 fetch_briefing_drafts              <- with_cache(fetch_briefing_drafts,              "briefings", ttl = 0)
 fetch_exposure                     <- with_cache(fetch_exposure,                     "exposure",  ttl = 0)
 fetch_warning_history              <- with_cache(fetch_warning_history,              "warning_history", ttl = 0)

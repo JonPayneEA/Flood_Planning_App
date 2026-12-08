@@ -216,6 +216,10 @@ if (!GEOMETRY_SOURCE %in% c("risk_areas", "aoc")) {
 #   FGS_QUERY_RETRIES         Retries after a network failure (default 2, max 5).
 #   FGS_CACHE_SECONDS         How long query results are reused across
 #                             sessions. Default 600. 0 turns the cache off.
+#   FGS_LIVE_CACHE_SECONDS    How long the live reads (the situation, the areas in
+#                             force and the pipeline health) are shared across
+#                             sessions. Default 60. 0 reads them every time. Never
+#                             longer than FGS_CACHE_SECONDS.
 # -----------------------------------------------------------------------------
 
 env_number <- function(name, default, min = 0) {
@@ -270,6 +274,10 @@ if (AUTO_REFRESH_SECONDS > 0 && AUTO_REFRESH_SECONDS < 30) {
 }
 STALE_HOURS       <- env_number("FGS_STALE_HOURS", 3, min = 0.1)
 CACHE_TTL_SECONDS <- env_number("FGS_CACHE_SECONDS", 600)
+# The live reads change when a feed polls, so one minute is fresh enough, and every open
+# session asks for them every AUTO_REFRESH_SECONDS. Sharing the answer turns ten sessions
+# into one warehouse call a minute.
+LIVE_CACHE_SECONDS <- min(env_number("FGS_LIVE_CACHE_SECONDS", 60), CACHE_TTL_SECONDS)
 
 # Map geometry is the heavy part of the shared cache: one entry is one layer for
 # one statement and day, and holds every polygon. The cache keeps only the newest
