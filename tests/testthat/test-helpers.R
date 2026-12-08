@@ -1826,3 +1826,27 @@ test_that("the compare page renders both names, three labelled blocks and the da
   expect_equal(lengths(regmatches(h, gregexpr("Day [1-5]", h)))[1L], 10L)
   expect_lt(regexpr("Now, from the latest", h), regexpr("Baseline, does not", h))
 })
+
+test_that("named storms pick the statements around their impact window and label them", {
+  ev <- data.frame(season = c("2025-26", "2025-26"), name = c("Amy", "Bram"), impact_start = as.Date(c("2025-10-03", "2025-12-10")), impact_end = as.Date(c("2025-10-04", "2025-12-12")), stringsAsFactors = FALSE)
+  ch <- storm_choices(ev)
+  expect_equal(unname(ch), c("", "2025-26|Amy", "2025-26|Bram"))
+  expect_match(names(ch)[2L], "^Storm Amy, 03 Oct to 04 Oct 2025$")
+  win <- storm_window(ev, "2025-26|Amy")
+  expect_equal(win$name, "Amy"); expect_null(storm_window(ev, "")); expect_null(storm_window(ev, "2024-25|Nope"))
+  st <- data.frame(statement_id = 1:4, issued_at = c("2025-09-29T09:30:00", "2025-10-02T09:30:00", "2025-10-05T09:30:00", "2025-12-11T09:30:00"), stringsAsFactors = FALSE)
+  expect_equal(storm_filter_statements(st, win)$statement_id, 2L)
+  expect_equal(nrow(storm_filter_statements(st, NULL)), 4L)
+  expect_equal(storm_of_statement(st$issued_at, ev), c(NA, "Amy", NA, "Bram"))
+})
+
+test_that("issued on a day keeps the highest level per area, drops those not in force, and counts an open episode as in force", {
+  ep <- data.frame(ea_area_code = c("A", "A", "B", "C", "D"), ea_area_name = c("Alpha", "Alpha", "Beta", "Gamma", NA), ea_area_type = c("flood_alert", "flood_warning", "flood_alert", "flood_warning", "flood_alert"),
+                   start_time = as.POSIXct(c("2025-10-03 06:00", "2025-10-03 10:00", "2025-10-01 00:00", "2025-10-05 00:00", "2025-10-02 00:00"), tz = "UTC"),
+                   end_time = as.POSIXct(c("2025-10-03 20:00", "2025-10-03 14:00", "2025-10-02 12:00", "2025-10-06 00:00", NA), tz = "UTC"),
+                   had_severe = c(FALSE, TRUE, FALSE, FALSE, FALSE))
+  r <- issued_on_day(ep, as.Date("2025-10-03"))
+  expect_equal(r$area_code, c("A", "D")); expect_equal(r$level, c("Severe flood warning", "Flood alert"))
+  expect_equal(r$area[2L], "D")
+  expect_equal(nrow(issued_on_day(ep[0L, ], as.Date("2025-10-03"))), 0L)
+})

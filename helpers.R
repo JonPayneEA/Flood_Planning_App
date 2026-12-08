@@ -2999,3 +2999,61 @@ compare_ui <- function(a, b) {
     block("baseline", "Baseline, does not change with the forecast", "NaFRA2 exposure and the critical sites. It is built by hand, so it holds until NaFRA2 is rebuilt."),
     block("history", "History"))
 }
+
+
+# ---- Named storms on the Previous forecast statements page --------------------------------------------------------------
+# `ev` is fetch_named_events(): name, season, impact_start, impact_end. The picker's values are "season|name" so two storms with one name stay apart.
+storm_choices <- function(ev) {
+  if (is.null(ev) || nrow(ev) == 0L) return(c(`All statements` = ""))
+  x <- as.data.frame(ev, stringsAsFactors = FALSE)
+  s <- as.Date(x$impact_start); e <- as.Date(x$impact_end)
+  span <- ifelse(s == e, format(s, "%d %b %Y"), ifelse(format(s, "%Y") == format(e, "%Y"), paste0(format(s, "%d %b"), " to ", format(e, "%d %b %Y")), paste0(format(s, "%d %b %Y"), " to ", format(e, "%d %b %Y"))))
+  c(`All statements` = "", stats::setNames(paste(x$season, x$name, sep = "|"), sprintf("Storm %s, %s", x$name, span)))
+}
+
+# The storm's window as two dates, or NULL for no storm or an unknown one.
+storm_window <- function(ev, key) {
+  if (is.null(ev) || nrow(ev) == 0L || is.null(key) || !nzchar(key)) return(NULL)
+  x <- as.data.frame(ev, stringsAsFactors = FALSE)
+  i <- match(key, paste(x$season, x$name, sep = "|"))
+  if (is.na(i)) return(NULL)
+  list(name = x$name[i], start = as.Date(x$impact_start[i]), end = as.Date(x$impact_end[i]))
+}
+
+# The statements that bear on a storm: issued from `lead_days` before the impact window to the end of its last day. With no window every statement stays.
+storm_filter_statements <- function(st, win, lead_days = 3L) {
+  if (is.null(win) || is.null(st) || nrow(st) == 0L) return(st)
+  t <- as.Date(as_utc(st$issued_at))
+  st[!is.na(t) & t >= win$start - lead_days & t <= win$end, ]
+}
+
+# The storm a statement's issue date falls in (impact window and the lead days), as a name, or NA.
+storm_of_statement <- function(issued_at, ev, lead_days = 3L) {
+  if (is.null(ev) || nrow(ev) == 0L) return(rep(NA_character_, length(issued_at)))
+  t <- as.Date(as_utc(issued_at)); x <- as.data.frame(ev, stringsAsFactors = FALSE)
+  vapply(t, function(d) { h <- which(!is.na(d) & d >= as.Date(x$impact_start) - lead_days & d <= as.Date(x$impact_end)); if (length(h)) x$name[h[1L]] else NA_character_ }, character(1))
+}
+
+# The alerts and warnings in force at any time on one UTC day, one row per area at its highest level. `ep` has ea_area_code, ea_area_name, ea_area_type,
+# start_time, end_time, had_severe. Severe first, then warnings, then alerts, then by name. A still-open episode counts as in force through the day.
+ISSUED_LEVELS <- c(`1` = "Severe flood warning", `2` = "Flood warning", `3` = "Flood alert")
+ISSUED_COLOURS <- c(`Severe flood warning` = "#B00020", `Flood warning` = "#D4351C", `Flood alert` = "#F47738")
+issued_on_day <- function(ep, day) {
+  empty <- data.frame(area_code = character(), area = character(), level = character(), severity = integer(), from = as.POSIXct(character(), tz = "UTC"), to = as.POSIXct(character(), tz = "UTC"), stringsAsFactors = FALSE)
+  if (is.null(ep) || nrow(ep) == 0L || is.na(day)) return(empty)
+  x <- as.data.frame(ep, stringsAsFactors = FALSE)
+  d0 <- as.POSIXct(format(as.Date(day)), tz = "UTC"); d1 <- d0 + 86400
+  st <- as.POSIXct(x$start_time, tz = "UTC"); en <- as.POSIXct(x$end_time, tz = "UTC")
+  keep <- !is.na(st) & st < d1 & (is.na(en) | en >= d0)
+  x <- x[keep, , drop = FALSE]; st <- st[keep]; en <- en[keep]
+  if (nrow(x) == 0L) return(empty)
+  sev <- ifelse(as.logical(x$had_severe) %in% TRUE, 1L, ifelse(x$ea_area_type == "flood_warning", 2L, 3L))
+  nm <- if ("ea_area_name" %in% names(x)) ifelse(is.na(x$ea_area_name) | !nzchar(x$ea_area_name), x$ea_area_code, x$ea_area_name) else x$ea_area_code
+  o <- data.frame(area_code = x$ea_area_code, area = nm, severity = sev, from = st, to = en, stringsAsFactors = FALSE)
+  o <- o[order(o$area_code, o$severity, o$from), , drop = FALSE]
+  o <- o[!duplicated(o$area_code), , drop = FALSE]
+  o$level <- unname(ISSUED_LEVELS[as.character(o$severity)])
+  o <- o[order(o$severity, o$area), c("area_code", "area", "level", "severity", "from", "to")]
+  rownames(o) <- NULL
+  o
+}

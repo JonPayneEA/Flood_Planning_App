@@ -57,13 +57,20 @@ server <- function(input, output, session) {
 
   recent_rv <- reactiveVal(data.table())
 
+  # The Met Office named storms, read once per session. A failure leaves the page working without the picker.
+  storm_events <- local({ ev <- NULL; got <- FALSE; function() { if (!got) { ev <<- tryCatch(as.data.table(fetch_named_events()), error = function(e) NULL); got <<- TRUE }; ev } })
+
   load_statements <- function(keep_selected = FALSE) {
     dt <- fetch_recent_statements(100L)
     recent_rv(dt)
     if (nrow(dt) == 0L) return()
-    labels  <- sprintf("%s  (#%d)",
+    ev <- storm_events()
+    updateSelectInput(session, "arch_storm", choices = storm_choices(ev), selected = isolate(input$arch_storm) %||% "")
+    dt <- storm_filter_statements(dt, storm_window(ev, isolate(input$arch_storm)))
+    storm <- storm_of_statement(dt$issued_at, ev)
+    labels  <- sprintf("%s  (#%d)%s",
                        fmt_statement_time(dt$issued_at),
-                       dt$statement_id)
+                       dt$statement_id, ifelse(is.na(storm), "", paste0(", storm ", storm)))
     choices <- setNames(as.character(dt$statement_id), labels)
     # Keep the current selection if it still exists, with one exception: a
     # user who was looking at the newest statement follows to the new newest
@@ -77,6 +84,7 @@ server <- function(input, output, session) {
   }
 
   newest_seen <- reactiveVal(NULL)
+  observeEvent(input$arch_storm, load_statements(keep_selected = TRUE), ignoreInit = TRUE)
 
   # keep_selected = TRUE also on first load: a fresh session has no selection
   # (so it takes the newest) and a restored bookmark has one (so it is kept).
@@ -4561,6 +4569,42 @@ server <- function(input, output, session) {
   observe({
     proxy <- leaflet::clearGroup(leaflet::leafletProxy("arch_map"), "arch_polygons")
     add_fgs_shapes(proxy, arch_polys(), "arch_polygons", RISK_COLOUR_HEX)
+  })
+
+  # The alerts and warnings that were in force on the chosen forecast day (day 1 is the statement's own date, in UTC). They sit beside the forecast, not in place of it.
+  arch_day_date <- reactive({ s <- selected_statement(); req(s); as.Date(as_utc(s$issued_at)) + (as.integer(input$arch_day %||% 1L) - 1L) })
+  arch_issued <- reactive({
+    d <- arch_day_date(); data_version()
+    d0 <- as.POSIXct(format(d), tz = "UTC")
+    ep <- tryCatch(as.data.table(fetch_issued_between(d0, d0 + 86400)), error = function(e) NULL)
+    if (is.null(ep)) return(NULL)
+    issued_on_day(ep, d)
+  })
+
+  observe({
+    proxy <- leaflet::clearGroup(leaflet::leafletProxy("arch_map"), "arch_issued")
+    if (!isTRUE(input$arch_issued_on)) return()
+    x <- arch_issued(); if (is.null(x) || nrow(x) == 0L) return()
+    shp <- tryCatch(fetch_area_shapes(x$area_code), error = function(e) NULL)
+    if (is.null(shp) || nrow(shp) == 0L) return()
+    k <- match(shp$ea_area_code, x$area_code)
+    col <- unname(ISSUED_COLOURS[x$level[k]])
+    leaflet::addPolygons(proxy, data = shp, group = "arch_issued", color = col, weight = 3, fillColor = col, fillOpacity = 0.12, dashArray = "6 4",
+                         popup = sprintf("<strong>%s</strong><br>%s, in force on this day", htmltools::htmlEscape(x$area[k]), x$level[k]))
+  })
+
+  output$arch_issued_list <- renderUI({
+    s <- selected_statement(); if (is.null(s)) return(NULL)
+    x <- arch_issued(); d <- arch_day_date()
+    head <- tags$h2(sprintf("Alerts and warnings issued on %s", format(d, "%a %d %b %Y")))
+    if (is.null(x)) return(tagList(head, tags$p(class = "text-muted", "The issued alerts and warnings could not be read.")))
+    if (nrow(x) == 0L) return(tagList(head, tags$p(class = "text-muted", "No flood alert or flood warning was in force on this day.")))
+    n <- table(factor(x$level, levels = unname(ISSUED_LEVELS)))
+    tagList(head,
+      tags$p(class = "app-caption", paste(sprintf("%d %s%s", n, tolower(names(n)), ifelse(n == 1L, "", "s"))[n > 0L], collapse = ", "), ". Dashed outlines on the map are these target areas; the filled polygons are the forecast risk. Times are UTC."),
+      tags$table(class = "table table-sm", tags$thead(tags$tr(tags$th("Level"), tags$th("Target area"), tags$th("Raised"), tags$th("Withdrawn"))),
+        tags$tbody(lapply(seq_len(nrow(x)), function(i) tags$tr(tags$td(x$level[i]), tags$td(x$area[i]),
+          tags$td(format(x$from[i], "%d %b %H:%M")), tags$td(if (is.na(x$to[i])) "Still in force" else format(x$to[i], "%d %b %H:%M")))))))
   })
 
   arch_situation <- reactive({

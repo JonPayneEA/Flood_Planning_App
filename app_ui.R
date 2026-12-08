@@ -862,12 +862,15 @@ make_archive_tab <- function() tags$div(
   uiOutput("arch_banner"),
   tags$div(
     class = "filter-row",
+    selectInput("arch_storm", "Named storm", choices = c(`All statements` = ""), selectize = FALSE, width = "320px"),
     selectInput("statement_id", "Statement", choices = NULL, selectize = FALSE, width = "320px"),
     selectInput("arch_day", "Forecast day", choices = c("Day 1" = "1", "Day 2" = "2", "Day 3" = "3", "Day 4" = "4", "Day 5" = "5"), selected = "1", width = "160px")
   ),
   uiOutput("arch_headline"),
+  checkboxInput("arch_issued_on", "Show the alerts and warnings issued on this forecast day", value = TRUE),
   leaflet::leafletOutput("arch_map", height = "480px"),
   uiOutput("arch_info"),
+  uiOutput("arch_issued_list"),
   tags$h2("Constituencies at risk in this statement"),
   DT::dataTableOutput("arch_table")
 )
