@@ -1399,6 +1399,17 @@ fetch_data_sources <- function() {
     source_detail = c("Environment Agency flood areas feed", "UK Parliament members API", "ONS constituency boundaries (generalised)", "NaFRA2 snapshot 2025-11-14", "NaFRA2 snapshot 2025-11-14", "Met Office UK Storm Centre"),
     refresh_days = c(8, 8, 100, NA, NA, 8), row_count = c(4225L, 650L, 650L, 7300000L, 15174L, 96L), job = c("03", "04", "05", "30", "39", "40"))
 }
+fetch_job_runs <- function() {
+  at <- function(h) format(Sys.time() - h * 3600, "%Y-%m-%d %H:%M:%S")
+  data.table(run_id = c("35_demo3", "34_demo2", "30_demo1", "33_demo1", "39_demo1", "39_demo0", "35_demo0"), job = c("35", "34", "30", "33", "39", "39", "35"),
+             label = c("Warning area exposure and critical sites", "100 m exposure grid", "Hazard rasters from the NaFRA2 tiles", "Address points with census, deprivation and bands",
+                       "NaFRA2 bands clipped to each warning area", "NaFRA2 bands clipped to each warning area", "Warning area exposure and critical sites"),
+             started_at = c(at(1.5), at(30), at(200), at(210), at(20), at(400), at(500)),
+             finished_at = c(NA, at(26), at(190), at(205), NA, at(392), at(496)),
+             status = c("running", "failed", "succeeded", "succeeded", "running", "succeeded", "succeeded"),
+             duration_seconds = c(NA, 4 * 3600, 10 * 3600, 5 * 3600, NA, 7 * 3600 + 43 * 60, 4 * 3600), row_count = c(NA, NA, 7300000L, 31000000L, NA, 15174L, 4225L),
+             note = c(NA, "finished with failed tiles", NA, NA, NA, NA, NA))
+}
 fetch_table_counts <- function() data.table(label = names(HEALTH_COUNT_TABLES()), table_name = unname(HEALTH_COUNT_TABLES()),
                                             rows = c(2100, 2125, 14, 650, 650, 15174, 4225, 31000))
 fetch_nafra_gaps <- function() data.table(area_id = c("DEMO_OFFSHORE_1", "DEMO_ESTUARY_2"), name = c("Demo offshore waters", "Demo estuary mouth"), kind = c("Flood alert", "Flood warning"))

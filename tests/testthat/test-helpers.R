@@ -1890,3 +1890,18 @@ test_that("national replay: areas carry their codes, the risk columns are blank,
   expect_true(is.na(replay_forecast_day(as.POSIXct("2025-10-10 12:00", tz = "UTC"), as.POSIXct("2025-10-03 09:30", tz = "UTC"))))
   expect_true(is.na(replay_forecast_day(as.POSIXct("2025-10-02 12:00", tz = "UTC"), as.POSIXct("2025-10-03 09:30", tz = "UTC"))))
 })
+
+test_that("job runs: running past the limit is unfinished, and the table shows every long job with its latest run and last success", {
+  now <- as.POSIXct("2026-12-08 12:00:00", tz = "UTC")
+  expect_equal(job_run_status(c("succeeded", "failed", "running", "running", NA), c("2026-12-08 01:00:00", "2026-12-08 01:00:00", "2026-12-08 09:00:00", "2026-12-07 09:00:00", NA), now),
+               c("ok", "failed", "running", "unfinished", "none"))
+  expect_equal(duration_text(c(NA, 2700, 27780, 200000)), c("", "45 min", "7 h 43 min", "2 days 7 h"))
+  runs <- data.frame(run_id = c("39_b", "39_a", "35_a"), job = c("39", "39", "35"), label = "x", started_at = c("2026-12-07 20:00:00", "2026-11-20 09:00:00", "2026-12-08 08:00:00"),
+                     finished_at = c(NA, "2026-11-20 16:43:00", "2026-12-08 11:00:00"), status = c("running", "succeeded", "failed"), duration_seconds = c(NA, 27780, 10800), row_count = NA, note = c(NA, NA, "finished with failed tiles"),
+                     stringsAsFactors = FALSE)
+  h <- as.character(job_runs_ui(runs, now))
+  expect_match(h, "Job 39: NaFRA2 bands clipped"); expect_match(h, "Did not finish"); expect_match(h, "running for 16 h 00 min")
+  expect_match(h, "20 Nov 2026 09:00"); expect_match(h, "finished with failed tiles"); expect_match(h, "Failed")
+  expect_match(h, "Job 30: Hazard rasters"); expect_match(h, "No run recorded")
+  expect_match(as.character(job_runs_ui(NULL, now)), "not there yet")
+})

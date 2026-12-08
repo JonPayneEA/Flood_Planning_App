@@ -3147,3 +3147,55 @@ replay_window <- function(ev, storm_key, custom = NULL, max_days = 30L) {
   if (is.na(a) || is.na(b) || b < a) return(NULL)
   list(from = a, to = min(b, a + max_days - 1L), name = if (!is.null(w)) w$name else NA_character_, capped = b > a + max_days - 1L)
 }
+
+
+# ---- Job runs on the Data health page ----------------------------------------------------------------------------------------
+# The long jobs record each run in job_runs (run_id, job, label, started_at, finished_at, status, duration_seconds, row_count, note). A run still "running"
+# after JOB_RUN_STALE_HOURS has stopped without ending (the longest job, 39, takes under 8 hours), so it is called unfinished, not running.
+JOB_RUN_STALE_HOURS <- 12
+JOB_RUN_JOBS <- c(`30` = "Hazard rasters from the NaFRA2 tiles", `33` = "Address points with census, deprivation and bands", `34` = "100 m exposure grid",
+                  `35` = "Warning area exposure and critical sites", `39` = "NaFRA2 bands clipped to each warning area")
+JOB_RUN_STATUS_LABELS <- c(ok = "Succeeded", failed = "Failed", running = "Running", unfinished = "Did not finish", none = "No run recorded")
+
+job_run_status <- function(status, started_at, now = Sys.time(), stale_hours = JOB_RUN_STALE_HOURS) {
+  age <- as.numeric(difftime(now, parse_utc(started_at), units = "hours"))
+  ifelse(is.na(status), "none", ifelse(status == "succeeded", "ok", ifelse(status == "failed", "failed",
+         ifelse(status == "running", ifelse(!is.na(age) & age > stale_hours, "unfinished", "running"), "none"))))
+}
+
+# "7 h 43 min", "45 min", "2 days 3 h": a length of time in words.
+duration_text <- function(seconds) {
+  s <- suppressWarnings(as.numeric(seconds))
+  vapply(s, function(x) {
+    if (is.na(x)) return("")
+    m <- round(x / 60)
+    if (m < 60) sprintf("%d min", m) else if (m < 48 * 60) sprintf("%d h %02d min", m %/% 60, m %% 60) else sprintf("%d days %d h", m %/% 1440, (m %% 1440) %/% 60)
+  }, character(1))
+}
+
+job_run_badge <- function(st) htmltools::tags$span(class = paste("health-badge", paste0("health-", c(ok = "ok", failed = "fail", running = "info", unfinished = "fail", none = "info")[[st]])),
+                                                   htmltools::tags$span(class = "dot"), JOB_RUN_STATUS_LABELS[[st]])
+
+# One row per long job: its latest run, how it ended, how long it took (or has been running), and when it last succeeded. Then the last ten runs.
+job_runs_ui <- function(runs, now = Sys.time()) {
+  if (is.null(runs)) return(htmltools::tags$p(class = "text-muted", "The job run table is not there yet. Jobs 30, 33, 34, 35 and 39 record each run in it, so it fills in as they next run."))
+  r <- as.data.frame(runs, stringsAsFactors = FALSE)
+  r$st <- job_run_status(r$status, r$started_at, now)
+  r <- r[order(parse_utc(r$started_at), decreasing = TRUE), , drop = FALSE]
+  when <- function(x) ifelse(is.na(parse_utc(x)), "", format(parse_utc(x), "%d %b %Y %H:%M"))
+  per_job <- lapply(names(JOB_RUN_JOBS), function(j) {
+    x <- r[r$job == j, , drop = FALSE]
+    if (nrow(x) == 0L) return(htmltools::tags$tr(htmltools::tags$td(paste0("Job ", j, ": ", JOB_RUN_JOBS[[j]])), htmltools::tags$td("", colspan = 4), htmltools::tags$td(job_run_badge("none"))))
+    l <- x[1L, ]; ok <- x[x$st == "ok", , drop = FALSE]
+    len <- if (l$st %in% c("running", "unfinished")) paste0("running for ", duration_text(as.numeric(difftime(now, parse_utc(l$started_at), units = "secs")))) else duration_text(l$duration_seconds)
+    htmltools::tags$tr(htmltools::tags$td(paste0("Job ", j, ": ", JOB_RUN_JOBS[[j]])), htmltools::tags$td(when(l$started_at)), htmltools::tags$td(len),
+                       htmltools::tags$td(if (nrow(ok) == 0L) "never recorded" else when(ok$started_at[1L])),
+                       htmltools::tags$td(if (is.na(l$note) || !nzchar(l$note)) "" else l$note), htmltools::tags$td(job_run_badge(l$st)))
+  })
+  htmltools::tagList(
+    htmltools::tags$table(class = "table table-sm dh-table",
+      htmltools::tags$thead(htmltools::tags$tr(htmltools::tags$th("Job"), htmltools::tags$th("Latest run started"), htmltools::tags$th("Length"), htmltools::tags$th("Last success started"),
+                                               htmltools::tags$th("Note"), htmltools::tags$th("Status"))),
+      htmltools::tags$tbody(per_job)),
+    htmltools::tags$p(class = "app-caption", sprintf("A run still marked running after %d hours is called Did not finish: it stopped without recording its end.", as.integer(JOB_RUN_STALE_HOURS))))
+}
