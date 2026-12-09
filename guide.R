@@ -810,7 +810,7 @@ guide_products <- function(s) {
       ),
       limits = c(
         "A target area is counted in a forum when at least 1% of it lies inside. An area that straddles a border counts in each forum, so the forum counts can add to more than the national total.",
-        "The boundaries are the ONS December 2024 Local Resilience Forums for England, loaded by job 41. Until that job has run the page says the boundaries are not available.",
+        "The boundaries are the ONS Local Resilience Forums for England, loaded by job 41. The release (December 2024, or the December 2017 file when the 2024 service cannot be read) is named in the Data as of line. Until that job has run the page says the boundaries are not available.",
         "Forum boundaries follow the ONS file, not the EA's own working areas, and they change when ONS publishes a new year."
       )
     )
