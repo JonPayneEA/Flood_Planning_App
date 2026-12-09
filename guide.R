@@ -855,6 +855,25 @@ guide_products <- function(s) {
     )
     ,
     list(
+      id = "coverage-gaps", title = "Coverage gaps", where = "Coverage gaps",
+      answers = "How many people at risk from rivers and the sea are covered by no flood warning area and no flood alert area?",
+      tables = c("ea_area_coverage", "constituency_flood_exposure"),
+      steps = c(
+        "The cards give the people in the High and Medium bands, how many of them neither a flood warning area nor a flood alert area covers, and the share that is.",
+        "The band table repeats the count for each band, High to Very Low: everyone in the band, those in a warning area, those in an alert area, those in either, and those in neither.",
+        "The ranking lists constituencies by the people in the chosen band that no area covers. Choose the band above it; the default is High or Medium. Download the list as CSV."
+      ),
+      read = c(
+        "Read In neither as the people nobody would warn. A large count in a High or Medium band is a case for a new target area; a large share in Very Low is expected and matters less."
+      ),
+      limits = c(
+        "Rivers and sea only. Surface water and groundwater are not in these counts.",
+        "People are modelled on a 100 m grid, so counts are estimates and a person is placed by the grid cell, not their address.",
+        "The band columns are written by job 35. Until it has been rerun the page says they are not available."
+      )
+    )
+    ,
+    list(
       id = "sites-at-risk", title = "Critical sites at risk", where = "Sites at risk",
       answers = "Which critical sites are inside a target area in force now, and which are under the forecast?",
       tables = c("ea_area_sites", "flood_warnings_current", "fgs_ea_area_intersections"),

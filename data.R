@@ -1754,6 +1754,9 @@ fetch_ctyua_shapes <- function() {
   geom <- geojsonsf::geojson_sfc(dt$geometry); dt[, geometry := NULL]
   sf::st_sf(dt, geometry = geom, crs = 4326)
 }
+# fetch_coverage_bands(): job 35's coverage rows with every column it holds (kinds all, flood_warning, flood_alert and any), so the people in each rivers and sea
+# band that no area covers can be read. A table built before the band columns were added returns without them; coverage_band_table() says so.
+fetch_coverage_bands <- function() db_query(sprintf("SELECT * FROM %s", TBL_AREA_COVERAGE))
 fetch_lrf_links <- function() db_query(sprintf("SELECT ea_area_code, lrf_id, lrf_name, intersection_pct FROM %s", TBL_EA_LRF_LOOKUP))
 fetch_lrf_shapes <- function() {
   dt <- db_query(sprintf("SELECT lrf_id, name, geometry FROM %s WHERE geometry IS NOT NULL", TBL_LRF))
@@ -1934,6 +1937,7 @@ fetch_job_runs                     <- with_cache(fetch_job_runs,                
 fetch_sites_in_areas                <- with_cache(fetch_sites_in_areas,                "sites_in_areas")
 fetch_ctyua_links                  <- with_cache(fetch_ctyua_links,                  "ctyua_links", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_ctyua_shapes                 <- with_cache(fetch_ctyua_shapes,                 "ctyua_shapes", ttl = max(CACHE_TTL_SECONDS, 0) * 6, group = "geometry")
+fetch_coverage_bands                <- with_cache(fetch_coverage_bands,                "coverage_bands", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_lrf_links                    <- with_cache(fetch_lrf_links,                    "lrf_links", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_lrf_shapes                   <- with_cache(fetch_lrf_shapes,                   "lrf_shapes", ttl = max(CACHE_TTL_SECONDS, 0) * 6, group = "geometry")
 fetch_named_events                 <- with_cache(fetch_named_events,                 "named_events", ttl = max(CACHE_TTL_SECONDS, 0) * 6)

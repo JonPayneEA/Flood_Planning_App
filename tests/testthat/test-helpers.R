@@ -1969,3 +1969,38 @@ test_that("hotspot_rank ranks by issues then severe, shares ties, and marks area
   expect_equal(nrow(hotspot_rank(h, NULL, NULL, "both", n = 2L)), 2L)
   expect_equal(nrow(hotspot_rank(NULL)), 0L)
 })
+
+# ---- coverage gaps ----------------------------------------------------------
+cov_fixture <- function() {
+  mk <- function(kind, tot, vl, lo, me, hi) data.frame(kind = kind, people = tot, people_rs_very_low = vl, people_rs_low = lo, people_rs_medium = me, people_rs_high = hi, stringsAsFactors = FALSE)
+  rbind(mk("all", 1000, 500, 300, 120, 80), mk("flood_warning", 300, 100, 80, 60, 60), mk("flood_alert", 400, 200, 100, 60, 40), mk("any", 600, 280, 160, 90, 70))
+}
+
+test_that("coverage_band_table reads the people in neither a warning nor an alert area, band by band", {
+  t <- coverage_band_table(cov_fixture())
+  expect_equal(t$band, c("High", "Medium", "Low", "Very Low"))
+  expect_equal(t$total, c(80, 120, 300, 500))
+  expect_equal(t$neither, c(10, 30, 140, 220))
+  expect_equal(t$in_warning, c(60, 60, 80, 100))
+  expect_equal(t$share_neither[1], 10 / 80)
+})
+
+test_that("coverage_band_table is NULL until job 35 has written the band columns and the any row", {
+  cv <- cov_fixture()
+  expect_null(coverage_band_table(NULL))
+  expect_null(coverage_band_table(cv[cv$kind != "any", ]))
+  expect_null(coverage_band_table(cv[, setdiff(names(cv), "people_rs_high")]))
+})
+
+test_that("constituency_gap_rank orders by the people left uncovered and drops constituencies with none", {
+  ex <- data.frame(constituency_code = c("A", "B", "C", "D"), constituency_name = c("Alpha", "Beta", "Gamma", "Delta"),
+                   people_rs_high_medium = c(100, 400, 50, 80), people_high_medium_not_in_any_area = c(20, 200, 0, 20),
+                   people_rs_high = c(40, 100, 10, 30), people_rs_high_not_in_any_area = c(5, 80, 0, 5), stringsAsFactors = FALSE)
+  r <- constituency_gap_rank(ex)
+  expect_equal(r$name, c("Beta", "Alpha", "Delta"))
+  expect_equal(r$share[1], 0.5)
+  expect_equal(constituency_gap_rank(ex, "high")$neither, c(80, 5, 5))
+  expect_equal(nrow(constituency_gap_rank(ex, n = 2L)), 2L)
+  expect_null(constituency_gap_rank(ex, "low"))
+  expect_null(constituency_gap_rank(NULL))
+})

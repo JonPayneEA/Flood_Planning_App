@@ -75,7 +75,8 @@ APP_SECTIONS <- list(
        intro = "Who lives inside each flood warning and flood alert area, and how much of that is at risk from rivers and the sea.",
        views = list(list(value = "Warning areas", label = "Target Areas"),
                     list(value = "Target Area", label = "Target Area"),
-                    list(value = "Constituency exposure", label = "Constituency exposure"))),
+                    list(value = "Constituency exposure", label = "Constituency exposure"),
+                    list(value = "Coverage gaps", label = "Coverage gaps"))),
   list(id = "observed", label = "Observed",
        intro = "What the Environment Agency's gauges are recording.",
        views = list(list(value = "Gauge value", label = "Gauge value"),
@@ -426,6 +427,12 @@ table.quiet-rows td:first-child { white-space: nowrap; font-weight: 700; }
 table.quiet-rows tbody tr.selected td { background: #E6F0FA !important; color: var(--gov-text) !important; box-shadow: none; }
 [data-theme="dark"] .kpi-card { background: #142238; border-color: #4A5766; }
 [data-theme="dark"] table.quiet-rows tbody tr.selected td { background: #1B2D45 !important; color: var(--gov-text) !important; }
+.gaps-table th, .gaps-table td { padding: 8px 10px; }
+.gaps-table td:not(:first-child):not(.gaps-bar), .gaps-table th:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+.gaps-table td:first-child { font-weight: 700; }
+.gaps-bar { width: 22%; min-width: 120px; }
+.gaps-bar span { display: block; height: 10px; background: #D4351C; border-radius: 3px; min-width: 1px; }
+.gaps-page .filter-row { display: flex; gap: var(--sp-4); align-items: flex-start; flex-wrap: wrap; }
 )---"
   p <- APP_PALETTE
   vals <- c(GOV_COLOURS, list(navy = p$navy, navy_deep = p$navy_deep, sky = p$sky, cyan = p$cyan, ice = p$ice))

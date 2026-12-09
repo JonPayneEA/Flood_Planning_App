@@ -851,6 +851,22 @@ make_hotspots_tab <- function() tags$div(
     tags$div(class = "map-split-side", tags$h2("The 20 issued most often"), DT::dataTableOutput("hs_table")))
 )
 
+make_coverage_gaps_tab <- function() tags$div(
+  class = "gaps-page",
+  tags$h1(class = "app-title", "Coverage gaps"),
+  tags$p(class = "app-lead", "How many people in each flood risk band, from rivers and the sea, no flood warning area and no flood alert area covers, nationally and constituency by constituency."),
+  uiOutput("gaps_note"),
+  uiOutput("gaps_kpis"),
+  tags$h2("By band"),
+  uiOutput("gaps_bands"),
+  tags$h2("Constituencies with the most people uncovered"),
+  tags$div(class = "filter-row",
+    selectInput("gaps_band", "Band", width = "260px", selected = "high_medium",
+                choices = c("High or Medium" = "high_medium", "High" = "high", "Medium" = "medium", "Low" = "low", "Very Low" = "very_low")),
+    tags$div(style = "margin-top:25px", downloadButton("gaps_dl", "Download CSV", class = "btn-sm btn-outline-secondary"))),
+  DT::dataTableOutput("gaps_table")
+)
+
 make_ctyua_tab <- function() tags$div(
   class = "ctyua-page",
   tags$h1(class = "app-title", "Local authorities"),
@@ -1650,6 +1666,7 @@ ui <- function(request) {
     tabPanel("Target Area Summary",    make_area_report_tab()),
     tabPanel("Warning areas",          make_areas_tab()),
     tabPanel("Target Area",            make_area_detail_tab()),
+    tabPanel("Coverage gaps",          make_coverage_gaps_tab()),
     tabPanel("Constituency exposure",  make_const_exposure_tab()),
     tabPanel("Previous forecasts",     make_archive_tab()),
     tabPanel("Exposure history",       make_exposure_tab()),

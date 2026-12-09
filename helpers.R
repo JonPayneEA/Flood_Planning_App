@@ -2719,6 +2719,7 @@ FRESHNESS_VIEWS <- list(
   `LRF Situation`          = c("lrf_boundaries", "ea_flood_areas"),
   `Local authorities`      = c("ctyua_boundaries", "ea_flood_areas"),
   `Frequently warned`      = c("ea_flood_areas"),
+  `Coverage gaps`          = c("ea_flood_areas", "nafra2_grid"),
   `Sites at risk`          = c("ea_flood_areas"))
 
 # The "data as of" line for one view: each source it draws on, what it came from and when it was built. A source with no row says so. NULL when
@@ -3263,6 +3264,42 @@ hotspot_rank <- function(h, from = NULL, to = NULL, kind = "flood_warning", in_f
   x[, rank := data.table::frank(-issued, ties.method = "min")]
   x[, in_force := ea_area_code %in% in_force]
   head(x, n)
+}
+
+# The rivers and sea bands, highest first, as the column stems job 35 uses.
+COVERAGE_BANDS <- c(High = "high", Medium = "medium", Low = "low", `Very Low` = "very_low")
+
+# The national coverage by band. `cv` is fetch_coverage_bands(): rows kind all, flood_warning, flood_alert and any. Per band: everyone in it, those a warning area covers,
+# those an alert area covers, those either covers, and those neither does (the gap), with the gap as a share. NULL when a row or a band column is missing (job 35 not rerun).
+coverage_band_table <- function(cv) {
+  if (is.null(cv) || nrow(cv) == 0L) return(NULL)
+  cv <- as.data.frame(cv, stringsAsFactors = FALSE)
+  need <- paste0("people_rs_", COVERAGE_BANDS)
+  if (!all(c("all", "flood_warning", "flood_alert", "any") %in% cv$kind) || !all(need %in% names(cv))) return(NULL)
+  g <- function(kind, col) as.numeric(cv[[col]][cv$kind == kind][1L])
+  out <- do.call(rbind, lapply(names(COVERAGE_BANDS), function(lab) {
+    col <- paste0("people_rs_", COVERAGE_BANDS[[lab]])
+    tot <- g("all", col); any <- g("any", col)
+    data.frame(band = lab, total = tot, in_warning = g("flood_warning", col), in_alert = g("flood_alert", col), in_any = any, neither = tot - any,
+               share_neither = if (is.na(tot) || tot <= 0) NA_real_ else (tot - any) / tot, stringsAsFactors = FALSE)
+  }))
+  out
+}
+
+# Constituencies ranked by the people in a band that no warning or alert area covers. `band` is high, medium, low, very_low or high_medium. NULL when the columns
+# are missing. Ties break by constituency name.
+constituency_gap_rank <- function(ex, band = "high_medium", n = 25L) {
+  if (is.null(ex) || nrow(ex) == 0L) return(NULL)
+  ex <- as.data.frame(ex, stringsAsFactors = FALSE)
+  tot_col <- paste0("people_rs_", band)
+  gap_col <- if (identical(band, "high_medium")) "people_high_medium_not_in_any_area" else paste0("people_rs_", band, "_not_in_any_area")
+  if (!all(c(tot_col, gap_col, "constituency_code") %in% names(ex))) return(NULL)
+  o <- data.frame(constituency_code = as.character(ex$constituency_code), name = as.character(ex$constituency_name %||% ex$constituency_code),
+                  in_band = as.numeric(ex[[tot_col]]), neither = as.numeric(ex[[gap_col]]), stringsAsFactors = FALSE)
+  o$share <- ifelse(is.na(o$in_band) | o$in_band <= 0, NA_real_, o$neither / o$in_band)
+  o <- o[!is.na(o$neither) & o$neither > 0, , drop = FALSE]
+  o <- o[order(-o$neither, o$name), , drop = FALSE]; rownames(o) <- NULL
+  head(o, n)
 }
 
 # A row of KPI cards. `items` is a list of list(label, value, tone, of): tone is navy, sev, warn, alert or fc; `of` is an optional "of N" after the value.
