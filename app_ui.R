@@ -834,6 +834,23 @@ make_situation_tab <- function() tags$div(
 # and shows nothing else. No figures are made up to fill it.
 # -----------------------------------------------------------------------------
 
+make_hotspots_tab <- function() tags$div(
+  class = "hotspots-page",
+  tags$h1(class = "app-title", "Frequently warned areas"),
+  tags$p(class = "app-lead", "Where flood warnings and alerts keep being issued: the target areas issued most often in a period, on a map and in a ranking, with those in force now marked."),
+  uiOutput("hs_note"),
+  tags$div(class = "filter-row",
+    selectInput("hs_period", "Period", width = "220px", selected = "365",
+                choices = c("Last 12 months" = "365", "Last 3 years" = "1095", "Last 5 years" = "1825", "All time" = "0")),
+    selectInput("hs_kind", "Kind", width = "260px",
+                choices = c("Flood warning areas" = "flood_warning", "Flood alert areas" = "flood_alert", "Both" = "both")),
+    tags$div(style = "margin-top:25px", downloadButton("hs_dl", "Download CSV", class = "btn-sm btn-outline-secondary"))),
+  uiOutput("hs_kpis"),
+  tags$div(class = "map-split",
+    tags$div(class = "map-split-map", leaflet::leafletOutput("hs_map", height = "560px")),
+    tags$div(class = "map-split-side", tags$h2("The 20 issued most often"), DT::dataTableOutput("hs_table")))
+)
+
 make_ctyua_tab <- function() tags$div(
   class = "ctyua-page",
   tags$h1(class = "app-title", "Local authorities"),
@@ -1637,6 +1654,7 @@ ui <- function(request) {
     tabPanel("Previous forecasts",     make_archive_tab()),
     tabPanel("Exposure history",       make_exposure_tab()),
     tabPanel("Warning history",        make_area_history_tab()),
+    tabPanel("Frequently warned",      make_hotspots_tab()),
     tabPanel("EA Area history",        make_ea_area_history_tab()),
     tabPanel("Constituency history",   make_warning_history_tab()),
     tabPanel("Warnings vs FGS",        make_coverage_tab()),

@@ -2718,6 +2718,7 @@ FRESHNESS_VIEWS <- list(
   `Warning history`        = c("ea_flood_areas"),
   `LRF Situation`          = c("lrf_boundaries", "ea_flood_areas"),
   `Local authorities`      = c("ctyua_boundaries", "ea_flood_areas"),
+  `Frequently warned`      = c("ea_flood_areas"),
   `Sites at risk`          = c("ea_flood_areas"))
 
 # The "data as of" line for one view: each source it draws on, what it came from and when it was built. A source with no row says so. NULL when
@@ -3249,6 +3250,19 @@ lrf_rollup <- function(f, pot, links, lrfs, min_pct = get0("TARGET_AREA_MIN_PCT"
   }
   out$worst <- ifelse(out$severe > 0L, "Severe flood warning", ifelse(out$warnings > 0L, "Flood warning", ifelse(out$alerts > 0L, "Flood alert", "Nothing in force")))
   out[order(-out$severe, -out$warnings, -out$alerts, -out$potential, out$name), , drop = FALSE]
+}
+
+# The target areas warned most often in a period. `h` is fetch_area_history(); `kind` is "flood_warning", "flood_alert" or "both"; `in_force` is the codes of the areas
+# in force now. Ranked by issues, then by how many reached severe, then by name. Each row carries its rank (ties share the lower rank number) and whether it is in force now.
+hotspot_rank <- function(h, from = NULL, to = NULL, kind = "flood_warning", in_force = character(), n = 20L) {
+  x <- area_history_summary(h, from, to)
+  if (nrow(x) == 0L) return(cbind(x, data.table::data.table(rank = integer(), in_force = logical())))
+  want <- kind   # not `kind`: inside x[...] that name is the column
+  if (!identical(want, "both")) x <- x[x$kind == want]
+  x <- x[order(-issued, -severe, ea_area_name)]
+  x[, rank := data.table::frank(-issued, ties.method = "min")]
+  x[, in_force := ea_area_code %in% in_force]
+  head(x, n)
 }
 
 # A row of KPI cards. `items` is a list of list(label, value, tone, of): tone is navy, sev, warn, alert or fc; `of` is an optional "of N" after the value.

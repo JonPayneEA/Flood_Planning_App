@@ -1956,3 +1956,16 @@ test_that("sites_at_risk counts each site once at its highest level, and keeps f
   expect_equal(cn$forecast[cn$group == "utilities"], 1L)
   expect_equal(nrow(sites_at_risk(NULL, NULL, s[0, ])), 0L)
 })
+
+test_that("hotspot_rank ranks by issues then severe, shares ties, and marks areas in force", {
+  h <- data.table::data.table(ea_area_code = c("W1", "W1", "W2", "W3", "A1"), ea_area_name = c("One", "One", "Two", "Three", "Alert one"),
+                              ea_area_type = c("flood_warning", "flood_warning", "flood_warning", "flood_warning", "flood_alert"),
+                              issued_date = as.Date(c("2026-01-01", "2026-02-01", "2026-03-01", "2025-01-01", "2026-03-01")),
+                              n_issued = c(2L, 1L, 3L, 9L, 20L), n_severe = c(1L, 0L, 0L, 0L, 0L), minutes_timed = 60, n_timed = 1L, longest_minutes = 60, n_open = 0L)
+  r <- hotspot_rank(h, as.Date("2026-01-01"), NULL, "flood_warning", in_force = "W2")
+  expect_equal(r$ea_area_code, c("W1", "W2"))                 # W3 is before the period, the alert area is the wrong kind
+  expect_equal(r$issued, c(3L, 3L)); expect_equal(r$rank, c(1L, 1L))   # a tie: W1 first on severe, both rank 1
+  expect_equal(r$in_force, c(FALSE, TRUE))
+  expect_equal(nrow(hotspot_rank(h, NULL, NULL, "both", n = 2L)), 2L)
+  expect_equal(nrow(hotspot_rank(NULL)), 0L)
+})

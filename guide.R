@@ -816,6 +816,26 @@ guide_products <- function(s) {
     )
     ,
     list(
+      id = "frequently-warned", title = "Frequently warned areas", where = "Frequently warned",
+      answers = "Where do flood warnings and alerts keep being issued?",
+      tables = c("ea_warning_episodes", "ea_flood_warning_areas", "ea_flood_alert_areas", "flood_warnings_current"),
+      steps = c(
+        "Choose a period (the last 12 months by default) and a kind. Flood warning areas are the default because alerts are far more common and would swamp the list.",
+        "The map shades the 150 target areas issued most often, darker for more issues. An area with a thick outline is in force now.",
+        "The table ranks the top 20 by issues, then by how many reached severe, and marks those in force now. Select an area name to open its Target Area page."
+      ),
+      read = c(
+        "An issue is one episode from the message that switched an area on to the one that ended it, the same count as Warning history. A frequently warned area is not necessarily a high-risk one: it can be one that sits close to a quick-responding river or a lower threshold.",
+        "Tied areas share a rank number."
+      ),
+      limits = c(
+        "Counts are of issues, not days in force and not people affected.",
+        "The history starts when the pipeline began recording episodes, so All time is not the same as every warning ever issued.",
+        "Areas with no issue in the period are not listed, and areas whose boundary the warehouse does not hold are in the table but not on the map."
+      )
+    )
+    ,
+    list(
       id = "local-authorities", title = "Local authorities", where = "Local authorities",
       answers = "What is the current flood situation in each county and unitary authority?",
       tables = c("ctyua_boundaries", "ea_area_ctyua_lookup", "flood_warnings_current", "fgs_ea_area_intersections"),
