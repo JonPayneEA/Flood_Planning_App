@@ -64,10 +64,10 @@ APP_SECTIONS <- list(
        views = list(list(value = "Overview",         label = "Overview"),
                     list(value = "My watchlist",     label = "My watchlist"),
                     list(value = "Rapid Flood Guidance", label = "Rapid Flood Guidance"),
-                    list(value = "Constituency situation", label = "Constituency Situation"),
-                    list(value = "Compare constituencies", label = "Compare constituencies"),
-                    list(value = "LRF Situation",    label = "LRF Situation"),
-                    list(value = "Local authorities", label = "Local authorities"),
+                    list(value = "Constituency situation", label = "Constituency Situation", group = "By geography"),
+                    list(value = "Compare constituencies", label = "Compare constituencies", group = "By geography"),
+                    list(value = "LRF Situation",    label = "LRF Situation", group = "By geography"),
+                    list(value = "Local authorities", label = "Local authorities", group = "By geography"),
                     list(value = "Sites at risk",    label = "Critical sites at risk"),
                     list(value = "River and Tidal Levels", label = "River and Tidal Levels"),
                     list(value = "Target Area Summary", label = "Target Area Summary"))),
@@ -273,6 +273,45 @@ div.stat-card .stat-label { font-size: 16px; text-transform: none; letter-spacin
 .masthead-filter .form-group { display: flex; align-items: center; gap: var(--sp-3); margin: 0; }
 .masthead-filter label { color: #FFFFFF; margin: 0; white-space: nowrap; font-size: 16px; }
 .masthead-filter .selectize-input { min-height: 36px; padding-top: 4px; padding-bottom: 4px; }
+
+/* ---- Compact shell (v2): a 60px masthead, pill sub navigation with a menu for grouped views, quieter lead and data-age lines ---- */
+.app-masthead { border-bottom-width: 4px; }
+.app-masthead .masthead-inner { padding-top: 6px; padding-bottom: 6px; flex-wrap: nowrap; }
+.masthead-brand .nfws-logo { height: 42px; }
+.masthead-name { font-size: 22px; }
+.masthead-sub { display: none; }
+.masthead-right { flex-direction: row; align-items: center; justify-content: flex-end; gap: var(--sp-4); flex-wrap: wrap; }
+.masthead-right .masthead-meta { flex-wrap: nowrap; }
+.masthead-right .masthead-meta .asof, .masthead-right .masthead-meta .asof * { font-size: 13px; line-height: 1.2; color: {{ice}}; white-space: normal; }
+.masthead-right .masthead-meta .asof { max-width: 150px; }
+@media (min-width: 64em) { .masthead-right { flex-wrap: nowrap; } }
+.masthead-meta .btn { padding: 4px 10px; font-size: 14px; }
+.masthead-filter label { font-size: 14px; }
+.masthead-filter .form-group { gap: var(--sp-2); }
+@media (max-width: 64em) { .app-masthead .masthead-inner { flex-wrap: wrap; } }
+.app-nav a { padding: 10px 0 7px; font-size: 18px; }
+.app-subnav { background: #FFFFFF; }
+.app-subnav .section-intro { display: none; }
+.app-subnav ul { gap: var(--sp-1); padding: var(--sp-2) 0; align-items: center; }
+.app-subnav a, .app-subnav .nav-group-btn { display: inline-block; padding: 6px 14px; border-radius: 18px; border: 1px solid transparent; font-size: 16px; line-height: 1.3; text-decoration: none; color: var(--gov-text); background: transparent; }
+.app-subnav a:hover, .app-subnav .nav-group-btn:hover { background: var(--gov-grey-hover); color: var(--gov-text); }
+.app-subnav a[aria-current='page'], .app-subnav .nav-group-btn[aria-current='true'] { background: {{navy}}; color: #FFFFFF; font-weight: 700; border-bottom: 1px solid transparent; padding-bottom: 6px; }
+.app-subnav .nav-group { position: relative; }
+.app-subnav .nav-group-btn { cursor: pointer; font-family: inherit; }
+.app-subnav .nav-group-btn::after { content: ' \25BE'; font-size: 12px; }
+.app-subnav .subnav-menu { position: absolute; z-index: 2000; top: 100%; left: 0; min-width: 260px; margin-top: 4px; background: #FFFFFF; border: 1px solid var(--gov-border); border-radius: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.18); padding: var(--sp-1); display: flex; flex-direction: column; }
+.app-subnav .subnav-menu[hidden] { display: none; }
+.app-subnav .subnav-menu a { display: block; border-radius: 6px; }
+.app-lead { font-size: 18px; line-height: 1.35; color: var(--gov-secondary); margin-bottom: var(--sp-5); }
+.data-as-of { display: flex; flex-wrap: wrap; align-items: center; gap: 6px var(--sp-2); font-size: 13px; margin: 0 0 var(--sp-3); }
+.data-as-of .dao-lead { font-size: 13px; }
+.data-as-of .dao-item { font-size: 13px; margin: 0; padding: 2px 10px; border: 1px solid var(--gov-border); border-radius: 12px; background: #FFFFFF; }
+.data-as-of .dao-item * { font-size: 13px; }
+[data-theme="dark"] .app-subnav { background: #0D1623; }
+[data-theme="dark"] .app-subnav a, [data-theme="dark"] .app-subnav .nav-group-btn { color: var(--gov-text); }
+[data-theme="dark"] .app-subnav a[aria-current='page'], [data-theme="dark"] .app-subnav .nav-group-btn[aria-current='true'] { background: #1B4F8A; color: #FFFFFF; }
+[data-theme="dark"] .app-subnav .subnav-menu { background: #142238; border-color: #4A5766; }
+[data-theme="dark"] .data-as-of .dao-item { background: #142238; }
 .filter-row { margin-bottom: var(--sp-4); }
 .health-badge { border-radius: 0; font-size: 16px; }
 
@@ -386,7 +425,26 @@ $(document).on('shiny:connected', function () {
       if (a.getAttribute('data-view') === v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
     var tit = document.querySelector('.app-subnav ul:not([hidden]) .section-intro'); if (tit) tit.hidden = false;
+    document.querySelectorAll('.app-subnav .nav-group').forEach(function (g) {
+      var b = g.querySelector('.nav-group-btn');
+      if (g.querySelector('a[aria-current="page"]')) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
+    });
+    closeGroups();
   }
+  function closeGroups(except) {
+    document.querySelectorAll('.app-subnav .nav-group-btn').forEach(function (b) {
+      if (b === except) return;
+      b.setAttribute('aria-expanded', 'false');
+      var m = document.getElementById(b.getAttribute('aria-controls')); if (m) m.hidden = true;
+    });
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest ? e.target.closest('.nav-group-btn') : null;
+    if (!b) { if (!(e.target.closest && e.target.closest('.subnav-menu'))) closeGroups(); return; }
+    var m = document.getElementById(b.getAttribute('aria-controls')); var open = b.getAttribute('aria-expanded') === 'true';
+    closeGroups(b); b.setAttribute('aria-expanded', open ? 'false' : 'true'); if (m) m.hidden = open;
+  });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeGroups(); });
   function go(v) { var a = tabAnchor(v); if (a) { a.click(); mark(v); } }
   document.addEventListener('click', function (e) {
     var el = e.target.closest ? e.target.closest('[data-view], [data-section-link]') : null;
@@ -460,6 +518,23 @@ app_masthead <- function() {
   )
 }
 
+# The sub navigation items of one section. Views that follow each other and share a `group` become one menu button, so ten views do not run onto a second row.
+subnav_items <- function(s) {
+  link <- function(v) tags$a(href = "#", `data-view` = v$value, `data-section` = s$id, v$label)
+  out <- list(); i <- 1L; n <- length(s$views)
+  while (i <= n) {
+    g <- s$views[[i]]$group
+    if (is.null(g)) { out[[length(out) + 1L]] <- tags$li(link(s$views[[i]])); i <- i + 1L; next }
+    j <- i; while (j < n && identical(s$views[[j + 1L]]$group, g)) j <- j + 1L
+    id <- paste0("subnav-group-", gsub("[^a-z]", "", tolower(g)), "-", i)
+    out[[length(out) + 1L]] <- tags$li(class = "nav-group",
+      tags$button(type = "button", class = "nav-group-btn", `aria-expanded` = "false", `aria-controls` = id, g),
+      tags$div(id = id, class = "subnav-menu", role = "group", `aria-label` = g, hidden = NA, lapply(s$views[i:j], link)))
+    i <- j + 1L
+  }
+  out
+}
+
 # Service navigation (sections) and the sub navigation (the views of the section you are in).
 app_navigation <- function(demo = FALSE, poc = TRUE) {
   secs <- app_sections(demo, poc)
@@ -476,8 +551,7 @@ app_navigation <- function(demo = FALSE, poc = TRUE) {
              lapply(secs, function(s)
                tags$ul(`data-section` = s$id, hidden = NA,
                        tags$li(class = "section-intro", s$intro),
-                       lapply(s$views, function(v)
-                         tags$li(tags$a(href = "#", `data-view` = v$value, `data-section` = s$id, v$label))))))
+                       subnav_items(s))))
   )
   tagList(top, sub)
 }

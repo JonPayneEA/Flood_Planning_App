@@ -1991,14 +1991,13 @@ server <- function(input, output, session) {
     h <- health_rv(); cur <- current_statement()
     bits <- character()
     if (!is.null(h) && nrow(h) > 0L && "overall" %in% h$check_name) {
-      bits <- c(bits, paste0("Pipeline checked ", substr(short_ts(h[check_name == "overall"]$checked_at[1L]), 12L, 16L), " UTC"))
+      bits <- c(bits, paste0("Checked ", substr(short_ts(h[check_name == "overall"]$checked_at[1L]), 12L, 16L), " UTC"))
     }
     if (!is.null(cur)) {
-      bits <- c(bits, paste0("Current statement #", cur$statement_id, ", ",
-                             fmt_statement_time(cur$issued_at, "%Y-%m-%d %H:%M")))
+      bits <- c(bits, paste0("Statement #", cur$statement_id))
     }
     if (length(bits) == 0L) return(NULL)
-    tags$span(class = "asof", paste(bits, collapse = " | "))
+    tags$span(class = "asof", title = if (is.null(cur)) NULL else paste("Statement issued", fmt_statement_time(cur$issued_at, "%Y-%m-%d %H:%M")), paste(bits, collapse = " \u00B7 "))
   })
 
 
