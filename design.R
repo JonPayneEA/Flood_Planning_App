@@ -153,8 +153,8 @@ small, .small { font-size: 16px; }
 
 a { color: var(--gov-link); text-decoration: underline; text-decoration-thickness: max(1px, .0625rem); text-underline-offset: .1578em; }
 a:hover { color: var(--gov-link-hover); text-decoration-thickness: max(3px, .1875rem, .12em); }
-a:focus, a:focus-visible {
-  outline: 3px solid transparent; color: var(--gov-text); background-color: var(--gov-focus);
+a:focus-visible {
+  outline: 3px solid transparent; color: #0B0C0C !important; background-color: var(--gov-focus);
   box-shadow: 0 -2px var(--gov-focus), 0 4px var(--gov-text); text-decoration: none;
 }
 :focus-visible { outline: 3px solid var(--gov-focus); outline-offset: 0; box-shadow: inset 0 0 0 2px var(--gov-text); }
@@ -232,7 +232,7 @@ label, .control-label { font-size: 16px; font-weight: 700; color: var(--gov-text
 .btn-primary:hover { background: {{navy_deep}}; border-color: {{navy_deep}}; }
 .btn-outline-secondary { background: var(--gov-grey); color: var(--gov-text); border: 2px solid transparent; box-shadow: 0 2px 0 #929191; }
 .btn-outline-secondary:hover { background: var(--gov-grey-hover); color: var(--gov-text); border-color: transparent; }
-.btn:focus-visible { outline: 3px solid var(--gov-focus); box-shadow: 0 2px 0 var(--gov-text); background-color: var(--gov-focus); color: var(--gov-text); }
+.btn:focus-visible { outline: 3px solid var(--gov-focus); box-shadow: 0 2px 0 var(--gov-text); background-color: var(--gov-focus); color: #0B0C0C !important; }
 
 /* Tables: a hairline under each row, a heavier rule under the header, no boxes. */
 table.dataTable, .table, .ov-table { font-size: 16px; border-collapse: collapse; }
