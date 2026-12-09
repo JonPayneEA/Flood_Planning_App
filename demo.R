@@ -789,6 +789,16 @@ fetch_area_coverage <- function() {
              people_high_medium_not_in_area = c(0, round(hm * .45), round(hm * .3)))
 }
 
+# Invented coverage by band: most people are in Very Low or Low, a warning area covers about a fifth of them, an alert area about two fifths, and the High band is the best covered.
+fetch_coverage_bands <- function() {
+  d <- demo_area_exposure(); tot <- sum(d$people) * 3
+  bands <- c(very_low = .52, low = .28, medium = .12, high = .08)
+  w <- c(very_low = .12, low = .18, medium = .3, high = .42); a <- c(very_low = .3, low = .4, medium = .5, high = .6); any <- c(very_low = .36, low = .5, medium = .66, high = .78)
+  row <- function(kind, f) { v <- round(tot * bands * f); out <- data.table(kind = kind, people = if (kind == "all") tot else round(tot * sum(bands * f)))
+    for (b in names(bands)) out[[paste0("people_rs_", b)]] <- v[[b]]; out }
+  rbindlist(list(row("all", c(very_low = 1, low = 1, medium = 1, high = 1)), row("flood_warning", w), row("flood_alert", a), row("any", any)))
+}
+
 fetch_constituency_sites <- function(constituency_code) {
   none <- data.table(site_id = character(), name = character(), site_group = character(), site_type = character(), band = character(), rofrs_rank = integer())
   set.seed(sum(utf8ToInt(as.character(constituency_code))))
@@ -815,7 +825,13 @@ fetch_constituency_exposure <- function() demo_with_seed(3519, {
   n <- nrow(g)
   people <- round(runif(n, 60000, 110000)); hm <- round(people * rbeta(n, 1, 12))
   w <- round(hm * runif(n, .4, .9)); a <- round(hm * runif(n, .6, 1))
+  hi <- round(hm * .4); me <- hm - hi; lo <- round(people * rbeta(n, 2, 10)); vl <- round(people * rbeta(n, 3, 8))
+  gap <- function(x) round(x * runif(n, .05, .6))
+  gh <- gap(hi); gm <- gap(me)
   data.table(constituency_code = g$constituency_id, constituency_name = g$constituency_name, people = people,
+             people_rs_high = hi, people_rs_medium = me, people_rs_low = lo, people_rs_very_low = vl,
+             people_rs_high_not_in_any_area = gh, people_rs_medium_not_in_any_area = gm, people_rs_low_not_in_any_area = gap(lo), people_rs_very_low_not_in_any_area = gap(vl),
+             people_high_medium_not_in_any_area = gh + gm,
              people_rs_high_medium = hm, people_fz3 = round(hm * .6),
              people_rs_high_medium_in_warning_area = w, people_rs_high_medium_in_alert_area = a,
              people_high_medium_not_in_warning_area = hm - w, people_high_medium_not_in_alert_area = hm - a,

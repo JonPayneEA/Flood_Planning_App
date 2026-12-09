@@ -1698,6 +1698,56 @@ server <- function(input, output, session) {
   })
 
   # ---------------------------------------------------------------------------
+  # Coverage gaps: people in each rivers and sea band that no warning or alert area covers (job 35)
+  gaps_open <- reactive(identical(input$main_tabs, "Coverage gaps"))
+  gaps_cov  <- reactive({ req(gaps_open()); data_version(); tryCatch(as.data.table(fetch_coverage_bands()), error = function(e) NULL) })
+  gaps_tbl  <- reactive(coverage_band_table(gaps_cov()))
+  gaps_rank_all <- reactive({
+    req(gaps_open(), input$gaps_band); data_version()
+    ex <- tryCatch(as.data.table(fetch_constituency_exposure()), error = function(e) NULL)
+    constituency_gap_rank(ex, input$gaps_band, n = 1000L)
+  })
+  output$gaps_note <- renderUI({
+    req(gaps_open())
+    if (is.null(gaps_tbl()))
+      return(tags$div(class = "alert alert-secondary", role = "status", tags$strong("Not available yet. "),
+                      "The coverage table does not yet hold the people in each band. Rerun job 35 (build warning area exposure); this page fills in when it has."))
+    tags$p(class = "app-caption", "People are counted from the 100 m exposure grid. A person is covered when a flood warning area, or a flood alert area, includes the place they live. Neither means no area of either kind covers them. Rivers and sea only; surface water is not included.")
+  })
+  output$gaps_kpis <- renderUI({
+    t <- gaps_tbl(); req(!is.null(t)); n <- function(v) formatC(round(v), format = "d", big.mark = ",")
+    hm <- t[t$band %in% c("High", "Medium"), ]
+    tot <- sum(hm$total); un <- sum(hm$neither)
+    kpi_cards(list(list(label = "People in High or Medium", value = n(tot)),
+                   list(label = "Covered by neither", value = n(un), tone = "sev"),
+                   list(label = "Share uncovered", value = if (tot > 0) sprintf("%.0f%%", 100 * un / tot) else "n/a", tone = "warn"),
+                   list(label = "Covered by a warning area", value = n(sum(hm$in_warning)), tone = "fc")))
+  })
+  output$gaps_bands <- renderUI({
+    t <- gaps_tbl(); req(!is.null(t)); n <- function(v) formatC(round(v), format = "d", big.mark = ",")
+    mx <- max(t$neither, 1)
+    tags$table(class = "table table-sm gaps-table",
+      tags$thead(tags$tr(tags$th("Band"), tags$th("People"), tags$th("In a warning area"), tags$th("In an alert area"), tags$th("In either"), tags$th("In neither"), tags$th("Share in neither"), tags$th(""))),
+      tags$tbody(lapply(seq_len(nrow(t)), function(i) tags$tr(
+        tags$td(t$band[i]), tags$td(n(t$total[i])), tags$td(n(t$in_warning[i])), tags$td(n(t$in_alert[i])), tags$td(n(t$in_any[i])), tags$td(tags$strong(n(t$neither[i]))),
+        tags$td(if (is.na(t$share_neither[i])) "n/a" else sprintf("%.0f%%", 100 * t$share_neither[i])),
+        tags$td(class = "gaps-bar", tags$span(style = sprintf("width:%d%%", round(100 * t$neither[i] / mx))))))))
+  })
+  gaps_rank_tbl <- reactive({
+    r <- gaps_rank_all()
+    if (is.null(r)) return(NULL)
+    data.table(Constituency = r$name, `People in band` = r$in_band, `In neither` = r$neither, `Share in neither` = r$share)
+  })
+  output$gaps_table <- DT::renderDataTable({
+    r <- gaps_rank_tbl(); validate(need(!is.null(r), "Not available yet. Rerun job 35 to fill the constituency columns."))
+    DT::formatPercentage(DT::formatRound(DT::datatable(r, rownames = FALSE, class = "compact", options = list(pageLength = 15, dom = "ftip", order = list(list(2, "desc")))),
+                                         c("People in band", "In neither"), digits = 0, mark = ","), "Share in neither", digits = 0)
+  })
+  output$gaps_dl <- downloadHandler(
+    filename = function() sprintf("coverage_gaps_%s.csv", input$gaps_band),
+    content = function(file) { r <- gaps_rank_tbl(); data.table::fwrite(if (is.null(r)) data.table() else r, file) })
+
+  # ---------------------------------------------------------------------------
   # Critical sites at risk. The sites inside a target area with something in force now, and, separately, those inside a target area not yet in force that lies under
   # a forecast risk polygon of Low or above in the latest statement. Positions come from ea_area_sites (job 35); no new job is needed.
   # ---------------------------------------------------------------------------
