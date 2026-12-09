@@ -1636,6 +1636,62 @@ server <- function(input, output, session) {
   })
 
   # ---------------------------------------------------------------------------
+  # Local authorities. The same roll-up as LRF Situation, by county and unitary authority (upper tier). The boundaries and their link to the target areas come from
+  # job 42; the link's authority column is renamed to the forum column the roll-up expects, so one set of helpers serves both pages.
+  # ---------------------------------------------------------------------------
+  ctyua_open <- reactive(identical(input$main_tabs, "Local authorities"))
+  ctyua_shapes <- reactive({ req(ctyua_open()); sh <- tryCatch(fetch_ctyua_shapes(), error = function(e) NULL); if (!is.null(sh)) names(sh)[names(sh) == "ctyua_id"] <- "lrf_id"; sh })
+  ctyua_links  <- reactive({
+    req(ctyua_open()); lk <- tryCatch(as.data.table(fetch_ctyua_links()), error = function(e) NULL)
+    if (!is.null(lk)) setnames(lk, c("ctyua_id", "ctyua_name"), c("lrf_id", "lrf_name"))
+    lk
+  })
+  ctyua_roll <- reactive({
+    req(ctyua_open()); data_version()
+    sh <- ctyua_shapes(); lk <- ctyua_links(); req(!is.null(sh), !is.null(lk))
+    cur <- current_statement()
+    pot <- if (is.null(cur)) NULL else tryCatch(fetch_potential_area_list(as.integer(cur$statement_id), 2L), error = function(e) NULL)
+    lrf_rollup(inforce_rv(), pot, lk, sf::st_drop_geometry(sh))
+  })
+  output$ctyua_note <- renderUI({
+    req(ctyua_open())
+    if (is.null(ctyua_shapes()) || is.null(ctyua_links()))
+      return(tags$div(class = "alert alert-secondary", role = "status", tags$strong("Not available yet. "),
+                      "The county and unitary authority boundaries are not in the warehouse. Run job 42 (load county and unitary authority boundaries); this page fills in when it has."))
+    tagList(
+      tags$p(class = "app-caption", "A target area is counted in an authority when at least 1% of it lies inside, so an area on a border counts in both. Potential means a target area not yet in force that lies under a forecast risk polygon of Low or above in the latest statement."),
+      uiOutput("ctyua_kpis"))
+  })
+  output$ctyua_kpis <- renderUI({
+    r <- ctyua_roll(); n <- function(v) formatC(sum(v), format = "d", big.mark = ",")
+    tags$p(class = "app-caption", sprintf("%s of %s authorities have something in force: %s severe flood warnings, %s flood warnings and %s flood alerts in all (an area on a border counts in each authority it lies in).",
+                                          sum(r$worst != "Nothing in force"), nrow(r), n(r$severe), n(r$warnings), n(r$alerts)))
+  })
+  output$ctyua_map <- leaflet::renderLeaflet({
+    m <- leaflet::setView(leaflet::addProviderTiles(leaflet::leaflet(), leaflet::providers$OpenStreetMap), lng = -1.5, lat = 52.8, zoom = 6)
+    sh <- ctyua_shapes(); req(!is.null(sh)); r <- ctyua_roll(); req(nrow(r) > 0L)
+    k <- match(sh$lrf_id, r$lrf_id)
+    col <- ifelse(r$worst[k] == "Nothing in force", "#B1B4B6", unname(ISSUED_COLOURS[r$worst[k]]))
+    pop <- sprintf("<strong>%s</strong><br>%s<br>%d severe, %d warnings, %d alerts in force; %d potential", htmltools::htmlEscape(r$name[k]), r$worst[k], r$severe[k], r$warnings[k], r$alerts[k], r$potential[k])
+    leaflet::addPolygons(m, data = sh, group = "ctyua", layerId = ~lrf_id, color = "#0B0C0C", weight = 1, fillColor = col, fillOpacity = 0.55, popup = pop,
+                         highlightOptions = leaflet::highlightOptions(weight = 3, bringToFront = TRUE))
+  })
+  output$ctyua_table <- DT::renderDataTable({
+    r <- ctyua_roll()
+    tbl <- data.table(`County or unitary authority` = r$name, `Target areas` = r$areas, `Severe flood warnings` = r$severe, `Flood warnings` = r$warnings, `Flood alerts` = r$alerts,
+                      `Potential (not in force)` = r$potential, `Highest in force` = r$worst)
+    DT::datatable(tbl, rownames = FALSE, selection = "single", options = list(pageLength = 25, dom = "ftip", scrollX = TRUE, order = list()))
+  })
+  output$ctyua_detail <- renderUI({
+    row <- input$ctyua_table_rows_selected; req(row); r <- ctyua_roll(); req(row <= nrow(r))
+    x <- lrf_in_force_areas(inforce_rv(), ctyua_links(), r$lrf_id[row])
+    tagList(tags$h2(r$name[row]),
+      if (nrow(x) == 0L) tags$p("Nothing is in force in this authority.")
+      else tags$table(class = "table table-sm", tags$thead(tags$tr(tags$th("Level"), tags$th("Target area"), tags$th("In force since (UTC)"))),
+        tags$tbody(lapply(seq_len(nrow(x)), function(i) tags$tr(tags$td(x$level[i]), tags$td(x$area[i]), tags$td(if (is.na(x$since[i])) "" else format(x$since[i], "%d %b %H:%M")))))))
+  })
+
+  # ---------------------------------------------------------------------------
   # Critical sites at risk. The sites inside a target area with something in force now, and, separately, those inside a target area not yet in force that lies under
   # a forecast risk polygon of Low or above in the latest statement. Positions come from ea_area_sites (job 35); no new job is needed.
   # ---------------------------------------------------------------------------

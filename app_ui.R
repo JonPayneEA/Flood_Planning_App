@@ -834,6 +834,17 @@ make_situation_tab <- function() tags$div(
 # and shows nothing else. No figures are made up to fill it.
 # -----------------------------------------------------------------------------
 
+make_ctyua_tab <- function() tags$div(
+  class = "ctyua-page",
+  tags$h1(class = "app-title", "Local authorities"),
+  tags$p(class = "app-lead", "The current flood situation for each county and unitary authority in England: the target areas in force, and how many more lie under a forecast risk polygon."),
+  uiOutput("ctyua_note"),
+  leaflet::leafletOutput("ctyua_map", height = "460px"),
+  tags$h2("By authority"),
+  DT::dataTableOutput("ctyua_table"),
+  uiOutput("ctyua_detail")
+)
+
 make_sites_tab <- function() tags$div(
   class = "sites-page",
   tags$h1(class = "app-title", "Critical sites at risk"),
@@ -1618,6 +1629,7 @@ ui <- function(request) {
     tabPanel("Compare constituencies", make_compare_tab()),
     tabPanel("Event replay",           make_replay_tab()),
     tabPanel("LRF Situation",          make_lrf_tab()),
+    tabPanel("Local authorities",      make_ctyua_tab()),
     tabPanel("Sites at risk",          make_sites_tab()),
     tabPanel("River and Tidal Levels", make_levels_tab()),
     tabPanel("Target Area Summary",    make_area_report_tab()),

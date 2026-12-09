@@ -67,6 +67,7 @@ APP_SECTIONS <- list(
                     list(value = "Constituency situation", label = "Constituency Situation"),
                     list(value = "Compare constituencies", label = "Compare constituencies"),
                     list(value = "LRF Situation",    label = "LRF Situation"),
+                    list(value = "Local authorities", label = "Local authorities"),
                     list(value = "Sites at risk",    label = "Critical sites at risk"),
                     list(value = "River and Tidal Levels", label = "River and Tidal Levels"),
                     list(value = "Target Area Summary", label = "Target Area Summary"))),

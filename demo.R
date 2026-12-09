@@ -1425,6 +1425,20 @@ fetch_sites_in_areas <- function(area_codes) {
                                             band = character(), rofrs_rank = integer(), easting = numeric(), northing = numeric()))
   rbindlist(rows)
 }
+# Twelve invented authorities, a 4 by 3 grid over the demo areas, each a convex hull of the areas in it.
+demo_ctyuas <- function() demo_memo("ctyuas", {
+  a <- demo_ea_areas(); xy <- sf::st_coordinates(sf::st_centroid(a$geom4326))
+  col <- findInterval(xy[, 1], stats::quantile(xy[, 1], c(1, 2, 3) / 4))
+  row <- findInterval(xy[, 2], stats::quantile(xy[, 2], c(1, 2) / 3))
+  grp <- col * 3L + row + 1L
+  ids <- sprintf("DEMO-CTYUA-%02d", 1:12); nms <- sprintf("Demo %s", c("Shire", "Borough", "City", "Unitary", "Riverside", "Marsh", "Heath", "Vale", "Wold", "Fen", "Coast", "Moor"))
+  shapes <- do.call(c, lapply(1:12, function(k) { g <- sf::st_geometry(a$geom4326)[grp == k]; if (length(g) == 0L) sf::st_geometrycollection() else sf::st_convex_hull(sf::st_union(g)) }))
+  keep <- vapply(seq_along(shapes), function(k) any(grp == k), logical(1))
+  list(links = data.table(ea_area_code = a$table$ea_area_code, ctyua_id = ids[grp], ctyua_name = nms[grp], intersection_pct = 1),
+       shapes = sf::st_sf(ctyua_id = ids[keep], name = nms[keep], geometry = shapes[keep], crs = 4326))
+})
+fetch_ctyua_links <- function() demo_ctyuas()$links
+fetch_ctyua_shapes <- function() demo_ctyuas()$shapes
 fetch_lrf_links <- function() demo_lrfs()$links
 fetch_lrf_shapes <- function() demo_lrfs()$shapes
 
