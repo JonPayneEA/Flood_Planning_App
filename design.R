@@ -86,6 +86,7 @@ APP_SECTIONS <- list(
        views = list(list(value = "Previous forecasts", label = "Previous forecast statements"),
                     list(value = "Event replay", label = "Event replay"),
                     list(value = "Warning history",   label = "Warning history"),
+                    list(value = "Frequently warned", label = "Frequently warned areas"),
                     list(value = "EA Area history", label = "EA Area history"),
                     list(value = "Constituency history", label = "Constituency history"),
                     list(value = "Exposure history",  label = "Exposure history"),

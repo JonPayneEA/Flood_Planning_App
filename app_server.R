@@ -1769,6 +1769,64 @@ server <- function(input, output, session) {
     })
 
   # ---------------------------------------------------------------------------
+  # Frequently warned areas. The target areas issued most often in a period, from the same episodes as Warning history, on a map and in a top-20 ranking.
+  # ---------------------------------------------------------------------------
+  hs_open <- reactive(identical(input$main_tabs, "Frequently warned"))
+  hs_from <- reactive({ d <- as.integer(input$hs_period %||% "365"); if (is.na(d) || d == 0L) NULL else Sys.Date() - d })
+  hs_in_force <- reactive({ f <- inforce_rv(); if (is.null(f) || nrow(f) == 0L) character() else unique(as.character(f$flood_area_id[f$severity_level %in% 1:3])) })
+  hs_rank <- reactive({
+    req(hs_open()); h <- ah_rv(); req(!is.null(h))
+    hotspot_rank(h, hs_from(), NULL, input$hs_kind %||% "flood_warning", hs_in_force(), n = 20L)
+  })
+  hs_all <- reactive({
+    req(hs_open()); h <- ah_rv(); req(!is.null(h))
+    hotspot_rank(h, hs_from(), NULL, input$hs_kind %||% "flood_warning", hs_in_force(), n = 150L)
+  })
+  output$hs_note <- renderUI({
+    req(hs_open())
+    if (has_gap("ea_warning_episodes")) return(tags$p(class = "text-muted", gap_text("ea_warning_episodes", "Frequently warned areas")))
+    if (is.null(ah_rv())) return(tags$p(class = "text-muted", "The warning history could not be loaded."))
+    tags$p(class = "app-caption", "An issue is one alert or warning from the time it was switched on to the time it ended, counted as on Warning history. The map shades the 150 target areas issued most often; an outlined area is in force now. Alerts are far more common than warnings, so flood warning areas are shown by default.")
+  })
+  output$hs_kpis <- renderUI({
+    req(hs_open()); h <- ah_rv(); req(!is.null(h))
+    x <- area_history_summary(h, hs_from(), NULL); k <- input$hs_kind %||% "flood_warning"
+    if (!identical(k, "both")) x <- x[x$kind == k]
+    top <- hs_rank(); n <- function(v) formatC(round(as.numeric(v)), format = "d", big.mark = ",")
+    kpi_cards(list(list(label = "Areas issued at least once", value = n(nrow(x))),
+                   list(label = "Issues in the period", value = n(sum(x$issued)), tone = "warn"),
+                   list(label = "Most issued", value = if (nrow(top) == 0L) "-" else n(top$issued[1L]), tone = "sev"),
+                   list(label = "Top 20 in force now", value = sum(top$in_force), tone = "alert", of = nrow(top))))
+  })
+  output$hs_map <- leaflet::renderLeaflet({
+    m <- leaflet::setView(leaflet::addProviderTiles(leaflet::leaflet(), leaflet::providers$OpenStreetMap), lng = -1.5, lat = 52.8, zoom = 6)
+    x <- hs_all(); req(nrow(x) > 0L)
+    sh <- tryCatch(fetch_area_shapes(x$ea_area_code), error = function(e) NULL); req(!is.null(sh))
+    k <- match(sh$ea_area_code, x$ea_area_code); iss <- x$issued[k]
+    pal <- leaflet::colorBin("YlOrRd", domain = range(x$issued), bins = min(5L, max(2L, length(unique(x$issued)))), pretty = TRUE)
+    now <- x$in_force[k]
+    pop <- sprintf("<strong>%s</strong><br>%d issued; %d reached severe<br>Last issued %s%s", htmltools::htmlEscape(x$ea_area_name[k]), iss, x$severe[k], format(x$last_issued[k], "%d %b %Y"),
+                   ifelse(now, "<br><strong>In force now</strong>", ""))
+    leaflet::addLegend(leaflet::addPolygons(m, data = sh, layerId = ~ea_area_code, color = ifelse(now, "#0B0C0C", "#505A5F"), weight = ifelse(now, 3, 1), fillColor = pal(iss), fillOpacity = 0.7, popup = pop),
+                       position = "bottomright", pal = pal, values = x$issued, title = "Issues", opacity = 0.9)
+  })
+  output$hs_table <- DT::renderDataTable({
+    x <- hs_rank()
+    if (nrow(x) == 0L) return(DT::datatable(data.frame(Note = "No area was issued in this period."), rownames = FALSE, selection = "none", options = list(dom = "t")))
+    d <- data.table(`#` = x$rank, `Target area` = vapply(seq_len(nrow(x)), function(i) area_open_link(x$ea_area_code[i], x$ea_area_name[i]), character(1)),
+                    Issued = x$issued, Severe = x$severe, Last = format(x$last_issued, "%d %b %Y"),
+                    Now = ifelse(x$in_force, "<span class=\"lv\"><i style=\"background:#B00020\"></i>In force</span>", ""))
+    DT::datatable(d, rownames = FALSE, selection = "none", escape = FALSE, class = "compact quiet-rows",
+                  options = list(pageLength = 20, dom = "t", scrollX = TRUE, ordering = FALSE))
+  })
+  output$hs_dl <- downloadHandler(
+    filename = function() sprintf("frequently_warned_areas_%s.csv", format(Sys.time(), "%Y%m%d_%H%M", tz = "UTC")),
+    content = function(file) {
+      h <- ah_rv(); x <- if (is.null(h)) data.table() else hotspot_rank(h, hs_from(), NULL, input$hs_kind %||% "flood_warning", hs_in_force(), n = 1e6)
+      data.table::fwrite(if (nrow(x) == 0L) data.table() else x[, list(rank, area_code = ea_area_code, target_area = ea_area_name, kind, issued, reached_severe = severe, last_issued, in_force_now = in_force)], file)
+    })
+
+  # ---------------------------------------------------------------------------
   # Event replay. One constituency, a named storm or a custom window, stepped every six hours. The warnings are the episodes the pipeline kept; the forecast is
   # the newest statement issued at or before each step, read from the intersections the pipeline keeps for every statement.
   # ---------------------------------------------------------------------------
@@ -2380,7 +2438,7 @@ server <- function(input, output, session) {
   # ---- Warning history by Target Area (job 25) ------------------------------------------------------------------------------------
   # Each warning or alert area: how many times it was issued, and for how long. Read when the tab is first opened; the period, kind and search are
   # applied in R, so they cost no further query.
-  ah_open <- reactive(input$main_tabs %in% c("Warning history", "EA Area history"))
+  ah_open <- reactive(input$main_tabs %in% c("Warning history", "EA Area history", "Frequently warned"))
   ah_rv <- reactiveVal(NULL)
   ah_loaded <- reactiveVal(FALSE)
   observe({
