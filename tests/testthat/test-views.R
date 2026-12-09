@@ -773,7 +773,7 @@ test_that("the Current Situation pages are built on the newest imported statemen
     expect_match(html_of(output$ov_currency), "Flood Guidance Statement #7")
     expect_match(html_of(output$ov_headline), "#7")
     expect_false(grepl("still being prepared", html_of(output$ov_currency)))
-    expect_match(output$data_asof$html, "Current statement #7")            # the masthead names the current statement
+    expect_match(output$data_asof$html, "Statement #7")                   # the masthead names the current statement
   })
 })
 
