@@ -3257,7 +3257,8 @@ lrf_rollup <- function(f, pot, links, lrfs, min_pct = get0("TARGET_AREA_MIN_PCT"
 hotspot_rank <- function(h, from = NULL, to = NULL, kind = "flood_warning", in_force = character(), n = 20L) {
   x <- area_history_summary(h, from, to)
   if (nrow(x) == 0L) return(cbind(x, data.table::data.table(rank = integer(), in_force = logical())))
-  if (!identical(kind, "both")) x <- x[x$kind == kind]
+  want <- kind   # not `kind`: inside x[...] that name is the column
+  if (!identical(want, "both")) x <- x[x$kind == want]
   x <- x[order(-issued, -severe, ea_area_name)]
   x[, rank := data.table::frank(-issued, ties.method = "min")]
   x[, in_force := ea_area_code %in% in_force]
