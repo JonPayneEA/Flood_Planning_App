@@ -399,6 +399,32 @@ button.stat-btn.zero .stat-hint { color: var(--gov-secondary); text-decoration: 
 .ov-day .heat { height: 30px; border-radius: 4px; margin: 0 0 var(--sp-2); }
 .ov-day .n .n-big { font-size: 30px; font-weight: 700; color: var(--gov-text); line-height: 1.1; margin-right: 4px; }
 [data-theme="dark"] .ov-headline { background: #142238; border-color: #4A5766; }
+
+/* ---- Map pages (v2): KPI cards, and a map beside its table ---- */
+.kpi-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: var(--sp-4); margin: var(--sp-3) 0 var(--sp-5); }
+.kpi-card { background: #FFFFFF; border: 1px solid var(--gov-border); border-top: 6px solid {{navy}}; border-radius: 8px; padding: var(--sp-3) var(--sp-4); }
+.kpi-card .kpi-label { font-size: 13px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--gov-secondary); }
+.kpi-card .kpi-value { font-size: 40px; font-weight: 700; line-height: 1.1; margin-top: var(--sp-1); }
+.kpi-card .kpi-of { font-size: 18px; font-weight: 400; color: var(--gov-secondary); margin-left: 8px; }
+.kpi-card.tone-sev { border-top-color: #B00020; } .kpi-card.tone-sev .kpi-value { color: #B00020; }
+.kpi-card.tone-warn { border-top-color: #D4351C; } .kpi-card.tone-warn .kpi-value { color: #D4351C; }
+.kpi-card.tone-alert { border-top-color: #F47738; } .kpi-card.tone-alert .kpi-value { color: #B4520F; }
+.kpi-card.tone-fc { border-top-color: #5694CA; } .kpi-card.tone-fc .kpi-value { color: #2F6FA6; }
+.map-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-5); align-items: start; margin-bottom: var(--sp-6); }
+.map-split-map .leaflet-container { border-radius: 8px; }
+.map-split-side h2 { margin-top: 0; }
+.map-split-side .shiny-html-output h2 { margin-top: var(--sp-6); }
+#lrf_detail, #ctyua_detail { padding-top: var(--sp-5); }
+table.quiet-rows th { padding-right: 6px !important; }
+@media (max-width: 64em) { .map-split { grid-template-columns: 1fr; } }
+.lv { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.lv i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex: 0 0 auto; }
+table.quiet-rows tbody tr.quiet td { color: var(--gov-secondary); }
+table.quiet-rows th, table.quiet-rows td { padding: 8px 10px !important; }
+table.quiet-rows td:first-child { white-space: nowrap; font-weight: 700; }
+table.quiet-rows tbody tr.selected td { background: #E6F0FA !important; color: var(--gov-text) !important; box-shadow: none; }
+[data-theme="dark"] .kpi-card { background: #142238; border-color: #4A5766; }
+[data-theme="dark"] table.quiet-rows tbody tr.selected td { background: #1B2D45 !important; color: var(--gov-text) !important; }
 )---"
   p <- APP_PALETTE
   vals <- c(GOV_COLOURS, list(navy = p$navy, navy_deep = p$navy_deep, sky = p$sky, cyan = p$cyan, ice = p$ice))

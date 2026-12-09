@@ -1608,8 +1608,9 @@ server <- function(input, output, session) {
   })
   output$lrf_kpis <- renderUI({
     r <- lrf_roll(); n <- function(v) formatC(sum(v), format = "d", big.mark = ",")
-    tags$p(class = "app-caption", sprintf("%s of %s forums have something in force: %s severe flood warnings, %s flood warnings and %s flood alerts in all (an area on a border counts in each forum it lies in).",
-                                          sum(r$worst != "Nothing in force"), nrow(r), n(r$severe), n(r$warnings), n(r$alerts)))
+    kpi_cards(list(list(label = "Forums affected", value = sum(r$worst != "Nothing in force"), of = nrow(r)),
+                   list(label = "Severe flood warnings", value = n(r$severe), tone = "sev"), list(label = "Flood warnings", value = n(r$warnings), tone = "warn"),
+                   list(label = "Flood alerts", value = n(r$alerts), tone = "alert"), list(label = "Potential (forecast)", value = n(r$potential), tone = "fc")))
   })
 
   output$lrf_map <- leaflet::renderLeaflet({
@@ -1624,9 +1625,10 @@ server <- function(input, output, session) {
 
   output$lrf_table <- DT::renderDataTable({
     r <- lrf_roll()
-    tbl <- data.table(`Local Resilience Forum` = r$name, `Target areas` = r$areas, `Severe flood warnings` = r$severe, `Flood warnings` = r$warnings, `Flood alerts` = r$alerts,
-                      `Potential (not in force)` = r$potential, `Highest in force` = r$worst)
-    DT::datatable(tbl, rownames = FALSE, selection = "single", options = list(pageLength = 40, dom = "tip", scrollX = TRUE, order = list()))
+    tbl <- data.table(Forum = htmltools::htmlEscape(sub(" Forum$", "", r$name)), Areas = r$areas, Severe = r$severe, Warnings = r$warnings, Alerts = r$alerts,
+                      Potential = r$potential, Level = level_cell(r$worst))
+    DT::datatable(tbl, rownames = FALSE, selection = "single", escape = FALSE, class = "compact quiet-rows",
+                  options = list(pageLength = 40, dom = "t", scrollX = TRUE, ordering = FALSE, rowCallback = DT::JS("function(row, d) { if (String(d[6]).indexOf('>None<') > -1) { $(row).addClass('quiet'); } }")))
   })
   output$lrf_detail <- renderUI({
     row <- input$lrf_table_rows_selected; req(row); r <- lrf_roll(); req(row <= nrow(r))
@@ -1666,8 +1668,9 @@ server <- function(input, output, session) {
   })
   output$ctyua_kpis <- renderUI({
     r <- ctyua_roll(); n <- function(v) formatC(sum(v), format = "d", big.mark = ",")
-    tags$p(class = "app-caption", sprintf("%s of %s authorities have something in force: %s severe flood warnings, %s flood warnings and %s flood alerts in all (an area on a border counts in each authority it lies in).",
-                                          sum(r$worst != "Nothing in force"), nrow(r), n(r$severe), n(r$warnings), n(r$alerts)))
+    kpi_cards(list(list(label = "Authorities affected", value = sum(r$worst != "Nothing in force"), of = nrow(r)),
+                   list(label = "Severe flood warnings", value = n(r$severe), tone = "sev"), list(label = "Flood warnings", value = n(r$warnings), tone = "warn"),
+                   list(label = "Flood alerts", value = n(r$alerts), tone = "alert"), list(label = "Potential (forecast)", value = n(r$potential), tone = "fc")))
   })
   output$ctyua_map <- leaflet::renderLeaflet({
     m <- leaflet::setView(leaflet::addProviderTiles(leaflet::leaflet(), leaflet::providers$OpenStreetMap), lng = -1.5, lat = 52.8, zoom = 6)
@@ -1680,9 +1683,10 @@ server <- function(input, output, session) {
   })
   output$ctyua_table <- DT::renderDataTable({
     r <- ctyua_roll()
-    tbl <- data.table(`County or unitary authority` = r$name, `Target areas` = r$areas, `Severe flood warnings` = r$severe, `Flood warnings` = r$warnings, `Flood alerts` = r$alerts,
-                      `Potential (not in force)` = r$potential, `Highest in force` = r$worst)
-    DT::datatable(tbl, rownames = FALSE, selection = "single", options = list(pageLength = 25, dom = "ftip", scrollX = TRUE, order = list()))
+    tbl <- data.table(Authority = htmltools::htmlEscape(r$name), Areas = r$areas, Severe = r$severe, Warnings = r$warnings, Alerts = r$alerts,
+                      Potential = r$potential, Level = level_cell(r$worst))
+    DT::datatable(tbl, rownames = FALSE, selection = "single", escape = FALSE, class = "compact quiet-rows",
+                  options = list(pageLength = 15, dom = "ftip", scrollX = TRUE, order = list(), rowCallback = DT::JS("function(row, d) { if (String(d[6]).indexOf('>None<') > -1) { $(row).addClass('quiet'); } }")))
   })
   output$ctyua_detail <- renderUI({
     row <- input$ctyua_table_rows_selected; req(row); r <- ctyua_roll(); req(row <= nrow(r))
@@ -1730,8 +1734,9 @@ server <- function(input, output, session) {
     x <- sites_all()
     if (is.null(x)) return(tags$div(class = "alert alert-secondary", role = "status", tags$strong("Not available yet. "), "The critical sites inside each target area are not in the warehouse. Run job 35 with the critical sites table built; this page fills in when it has."))
     n <- function(k) sum(x$severity == k)
-    tags$p(class = "app-caption", sprintf("%s critical sites in a target area in force now (%s severe flood warning, %s flood warning, %s flood alert) and %s more under a forecast risk polygon. A site in several areas counts once, at its highest level.",
-                                          formatC(sum(x$severity <= 3L), format = "d", big.mark = ","), n(1L), n(2L), n(3L), formatC(n(4L), format = "d", big.mark = ",")))
+    tagList(kpi_cards(list(list(label = "Sites in severe flood warnings", value = n(1L), tone = "sev"), list(label = "Sites in flood warnings", value = n(2L), tone = "warn"),
+                           list(label = "Sites in flood alerts", value = n(3L), tone = "alert"), list(label = "Sites under the forecast", value = n(4L), tone = "fc"))),
+            tags$p(class = "app-caption", "A site in several target areas counts once, at its highest level. Forecast means its target area is not in force but lies under a forecast risk polygon of Low or above."))
   })
 
   output$sites_map <- leaflet::renderLeaflet({

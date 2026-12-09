@@ -839,10 +839,9 @@ make_ctyua_tab <- function() tags$div(
   tags$h1(class = "app-title", "Local authorities"),
   tags$p(class = "app-lead", "The current flood situation for each county and unitary authority in England: the target areas in force, and how many more lie under a forecast risk polygon."),
   uiOutput("ctyua_note"),
-  leaflet::leafletOutput("ctyua_map", height = "460px"),
-  tags$h2("By authority"),
-  DT::dataTableOutput("ctyua_table"),
-  uiOutput("ctyua_detail")
+  tags$div(class = "map-split",
+    tags$div(class = "map-split-map", leaflet::leafletOutput("ctyua_map", height = "560px")),
+    tags$div(class = "map-split-side", DT::dataTableOutput("ctyua_table"), uiOutput("ctyua_detail")))
 )
 
 make_sites_tab <- function() tags$div(
@@ -850,9 +849,9 @@ make_sites_tab <- function() tags$div(
   tags$h1(class = "app-title", "Critical sites at risk"),
   tags$p(class = "app-lead", "The critical sites inside a target area with a warning or alert in force now, and, listed separately, those inside a target area not yet in force that lies under a forecast risk polygon of Low or above."),
   uiOutput("sites_note"),
-  leaflet::leafletOutput("sites_map", height = "460px"),
-  tags$h2("By site group"),
-  DT::dataTableOutput("sites_counts"),
+  tags$div(class = "map-split",
+    tags$div(class = "map-split-map", leaflet::leafletOutput("sites_map", height = "460px")),
+    tags$div(class = "map-split-side", tags$h2("By site group"), DT::dataTableOutput("sites_counts"))),
   tags$h2("Sites"),
   fluidRow(column(4, selectInput("sites_level", "Show", width = "100%",
                                  choices = c("In force now and forecast" = "all", "In force now" = "now", "Forecast only" = "forecast"))),
@@ -866,10 +865,9 @@ make_lrf_tab <- function() tags$div(
   tags$h1(class = "app-title", "LRF Situation"),
   tags$p(class = "app-lead", "The current flood situation for each Local Resilience Forum (LRF) in England: the target areas in force, and how many more lie under a forecast risk polygon."),
   uiOutput("lrf_note"),
-  leaflet::leafletOutput("lrf_map", height = "460px"),
-  tags$h2("Forums"),
-  DT::dataTableOutput("lrf_table"),
-  uiOutput("lrf_detail")
+  tags$div(class = "map-split",
+    tags$div(class = "map-split-map", leaflet::leafletOutput("lrf_map", height = "560px")),
+    tags$div(class = "map-split-side", DT::dataTableOutput("lrf_table"), uiOutput("lrf_detail")))
 )
 
 
