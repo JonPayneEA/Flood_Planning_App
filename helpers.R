@@ -2717,6 +2717,7 @@ FRESHNESS_VIEWS <- list(
   `Exports`                = c("ea_flood_areas", "nafra2_grid", "mp_contacts"),
   `Warning history`        = c("ea_flood_areas"),
   `LRF Situation`          = c("lrf_boundaries", "ea_flood_areas"),
+  `Local authorities`      = c("ctyua_boundaries", "ea_flood_areas"),
   `Sites at risk`          = c("ea_flood_areas"))
 
 # The "data as of" line for one view: each source it draws on, what it came from and when it was built. A source with no row says so. NULL when
@@ -2744,7 +2745,7 @@ data_as_of_ui <- function(sources, view, now = Sys.time()) {
 FRESHNESS_LABELS <- list(
   ea_flood_areas = "EA flood warning and alert areas", nafra2_grid = "NaFRA2 flood risk bands on the 100 m grid",
   nafra2_bands = "NaFRA2 flood risk bands inside each warning area", constituency_boundaries = "Constituency boundaries",
-  mp_contacts = "MPs and their contact details", named_storms = "Met Office named storms", lrf_boundaries = "Local Resilience Forum boundaries")
+  mp_contacts = "MPs and their contact details", named_storms = "Met Office named storms", lrf_boundaries = "Local Resilience Forum boundaries", ctyua_boundaries = "County and unitary authority boundaries")
 
 # The Freshness table on the Data health page: one row per recorded source with its age and status, the worst first.
 freshness_table_ui <- function(sources, now = Sys.time()) {

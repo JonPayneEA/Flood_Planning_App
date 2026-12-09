@@ -1747,6 +1747,13 @@ fetch_sites_in_areas <- function(area_codes) {
     db_query(sprintf("SELECT area_id, site_id, name, site_group, site_type, band, rofrs_rank, easting, northing FROM %s WHERE area_id IN (%s)",
                      TBL_AREA_SITES, paste0("'", ch, "'", collapse = ",")))), fill = TRUE)
 }
+fetch_ctyua_links <- function() db_query(sprintf("SELECT ea_area_code, ctyua_id, ctyua_name, intersection_pct FROM %s", TBL_EA_CTYUA_LOOKUP))
+fetch_ctyua_shapes <- function() {
+  dt <- db_query(sprintf("SELECT ctyua_id, name, geometry FROM %s WHERE geometry IS NOT NULL", TBL_CTYUA))
+  if (nrow(dt) == 0L) return(NULL)
+  geom <- geojsonsf::geojson_sfc(dt$geometry); dt[, geometry := NULL]
+  sf::st_sf(dt, geometry = geom, crs = 4326)
+}
 fetch_lrf_links <- function() db_query(sprintf("SELECT ea_area_code, lrf_id, lrf_name, intersection_pct FROM %s", TBL_EA_LRF_LOOKUP))
 fetch_lrf_shapes <- function() {
   dt <- db_query(sprintf("SELECT lrf_id, name, geometry FROM %s WHERE geometry IS NOT NULL", TBL_LRF))
@@ -1925,6 +1932,8 @@ fetch_coverage_span                <- with_cache(fetch_coverage_span,           
 fetch_constituency_forecast_history <- with_cache(fetch_constituency_forecast_history, "const_forecast_history", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_job_runs                     <- with_cache(fetch_job_runs,                     "job_runs", ttl = min(CACHE_TTL_SECONDS, 300))
 fetch_sites_in_areas                <- with_cache(fetch_sites_in_areas,                "sites_in_areas")
+fetch_ctyua_links                  <- with_cache(fetch_ctyua_links,                  "ctyua_links", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
+fetch_ctyua_shapes                 <- with_cache(fetch_ctyua_shapes,                 "ctyua_shapes", ttl = max(CACHE_TTL_SECONDS, 0) * 6, group = "geometry")
 fetch_lrf_links                    <- with_cache(fetch_lrf_links,                    "lrf_links", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_lrf_shapes                   <- with_cache(fetch_lrf_shapes,                   "lrf_shapes", ttl = max(CACHE_TTL_SECONDS, 0) * 6, group = "geometry")
 fetch_named_events                 <- with_cache(fetch_named_events,                 "named_events", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
