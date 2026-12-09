@@ -1937,3 +1937,22 @@ test_that("the LRF roll-up counts each area once at its highest level, honours t
   expect_equal(x$level, c("Severe flood warning", "Flood warning", "Flood alert")); expect_equal(x$area, c("Three", "One", "Two"))
   expect_equal(nrow(lrf_in_force_areas(NULL, links, "L1")), 0L)
 })
+
+test_that("sites_at_risk counts each site once at its highest level, and keeps forecast apart", {
+  f <- data.frame(flood_area_id = c("A1", "A2", "A3"), severity_level = c(3L, 1L, 2L), description = c("Alert A1", "Severe A2", "Warn A3"),
+                  time_raised = as.POSIXct(c("2026-12-08 10:00", "2026-12-08 11:00", "2026-12-08 12:00"), tz = "UTC"), stringsAsFactors = FALSE)
+  pot <- data.frame(ea_area_code = c("A3", "P1"), ea_area_name = c("Warn A3", "Potential P1"), stringsAsFactors = FALSE)
+  s <- data.frame(area_id = c("A1", "A2", "A3", "P1", "Z9", "A1"), site_id = c("s1", "s1", "s2", "s3", "s4", "s5"), name = c("One", "One", "Two", "Three", "Four", "Five"),
+                  site_group = c("health", "health", "education", "utilities", "health", "health"), site_type = "x", band = "Low", rofrs_rank = 2L,
+                  easting = 1, northing = 1, stringsAsFactors = FALSE)
+  x <- sites_at_risk(f, pot, s)
+  expect_equal(sort(x$site_id), c("s1", "s2", "s3", "s5"))             # s4 lies in no area in force or forecast
+  expect_equal(x$level[x$site_id == "s1"], "Severe flood warning")      # in an alert and a severe: the severe wins
+  expect_equal(x$level[x$site_id == "s2"], "Flood warning")             # in force, so not Forecast even though also potential
+  expect_equal(x$level[x$site_id == "s3"], "Forecast")
+  expect_equal(x$severity[1], 1L)                                       # severest first
+  cn <- sites_risk_counts(x)
+  expect_equal(cn$total[cn$group == "health"], 2L)
+  expect_equal(cn$forecast[cn$group == "utilities"], 1L)
+  expect_equal(nrow(sites_at_risk(NULL, NULL, s[0, ])), 0L)
+})
