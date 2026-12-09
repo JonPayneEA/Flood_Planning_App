@@ -1235,8 +1235,8 @@ make_overview_tab <- function() tags$div(
   tags$h1(class = "app-title", "Overview"),
   # Which statement this page is built from, and a notice if a newer one is still being processed.
   uiOutput("ov_currency"),
-  uiOutput("ov_rfg"),
   uiOutput("ov_headline"),
+  uiOutput("ov_rfg"),
   tags$section(class = "ov-section",
                tags$h2("Five-day outlook"),
                tags$p(class = "app-caption", "Constituencies at Medium risk or above, day by day."),

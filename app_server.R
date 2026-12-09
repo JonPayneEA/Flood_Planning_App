@@ -1129,12 +1129,12 @@ server <- function(input, output, session) {
     open <- ov_level()
     icon_for <- c(`3` = "alert", `2` = "warning", `1` = "severe")
     card <- function(level, label) {
-      tags$button(type = "button", class = paste("stat-card stat-btn", if (identical(open, level)) "open"),
+      tags$button(type = "button", class = paste("stat-card stat-btn", paste0("lvl-", level), if (n(level) == 0L) "zero", if (identical(open, level)) "open"),
                   `aria-pressed` = tolower(as.character(identical(open, level))), `aria-controls` = "ov_inforce_list",
                   onclick = sprintf("Shiny.setInputValue('ov_level', %d, {priority: 'event'});", level),
                   tags$span(class = "stat-top", warning_icon(icon_for[[as.character(level)]]), tags$span(class = "stat-num", n(level))),
                   tags$span(class = "stat-label", label),
-                  tags$span(class = "stat-hint", if (identical(open, level)) "Hide the list" else "Show the list"))
+                  tags$span(class = "stat-hint", if (n(level) == 0L) "None in force" else if (identical(open, level)) "Hide the list" else "Show the list"))
     }
     list_ui <- if (!is.null(open)) {
       rows <- f[severity_level == open]
@@ -1194,10 +1194,12 @@ server <- function(input, output, session) {
       r <- d$sit[[paste0("fgs_rank_day", k)]]
       worst <- max(r, 0L, na.rm = TRUE)
       day_label <- paste0("Day ", k, if (!is.na(base)) paste0(": ", format(base + k - 1L, "%a %d %b")) else "")
+      n_med <- sum(r >= 3L, na.rm = TRUE)
       tags$div(class = "ov-day",
         tags$div(class = "d", day_label),
+        tags$div(class = "heat", style = paste0("background:", RANK_HEX[worst + 1L], ";"), title = paste("Highest risk:", RANK_LABELS[worst + 1L])),
         tags$div(rank_chip(worst)),
-        tags$div(class = "n", sprintf("%d at Medium or above", sum(r >= 3L, na.rm = TRUE))))
+        tags$div(class = "n", tags$span(class = "n-big", n_med), " at Medium or above"))
     })
     tags$div(class = "ov-outlook", cells)
   })

@@ -383,6 +383,22 @@ button.stat-btn .stat-top { display: flex; align-items: center; gap: var(--sp-3)
 .sg-swatch .chip { height: 56px; border: 1px solid var(--gov-border); margin-bottom: var(--sp-1); }
 .sg-section { margin-bottom: var(--sp-8); }
 .sg-row { display: flex; flex-wrap: wrap; gap: var(--sp-4); align-items: flex-end; margin-bottom: var(--sp-4); }
+
+/* ---- Overview (v2): severity carries colour, the outlook is a heat strip, the statement reads as one card ---- */
+.currency-bar { background: transparent; border: 0; padding: 0; margin: 0 0 var(--sp-3); font-size: 14px; color: var(--gov-secondary); }
+.ov-headline { background: #FFFFFF; border: 1px solid var(--gov-border); border-left-width: 8px; border-radius: 8px; padding: var(--sp-3) var(--sp-4); margin-bottom: var(--sp-4); }
+.ov-headline .ov-text { font-size: 22px; }
+.ov-headline .ov-risk { font-size: 17px; }
+button.stat-btn { border-top: 0; border-left: 5px solid {{navy}}; padding: var(--sp-2) var(--sp-3); border-radius: 0 6px 6px 0; }
+button.stat-btn.lvl-1 { border-left-color: #B00020; } button.stat-btn.lvl-1 .stat-num { color: #B00020; }
+button.stat-btn.lvl-2 { border-left-color: #D4351C; } button.stat-btn.lvl-2 .stat-num { color: #D4351C; }
+button.stat-btn.lvl-3 { border-left-color: #F47738; } button.stat-btn.lvl-3 .stat-num { color: #B4520F; }
+button.stat-btn.zero { opacity: .55; }
+button.stat-btn.zero .stat-num { color: var(--gov-secondary); }
+button.stat-btn.zero .stat-hint { color: var(--gov-secondary); text-decoration: none; }
+.ov-day .heat { height: 30px; border-radius: 4px; margin: 0 0 var(--sp-2); }
+.ov-day .n .n-big { font-size: 30px; font-weight: 700; color: var(--gov-text); line-height: 1.1; margin-right: 4px; }
+[data-theme="dark"] .ov-headline { background: #142238; border-color: #4A5766; }
 )---"
   p <- APP_PALETTE
   vals <- c(GOV_COLOURS, list(navy = p$navy, navy_deep = p$navy_deep, sky = p$sky, cyan = p$cyan, ice = p$ice))
