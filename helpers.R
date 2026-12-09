@@ -3251,6 +3251,22 @@ lrf_rollup <- function(f, pot, links, lrfs, min_pct = get0("TARGET_AREA_MIN_PCT"
   out[order(-out$severe, -out$warnings, -out$alerts, -out$potential, out$name), , drop = FALSE]
 }
 
+# A row of KPI cards. `items` is a list of list(label, value, tone, of): tone is navy, sev, warn, alert or fc; `of` is an optional "of N" after the value.
+kpi_cards <- function(items) {
+  htmltools::tags$div(class = "kpi-cards", lapply(items, function(i) {
+    htmltools::tags$div(class = paste("kpi-card", paste0("tone-", i$tone %||% "navy")),
+      htmltools::tags$div(class = "kpi-label", i$label),
+      htmltools::tags$div(class = "kpi-value", i$value, if (!is.null(i$of)) htmltools::tags$span(class = "kpi-of", paste("of", i$of))))
+  }))
+}
+
+# The "highest in force" cell of the forum and authority tables: a coloured dot and the words. HTML, built from fixed labels only.
+level_cell <- function(worst) {
+  col <- ifelse(worst == "Nothing in force", "#B1B4B6", unname(ISSUED_COLOURS[worst]))
+  short <- c(`Severe flood warning` = "Severe", `Flood warning` = "Warning", `Flood alert` = "Alert", `Nothing in force` = "None")
+  sprintf("<span class=\"lv\" title=\"%s\"><i style=\"background:%s\"></i>%s</span>", worst, col, unname(short[worst]))
+}
+
 # Critical sites at risk now. `f` is fetch_warnings_in_force(), `pot` the potential areas (fetch_potential_area_list) and `sites` fetch_sites_in_areas(). A site is at risk
 # at the highest level in force over any area it lies in (1 severe flood warning, 2 flood warning, 3 flood alert); a site in no area in force, but in one under a forecast
 # risk polygon, is Forecast (4). Each site appears once.
