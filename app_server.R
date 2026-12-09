@@ -1153,6 +1153,14 @@ server <- function(input, output, session) {
                       tags$td(fmt(r$time_raised)), tags$td(fmt(r$time_severity_changed)))
             }))))
     }
+    if (inforce_is_quiet(f) && is.null(open)) {
+      return(tagList(
+        tags$p(class = "app-caption", "Areas with each in force now, counted once however many constituencies they cover."),
+        tags$div(class = "ov-quiet-inforce",
+          tags$span(class = "icons", warning_icon("alert"), warning_icon("warning"), warning_icon("severe")),
+          tags$span(class = "txt", tags$strong("Nothing in force."), " No flood alerts, flood warnings or severe flood warnings.")),
+        uiOutput("ov_exposure")))
+    }
     tagList(
       tags$p(class = "app-caption", "Areas with each in force now, counted once however many constituencies they cover. Select a count to list them."),
       tags$div(class = "ov-grid ov-inforce", card(3L, "flood alerts"), card(2L, "flood warnings"), card(1L, "severe flood warnings")),
@@ -1201,6 +1209,18 @@ server <- function(input, output, session) {
         tags$div(rank_chip(worst)),
         tags$div(class = "n", tags$span(class = "n-big", n_med), " at Medium or above"))
     })
+    if (outlook_is_quiet(d$sit)) {
+      worst_all <- max(vapply(1:5, function(k) max(d$sit[[paste0("fgs_rank_day", k)]], 0L, na.rm = TRUE), numeric(1)))
+      return(tags$div(class = "ov-quiet-outlook",
+        tags$p(class = "ov-quiet-line", tags$strong("No constituency at Medium risk or above"), " on any of the next five days.",
+               if (worst_all >= 1L) paste0(" The highest forecast risk is ", RANK_LABELS[worst_all + 1L], ".")),
+        tags$div(class = "ov-quiet-strip", lapply(1:5, function(k) {
+          w <- max(d$sit[[paste0("fgs_rank_day", k)]], 0L, na.rm = TRUE)
+          tags$div(class = "seg", title = paste0(if (!is.na(base)) format(base + k - 1L, "%a %d %b") else paste("Day", k), ": highest risk ", RANK_LABELS[w + 1L]),
+                   tags$div(class = "bar", style = paste0("background:", RANK_HEX[w + 1L], ";")),
+                   tags$div(class = "lab", if (!is.na(base)) format(base + k - 1L, "%a") else paste("Day", k)))
+        }))))
+    }
     tags$div(class = "ov-outlook", cells)
   })
 

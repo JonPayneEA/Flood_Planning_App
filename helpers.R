@@ -3302,6 +3302,18 @@ constituency_gap_rank <- function(ex, band = "high_medium", n = 25L) {
   head(o, n)
 }
 
+# TRUE when no constituency is at Medium or above on any of the five days of the current statement. `sit` is the situation row (fgs_rank_day1 to 5, ranks 0 to 5,
+# Medium is 3). FALSE when the ranks are missing, so a statement still being prepared never reads as quiet.
+outlook_is_quiet <- function(sit) {
+  if (is.null(sit) || nrow(sit) == 0L) return(FALSE)
+  ranks <- lapply(1:5, function(k) sit[[paste0("fgs_rank_day", k)]])
+  if (any(vapply(ranks, is.null, logical(1)))) return(FALSE)
+  all(vapply(ranks, function(r) !any(r >= 3L, na.rm = TRUE), logical(1)))
+}
+
+# TRUE when no flood alert, flood warning or severe flood warning is in force. `f` is the in-force table (severity_level 1 severe, 2 warning, 3 alert).
+inforce_is_quiet <- function(f) !is.null(f) && (nrow(f) == 0L || !any(f$severity_level %in% 1:3))
+
 # A row of KPI cards. `items` is a list of list(label, value, tone, of): tone is navy, sev, warn, alert or fc; `of` is an optional "of N" after the value.
 kpi_cards <- function(items) {
   htmltools::tags$div(class = "kpi-cards", lapply(items, function(i) {
