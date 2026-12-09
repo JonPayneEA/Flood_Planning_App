@@ -1636,6 +1636,76 @@ server <- function(input, output, session) {
   })
 
   # ---------------------------------------------------------------------------
+  # Critical sites at risk. The sites inside a target area with something in force now, and, separately, those inside a target area not yet in force that lies under
+  # a forecast risk polygon of Low or above in the latest statement. Positions come from ea_area_sites (job 35); no new job is needed.
+  # ---------------------------------------------------------------------------
+  sites_open <- reactive(identical(input$main_tabs, "Sites at risk"))
+  sites_all <- reactive({
+    req(sites_open()); data_version()
+    f <- inforce_rv(); cur <- current_statement()
+    pot <- if (is.null(cur)) NULL else tryCatch(fetch_potential_area_list(as.integer(cur$statement_id), 2L), error = function(e) NULL)
+    codes <- unique(c(if (!is.null(f) && nrow(f) > 0L) as.character(f$flood_area_id[f$severity_level %in% 1:3]), if (!is.null(pot)) as.character(pot$ea_area_code)))
+    sites <- tryCatch(as.data.table(fetch_sites_in_areas(codes)), error = function(e) NULL)
+    if (is.null(sites)) return(NULL)
+    x <- sites_at_risk(f, pot, sites)
+    if (nrow(x) > 0L) {
+      ll <- sf::st_coordinates(sf::st_transform(sf::st_as_sf(x, coords = c("easting", "northing"), crs = 27700, remove = FALSE), 4326))
+      x$lon <- ll[, 1]; x$lat <- ll[, 2]
+    } else { x$lon <- numeric(); x$lat <- numeric() }
+    x
+  })
+  sites_shown <- reactive({
+    x <- sites_all(); req(!is.null(x))
+    lv <- input$sites_level %||% "all"
+    if (lv == "now") x <- x[x$severity <= 3L, , drop = FALSE] else if (lv == "forecast") x <- x[x$severity == 4L, , drop = FALSE]
+    g <- input$sites_group %||% "all"
+    if (g != "all") x <- x[x$site_group == g, , drop = FALSE]
+    x
+  })
+  observeEvent(sites_all(), {
+    x <- sites_all(); g <- if (is.null(x)) character() else sort(unique(as.character(x$site_group)))
+    updateSelectInput(session, "sites_group", choices = c("All groups" = "all", stats::setNames(g, tools::toTitleCase(g))), selected = isolate(input$sites_group) %||% "all")
+  })
+
+  output$sites_note <- renderUI({
+    req(sites_open())
+    x <- sites_all()
+    if (is.null(x)) return(tags$div(class = "alert alert-secondary", role = "status", tags$strong("Not available yet. "), "The critical sites inside each target area are not in the warehouse. Run job 35 with the critical sites table built; this page fills in when it has."))
+    n <- function(k) sum(x$severity == k)
+    tags$p(class = "app-caption", sprintf("%s critical sites in a target area in force now (%s severe flood warning, %s flood warning, %s flood alert) and %s more under a forecast risk polygon. A site in several areas counts once, at its highest level.",
+                                          formatC(sum(x$severity <= 3L), format = "d", big.mark = ","), n(1L), n(2L), n(3L), formatC(n(4L), format = "d", big.mark = ",")))
+  })
+
+  output$sites_map <- leaflet::renderLeaflet({
+    m <- leaflet::setView(leaflet::addProviderTiles(leaflet::leaflet(), leaflet::providers$OpenStreetMap), lng = -1.5, lat = 52.8, zoom = 6)
+    x <- sites_shown(); req(nrow(x) > 0L)
+    col <- unname(c(ISSUED_COLOURS, Forecast = "#5694CA")[x$level])
+    pop <- sprintf("<strong>%s</strong><br>%s, %s<br>%s: %s<br>Rivers and sea band: %s", htmltools::htmlEscape(x$name), htmltools::htmlEscape(x$site_type), htmltools::htmlEscape(x$site_group),
+                   x$level, htmltools::htmlEscape(x$area), htmltools::htmlEscape(x$band))
+    leaflet::addLegend(leaflet::addCircleMarkers(m, lng = x$lon, lat = x$lat, radius = 6, stroke = TRUE, color = "#0B0C0C", weight = 1, fillColor = col, fillOpacity = 0.85, popup = pop),
+                       position = "bottomright", colors = unname(c(ISSUED_COLOURS, Forecast = "#5694CA")), labels = SITE_LEVELS, opacity = 0.9)
+  })
+
+  output$sites_counts <- DT::renderDataTable({
+    x <- sites_all(); req(!is.null(x)); r <- sites_risk_counts(x)
+    tbl <- data.table(`Site group` = tools::toTitleCase(r$group), `Severe flood warning` = r$severe, `Flood warning` = r$warnings, `Flood alert` = r$alerts, `Forecast only` = r$forecast, Total = r$total)
+    DT::datatable(tbl, rownames = FALSE, selection = "none", options = list(pageLength = 20, dom = "t", scrollX = TRUE, order = list()))
+  })
+  output$sites_table <- DT::renderDataTable({
+    x <- sites_shown()
+    tbl <- data.table(Site = x$name, Group = tools::toTitleCase(x$site_group), Type = x$site_type, `Target area` = x$area, Level = x$level,
+                      `In force since (UTC)` = ifelse(is.na(x$since), "", format(x$since, "%d %b %H:%M")), `Rivers and sea band` = x$band)
+    DT::datatable(tbl, rownames = FALSE, selection = "none", options = list(pageLength = 25, dom = "ftip", scrollX = TRUE, order = list()))
+  })
+  output$sites_dl <- downloadHandler(
+    filename = function() sprintf("critical_sites_at_risk_%s.csv", format(Sys.time(), "%Y%m%d_%H%M", tz = "UTC")),
+    content = function(file) {
+      x <- sites_shown()
+      data.table::fwrite(data.table(site_id = x$site_id, site = x$name, site_group = x$site_group, site_type = x$site_type, target_area_code = x$area_code, target_area = x$area,
+                                    level = x$level, in_force_since_utc = ifelse(is.na(x$since), "", format(x$since, "%Y-%m-%d %H:%M")), rivers_and_sea_band = x$band, easting = x$easting, northing = x$northing), file)
+    })
+
+  # ---------------------------------------------------------------------------
   # Event replay. One constituency, a named storm or a custom window, stepped every six hours. The warnings are the episodes the pipeline kept; the forecast is
   # the newest statement issued at or before each step, read from the intersections the pipeline keeps for every statement.
   # ---------------------------------------------------------------------------

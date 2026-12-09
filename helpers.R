@@ -2716,7 +2716,8 @@ FRESHNESS_VIEWS <- list(
   `Constituency situation` = c("constituency_boundaries", "mp_contacts"),
   `Exports`                = c("ea_flood_areas", "nafra2_grid", "mp_contacts"),
   `Warning history`        = c("ea_flood_areas"),
-  `LRF Situation`          = c("lrf_boundaries", "ea_flood_areas"))
+  `LRF Situation`          = c("lrf_boundaries", "ea_flood_areas"),
+  `Sites at risk`          = c("ea_flood_areas"))
 
 # The "data as of" line for one view: each source it draws on, what it came from and when it was built. A source with no row says so. NULL when
 # nothing has been recorded at all (the table is not there yet), so that a deployment that has not run the jobs shows no line, not a wall of "not recorded".
@@ -3247,6 +3248,48 @@ lrf_rollup <- function(f, pot, links, lrfs, min_pct = get0("TARGET_AREA_MIN_PCT"
   }
   out$worst <- ifelse(out$severe > 0L, "Severe flood warning", ifelse(out$warnings > 0L, "Flood warning", ifelse(out$alerts > 0L, "Flood alert", "Nothing in force")))
   out[order(-out$severe, -out$warnings, -out$alerts, -out$potential, out$name), , drop = FALSE]
+}
+
+# Critical sites at risk now. `f` is fetch_warnings_in_force(), `pot` the potential areas (fetch_potential_area_list) and `sites` fetch_sites_in_areas(). A site is at risk
+# at the highest level in force over any area it lies in (1 severe flood warning, 2 flood warning, 3 flood alert); a site in no area in force, but in one under a forecast
+# risk polygon, is Forecast (4). Each site appears once.
+SITE_LEVELS <- c("Severe flood warning", "Flood warning", "Flood alert", "Forecast")
+sites_at_risk <- function(f, pot, sites) {
+  empty <- data.frame(site_id = character(), name = character(), site_group = character(), site_type = character(), band = character(), rofrs_rank = integer(),
+                      easting = numeric(), northing = numeric(), area_code = character(), area = character(), level = character(), severity = integer(),
+                      since = as.POSIXct(character(), tz = "UTC"), stringsAsFactors = FALSE)
+  if (is.null(sites) || nrow(sites) == 0L) return(empty)
+  inf <- if (is.null(f) || nrow(f) == 0L) NULL else { x <- as.data.frame(f, stringsAsFactors = FALSE); x[x$severity_level %in% 1:3, , drop = FALSE] }
+  a <- data.frame(code = character(), name = character(), severity = integer(), since = as.POSIXct(character(), tz = "UTC"), stringsAsFactors = FALSE)
+  if (!is.null(inf) && nrow(inf) > 0L) {
+    inf <- inf[order(inf$flood_area_id, inf$severity_level), , drop = FALSE]; inf <- inf[!duplicated(inf$flood_area_id), , drop = FALSE]
+    a <- data.frame(code = as.character(inf$flood_area_id), name = ifelse(is.na(inf$description) | !nzchar(inf$description), as.character(inf$flood_area_id), inf$description),
+                    severity = as.integer(inf$severity_level), since = as.POSIXct(inf$time_raised, tz = "UTC"), stringsAsFactors = FALSE)
+  }
+  if (!is.null(pot) && nrow(pot) > 0L) {
+    p <- as.data.frame(pot, stringsAsFactors = FALSE); p <- p[!p$ea_area_code %in% a$code, , drop = FALSE]
+    if (nrow(p) > 0L) a <- rbind(a, data.frame(code = as.character(p$ea_area_code), name = as.character(p$ea_area_name), severity = 4L, since = as.POSIXct(NA, tz = "UTC"), stringsAsFactors = FALSE))
+  }
+  s <- as.data.frame(sites, stringsAsFactors = FALSE); s <- s[s$area_id %in% a$code, , drop = FALSE]
+  if (nrow(s) == 0L) return(empty)
+  k <- match(s$area_id, a$code)
+  s$area_code <- s$area_id; s$area <- a$name[k]; s$severity <- a$severity[k]; s$since <- a$since[k]; s$level <- SITE_LEVELS[s$severity]
+  s <- s[order(s$site_id, s$severity, -s$rofrs_rank), , drop = FALSE]; s <- s[!duplicated(s$site_id), , drop = FALSE]
+  s <- s[order(s$severity, -s$rofrs_rank, s$name), , drop = FALSE]
+  rownames(s) <- NULL
+  s[, names(empty), drop = FALSE]
+}
+
+# Sites at risk counted by site group and level, with a total. Groups with most sites at risk first.
+sites_risk_counts <- function(x) {
+  if (is.null(x) || nrow(x) == 0L) return(data.frame(group = character(), severe = integer(), warnings = integer(), alerts = integer(), forecast = integer(), total = integer(), stringsAsFactors = FALSE))
+  g <- sort(unique(as.character(x$site_group)))
+  o <- data.frame(group = g, severe = vapply(g, function(z) sum(x$site_group == z & x$severity == 1L), integer(1)),
+                  warnings = vapply(g, function(z) sum(x$site_group == z & x$severity == 2L), integer(1)),
+                  alerts = vapply(g, function(z) sum(x$site_group == z & x$severity == 3L), integer(1)),
+                  forecast = vapply(g, function(z) sum(x$site_group == z & x$severity == 4L), integer(1)), stringsAsFactors = FALSE)
+  o$total <- o$severe + o$warnings + o$alerts + o$forecast
+  o <- o[order(-o$total, o$group), , drop = FALSE]; rownames(o) <- NULL; o
 }
 
 # The target areas in force inside one forum, severest first.

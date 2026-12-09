@@ -814,6 +814,25 @@ guide_products <- function(s) {
         "Forum boundaries follow the ONS file, not the EA's own working areas, and they change when ONS publishes a new year."
       )
     )
+    ,
+    list(
+      id = "sites-at-risk", title = "Critical sites at risk", where = "Sites at risk",
+      answers = "Which critical sites are inside a target area in force now, and which are under the forecast?",
+      tables = c("ea_area_sites", "flood_warnings_current", "fgs_ea_area_intersections"),
+      steps = c(
+        "The map plots each critical site, coloured by the highest level in force over the target areas it lies in: severe flood warning, flood warning or flood alert. Sites in a target area not yet in force, but under a forecast risk polygon of Low or above in the latest statement, are blue.",
+        "The first table counts the sites by site group and level. The second lists each site with its target area, level, when the area was raised and its rivers and sea band.",
+        "Choose In force now or Forecast only to separate the two, pick a site group to narrow the list, and download the list as a CSV."
+      ),
+      read = c(
+        "In force means a warning or alert exists now. Forecast only means none does yet. Treat the two as different questions: act on the first, prepare for the second."
+      ),
+      limits = c(
+        "A site is counted once, at its highest level, even when it lies in several target areas.",
+        "A site inside a target area is not necessarily inside the flooded part of it. The rivers and sea band says how exposed the site itself is.",
+        "The sites and their positions come from job 35 (ea_area_sites), which needs the critical sites table. Until it exists the page says so."
+      )
+    )
   ))
 
   if (s$poc) {   # POC-ONLY: remove with the look-back

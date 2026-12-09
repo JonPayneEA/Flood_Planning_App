@@ -834,6 +834,22 @@ make_situation_tab <- function() tags$div(
 # and shows nothing else. No figures are made up to fill it.
 # -----------------------------------------------------------------------------
 
+make_sites_tab <- function() tags$div(
+  class = "sites-page",
+  tags$h1(class = "app-title", "Critical sites at risk"),
+  tags$p(class = "app-lead", "The critical sites inside a target area with a warning or alert in force now, and, listed separately, those inside a target area not yet in force that lies under a forecast risk polygon of Low or above."),
+  uiOutput("sites_note"),
+  leaflet::leafletOutput("sites_map", height = "460px"),
+  tags$h2("By site group"),
+  DT::dataTableOutput("sites_counts"),
+  tags$h2("Sites"),
+  fluidRow(column(4, selectInput("sites_level", "Show", width = "100%",
+                                 choices = c("In force now and forecast" = "all", "In force now" = "now", "Forecast only" = "forecast"))),
+           column(4, selectInput("sites_group", "Site group", choices = c("All groups" = "all"), width = "100%")),
+           column(4, tags$div(style = "margin-top:25px", downloadButton("sites_dl", "Download CSV")))),
+  DT::dataTableOutput("sites_table")
+)
+
 make_lrf_tab <- function() tags$div(
   class = "lrf-page",
   tags$h1(class = "app-title", "LRF Situation"),
@@ -1602,6 +1618,7 @@ ui <- function(request) {
     tabPanel("Compare constituencies", make_compare_tab()),
     tabPanel("Event replay",           make_replay_tab()),
     tabPanel("LRF Situation",          make_lrf_tab()),
+    tabPanel("Sites at risk",          make_sites_tab()),
     tabPanel("River and Tidal Levels", make_levels_tab()),
     tabPanel("Target Area Summary",    make_area_report_tab()),
     tabPanel("Warning areas",          make_areas_tab()),

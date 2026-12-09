@@ -1410,6 +1410,21 @@ demo_lrfs <- function() demo_memo("lrfs", {
   list(links = data.table(ea_area_code = a$table$ea_area_code, lrf_id = ids[grp], lrf_name = nms[grp], intersection_pct = 1),
        shapes = sf::st_sf(lrf_id = ids, name = nms, geometry = shapes, crs = 4326))
 })
+# Invented sites: three to six in each demo area, placed at random inside its disc (national grid metres, as the real table holds them).
+fetch_sites_in_areas <- function(area_codes) {
+  a <- demo_ea_areas(); k <- which(a$table$ea_area_code %in% area_codes)
+  types <- c(Hospital = "health", `Care home` = "health", School = "education", Electricity = "utilities", `Fire and rescue` = "emergency", `GP surgery` = "health")
+  rows <- lapply(k, function(i) {
+    set.seed(9100 + i); n <- 3L + i %% 4L
+    ctr <- sf::st_coordinates(sf::st_centroid(a$geom_m[i])); ty <- sample(names(types), n, TRUE); rk <- sample(0:4, n, TRUE, prob = c(.15, .15, .2, .25, .25))
+    data.table(area_id = a$table$ea_area_code[i], site_id = sprintf("demo:%s:%d", a$table$ea_area_code[i], seq_len(n)), name = sprintf("Demo %s %d", tolower(ty), seq_len(n)),
+               site_group = unname(types[ty]), site_type = ty, band = c("None", "Very Low", "Low", "Medium", "High")[rk + 1L], rofrs_rank = as.integer(rk),
+               easting = ctr[1, 1] + runif(n, -6000, 6000), northing = ctr[1, 2] + runif(n, -6000, 6000))
+  })
+  if (length(rows) == 0L) return(data.table(area_id = character(), site_id = character(), name = character(), site_group = character(), site_type = character(),
+                                            band = character(), rofrs_rank = integer(), easting = numeric(), northing = numeric()))
+  rbindlist(rows)
+}
 fetch_lrf_links <- function() demo_lrfs()$links
 fetch_lrf_shapes <- function() demo_lrfs()$shapes
 

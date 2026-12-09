@@ -1737,6 +1737,16 @@ fetch_job_runs <- function(n = 60L) {
 }
 
 # The Local Resilience Forums (job 41): each flood area with the forums it overlaps and the share of the area in each, and each forum's boundary as sf.
+# fetch_sites_in_areas(): the critical sites inside the given target areas, with their position (job 35's ea_area_sites). A site in two areas has a row for each.
+fetch_sites_in_areas <- function(area_codes) {
+  ids <- unique(gsub("[^A-Za-z0-9_.-]", "", as.character(area_codes))); ids <- ids[nzchar(ids)]
+  none <- data.table(area_id = character(), site_id = character(), name = character(), site_group = character(), site_type = character(), band = character(),
+                     rofrs_rank = integer(), easting = numeric(), northing = numeric())
+  if (length(ids) == 0L) return(none)
+  rbindlist(lapply(split(ids, ceiling(seq_along(ids) / 500)), function(ch)
+    db_query(sprintf("SELECT area_id, site_id, name, site_group, site_type, band, rofrs_rank, easting, northing FROM %s WHERE area_id IN (%s)",
+                     TBL_AREA_SITES, paste0("'", ch, "'", collapse = ",")))), fill = TRUE)
+}
 fetch_lrf_links <- function() db_query(sprintf("SELECT ea_area_code, lrf_id, lrf_name, intersection_pct FROM %s", TBL_EA_LRF_LOOKUP))
 fetch_lrf_shapes <- function() {
   dt <- db_query(sprintf("SELECT lrf_id, name, geometry FROM %s WHERE geometry IS NOT NULL", TBL_LRF))
@@ -1914,6 +1924,7 @@ fetch_coverage_detail              <- with_cache(fetch_coverage_detail,         
 fetch_coverage_span                <- with_cache(fetch_coverage_span,                "cov_span", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_constituency_forecast_history <- with_cache(fetch_constituency_forecast_history, "const_forecast_history", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_job_runs                     <- with_cache(fetch_job_runs,                     "job_runs", ttl = min(CACHE_TTL_SECONDS, 300))
+fetch_sites_in_areas                <- with_cache(fetch_sites_in_areas,                "sites_in_areas")
 fetch_lrf_links                    <- with_cache(fetch_lrf_links,                    "lrf_links", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_lrf_shapes                   <- with_cache(fetch_lrf_shapes,                   "lrf_shapes", ttl = max(CACHE_TTL_SECONDS, 0) * 6, group = "geometry")
 fetch_named_events                 <- with_cache(fetch_named_events,                 "named_events", ttl = max(CACHE_TTL_SECONDS, 0) * 6)

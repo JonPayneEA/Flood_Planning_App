@@ -86,7 +86,7 @@ test_that("the navigation puts the current situation first, in the agreed order,
   secs <- app_sections(FALSE, TRUE)
   expect_equal(secs[[1L]]$label, "Current Situation")
   expect_equal(vapply(secs[[1L]]$views, function(v) v$label, ""),
-               c("Overview", "My watchlist", "Rapid Flood Guidance", "Constituency Situation", "Compare constituencies", "LRF Situation", "River and Tidal Levels", "Target Area Summary"))
+               c("Overview", "My watchlist", "Rapid Flood Guidance", "Constituency Situation", "Compare constituencies", "LRF Situation", "Critical sites at risk", "River and Tidal Levels", "Target Area Summary"))
   expect_false(any(vapply(secs, function(s) identical(s$label, "Constituencies and briefings"), logical(1))))   # no longer a main item
   expect_false("Now" %in% vapply(secs, function(s) s$label, ""))
   hist <- secs[[which(vapply(secs, function(s) s$id, "") == "history")]]
