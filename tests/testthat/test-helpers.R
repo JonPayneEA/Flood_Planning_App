@@ -2004,3 +2004,19 @@ test_that("constituency_gap_rank orders by the people left uncovered and drops c
   expect_null(constituency_gap_rank(ex, "low"))
   expect_null(constituency_gap_rank(NULL))
 })
+
+# ---- overview quiet states ---------------------------------------------------
+test_that("outlook_is_quiet is TRUE only when no day has a constituency at Medium or above", {
+  mk <- function(...) { r <- list(...); as.data.frame(setNames(r, paste0("fgs_rank_day", 1:5)), stringsAsFactors = FALSE) }
+  expect_true(outlook_is_quiet(mk(0L, 1L, 2L, 0L, c(1L, 2L))))
+  expect_false(outlook_is_quiet(mk(0L, 1L, 3L, 0L, 0L)))
+  expect_false(outlook_is_quiet(NULL))
+  expect_false(outlook_is_quiet(data.frame()))
+  expect_false(outlook_is_quiet(data.frame(fgs_rank_day1 = 0L)))
+})
+
+test_that("inforce_is_quiet is TRUE for an empty table and FALSE once anything is in force", {
+  expect_true(inforce_is_quiet(data.frame(severity_level = integer(0))))
+  expect_false(inforce_is_quiet(data.frame(severity_level = c(3L, 3L))))
+  expect_false(inforce_is_quiet(NULL))
+})

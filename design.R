@@ -433,6 +433,14 @@ table.quiet-rows tbody tr.selected td { background: #E6F0FA !important; color: v
 .gaps-bar { width: 22%; min-width: 120px; }
 .gaps-bar span { display: block; height: 10px; background: #D4351C; border-radius: 3px; min-width: 1px; }
 .gaps-page .filter-row { display: flex; gap: var(--sp-4); align-items: flex-start; flex-wrap: wrap; }
+.ov-quiet-outlook { padding: var(--sp-3) 0 var(--sp-4); }
+.ov-quiet-line { margin: 0 0 var(--sp-3); font-size: 19px; }
+.ov-quiet-strip { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; max-width: 640px; }
+.ov-quiet-strip .bar { height: 10px; border-radius: 3px; }
+.ov-quiet-strip .lab { font-size: 13px; color: var(--gov-secondary); margin-top: 4px; }
+.ov-quiet-inforce { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-3) var(--sp-4); border-left: 6px solid #00703C; background: rgba(0, 112, 60, .07); font-size: 19px; }
+.ov-quiet-inforce .icons { display: inline-flex; gap: 6px; opacity: .45; }
+.ov-quiet-inforce .icons svg, .ov-quiet-inforce .icons img { height: 28px; width: auto; }
 )---"
   p <- APP_PALETTE
   vals <- c(GOV_COLOURS, list(navy = p$navy, navy_deep = p$navy_deep, sky = p$sky, cyan = p$cyan, ice = p$ice))
