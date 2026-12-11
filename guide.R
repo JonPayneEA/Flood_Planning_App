@@ -856,6 +856,26 @@ guide_products <- function(s) {
     )
     ,
     list(
+      id = "ea-area-exposure", title = "EA area exposure", where = "EA area exposure",
+      answers = "How many people live inside the flood warning areas and flood alert areas of each Environment Agency area, and how many of them are at risk from rivers and the sea?",
+      tables = c("ea_area_exposure", "ea_flood_warning_areas", "ea_flood_alert_areas"),
+      steps = c(
+        "The cards give the national totals: people inside flood warning areas, how many of them are in a High or Medium band for rivers and the sea, and the same for flood alert areas.",
+        "Environment Agency areas have no map here: each target area belongs to exactly one, so the table is the whole page. Places with something in force now come first.",
+        "The table gives each EA area's areas and people for flood warning areas and flood alert areas apart, with what is in force now and the potential count beside them. Select an EA area to list its areas, how much of each lies in the EA area, and the people that gives the EA area."
+      ),
+      read = c(
+        "Read a large High or Medium figure as a place with many people to reach if the area is warned, not as a count of people who will be flooded.",
+        "Flood warning areas and flood alert areas overlap, so the two sets of figures are never added together."
+      ),
+      limits = c(
+        "Each target area is counted in the one EA area that manages it, so nothing is shared and the EA area totals add up to the national figure.",
+        "Rivers and the sea only. Surface water and groundwater are not in these counts.",
+        "The people figures come from job 35, and the EA area each target area belongs to from the flood area tables. If either is missing the page says so."
+      )
+    )
+    ,
+    list(
       id = "frequently-warned", title = "Frequently warned areas", where = "Frequently warned",
       answers = "Where do flood warnings and alerts keep being issued?",
       tables = c("ea_warning_episodes", "ea_flood_warning_areas", "ea_flood_alert_areas", "flood_warnings_current"),

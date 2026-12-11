@@ -1697,8 +1697,8 @@ server <- function(input, output, session) {
   # same area-to-place link the situation pages use. An area that lies in more than one place is shared between them by the share of it in each (lrf_exposure), so the
   # totals add up. One builder serves both pages: the authority boundaries are renamed to the forum columns, as for the situation pages.
   # ---------------------------------------------------------------------------
-  expo_area_table <- reactive({ req(input$main_tabs %in% c("LRF exposure", "Local authority exposure")); tryCatch(as.data.table(fetch_area_exposure()), error = function(e) NULL) })
-  build_exposure_page <- function(id, tab, shapes, links, place, missing_job, missing_what) {
+  expo_area_table <- reactive({ req(input$main_tabs %in% c("LRF exposure", "Local authority exposure", "EA area exposure")); tryCatch(as.data.table(fetch_area_exposure()), error = function(e) NULL) })
+  build_exposure_page <- function(id, tab, shapes, links, place, missing_job, missing_what, map = TRUE, shared = TRUE) {
     out <- function(name) paste0(id, "_", name)
     open <- reactive(identical(input$main_tabs, tab))
     expo_roll <- reactive({
@@ -1728,20 +1728,23 @@ server <- function(input, output, session) {
       tagList(
         kpi_cards(list(list(label = "People in flood warning areas", value = n(r$people_warning)), list(label = "of them in a High or Medium band", value = n(r$hm_warning), tone = "warn"),
                        list(label = "People in flood alert areas", value = n(r$people_alert)), list(label = "of them in a High or Medium band", value = n(r$hm_alert), tone = "alert"))),
-        tags$p(class = "app-caption", sprintf("These are the people who live inside each whole area, not a forecast of who will be flooded. An area that lies in more than one %s is shared between them by the share of it in each, so no person is counted twice in the totals. Flood warning areas and flood alert areas overlap, so their people are counted apart and should not be added together. At risk means in a High or Medium band for rivers and the sea. In force now counts the target areas in force in the %s, and Potential the target areas not yet in force that lie under a forecast risk polygon of Low or above in the latest Flood Guidance Statement.", place, place)))
+        tags$p(class = "app-caption", sprintf("These are the people who live inside each whole area, not a forecast of who will be flooded. %sFlood warning areas and flood alert areas overlap, so their people are counted apart and should not be added together. At risk means in a High or Medium band for rivers and the sea. In force now counts the target areas in force in the %s, and Potential the target areas not yet in force that lie under a forecast risk polygon of Low or above in the latest Flood Guidance Statement.",
+                                                 if (shared) sprintf("An area that lies in more than one %s is shared between them by the share of it in each, so no person is counted twice in the totals. ", place) else "", place)))
     })
-    output[[out("map")]] <- leaflet::renderLeaflet({
-      m <- leaflet::setView(leaflet::addProviderTiles(leaflet::leaflet(), leaflet::providers$OpenStreetMap), lng = -1.5, lat = 52.8, zoom = 6)
-      sh <- shapes(); req(!is.null(sh)); r <- roll(); req(nrow(r) > 0L)
-      k <- match(sh$lrf_id, r$lrf_id); v <- r$people_hm[k]; keep <- !is.na(k); sh <- sh[keep, ]; k <- k[keep]; v <- v[keep]
-      pal <- leaflet::colorNumeric(c("#F3F2F1", "#1D70B8", "#003078"), domain = c(0, max(v, 1, na.rm = TRUE)))
-      n <- function(x) formatC(round(x), format = "d", big.mark = ",")
-      nowtxt <- inforce_words(r$severe[k], r$warnings[k], r$alerts[k]); nowtxt[!nzchar(nowtxt)] <- "nothing"
-      pop <- sprintf("<strong>%s</strong><br>In force now: %s<br>Flood warning areas: %s people, %s in a High or Medium band<br>Flood alert areas: %s people, %s in a High or Medium band",
-                     htmltools::htmlEscape(r$name[k]), nowtxt, n(r$people_warning[k]), n(r$hm_warning[k]), n(r$people_alert[k]), n(r$hm_alert[k]))
-      leaflet::addPolygons(m, data = sh, group = id, layerId = ~lrf_id, color = "#0B0C0C", weight = 1.5, fillColor = pal(v), fillOpacity = 0.6, popup = pop,
-                           highlightOptions = leaflet::highlightOptions(weight = 3, bringToFront = TRUE))
-    })
+    if (map) {
+      output[[out("map")]] <- leaflet::renderLeaflet({
+        m <- leaflet::setView(leaflet::addProviderTiles(leaflet::leaflet(), leaflet::providers$OpenStreetMap), lng = -1.5, lat = 52.8, zoom = 6)
+        sh <- shapes(); req(!is.null(sh)); r <- roll(); req(nrow(r) > 0L)
+        k <- match(sh$lrf_id, r$lrf_id); v <- r$people_hm[k]; keep <- !is.na(k); sh <- sh[keep, ]; k <- k[keep]; v <- v[keep]
+        pal <- leaflet::colorNumeric(c("#F3F2F1", "#1D70B8", "#003078"), domain = c(0, max(v, 1, na.rm = TRUE)))
+        n <- function(x) formatC(round(x), format = "d", big.mark = ",")
+        nowtxt <- inforce_words(r$severe[k], r$warnings[k], r$alerts[k]); nowtxt[!nzchar(nowtxt)] <- "nothing"
+        pop <- sprintf("<strong>%s</strong><br>In force now: %s<br>Flood warning areas: %s people, %s in a High or Medium band<br>Flood alert areas: %s people, %s in a High or Medium band",
+                       htmltools::htmlEscape(r$name[k]), nowtxt, n(r$people_warning[k]), n(r$hm_warning[k]), n(r$people_alert[k]), n(r$hm_alert[k]))
+        leaflet::addPolygons(m, data = sh, group = id, layerId = ~lrf_id, color = "#0B0C0C", weight = 1.5, fillColor = pal(v), fillOpacity = 0.6, popup = pop,
+                             highlightOptions = leaflet::highlightOptions(weight = 3, bringToFront = TRUE))
+      })
+    }
     output[[out("table")]] <- DT::renderDataTable({
       r <- roll()
       tbl <- data.table(Place = htmltools::htmlEscape(sub(" Forum$", "", r$name)),
@@ -1764,8 +1767,8 @@ server <- function(input, output, session) {
       x <- lrf_exposure_areas(expo_area_table(), links(), pid, f = inforce_rv()); n <- function(v) formatC(round(v), format = "d", big.mark = ",")
       tagList(tags$h2(ttl),
         if (nrow(x) == 0L) tags$p(sprintf("No flood warning or flood alert area lies in this %s.", place))
-        else tags$table(class = "table table-sm", tags$thead(tags$tr(tags$th("Target Area"), tags$th("Kind"), tags$th("In force now"), tags$th(sprintf("In this %s", place)), tags$th("People"), tags$th("High or Medium"))),
-          tags$tbody(lapply(seq_len(nrow(x)), function(i) tags$tr(tags$td(x$area[i]), tags$td(x$kind[i]), tags$td(if (nzchar(x$level[i])) x$level[i] else ""), tags$td(sprintf("%d%%", round(100 * x$share[i]))), tags$td(n(x$people[i])), tags$td(n(x$hm[i])))))))
+        else tags$table(class = "table table-sm", tags$thead(tags$tr(tags$th("Target Area"), tags$th("Kind"), tags$th("In force now"), if (shared) tags$th(sprintf("In this %s", place)), tags$th("People"), tags$th("High or Medium"))),
+          tags$tbody(lapply(seq_len(nrow(x)), function(i) tags$tr(tags$td(x$area[i]), tags$td(x$kind[i]), tags$td(if (nzchar(x$level[i])) x$level[i] else ""), if (shared) tags$td(sprintf("%d%%", round(100 * x$share[i]))), tags$td(n(x$people[i])), tags$td(n(x$hm[i])))))))
     })
     roll
   }
@@ -1778,6 +1781,13 @@ server <- function(input, output, session) {
     lk
   })
   ctx_roll <- build_exposure_page("ctx", "Local authority exposure", ctx_shapes, ctx_links, "authority", "42 (load county and unitary authority boundaries)", "county and unitary authority boundaries")
+  # Environment Agency areas have no boundary file here: each target area belongs to exactly one, named in the area owner table, so the "places" are those names and
+  # every area gives all of its people to its own. The page is the same without the map.
+  eax_open <- reactive(identical(input$main_tabs, "EA area exposure"))
+  eax_owners <- reactive({ req(eax_open()); o <- tryCatch(as.data.table(fetch_area_owners()), error = function(e) NULL); if (is.null(o)) NULL else o[!is.na(ea_area) & nzchar(ea_area)] })
+  eax_shapes <- reactive({ o <- eax_owners(); if (is.null(o)) NULL else data.frame(lrf_id = sort(unique(o$ea_area)), name = sort(unique(o$ea_area)), stringsAsFactors = FALSE) })
+  eax_links <- reactive({ o <- eax_owners(); if (is.null(o)) NULL else data.table(ea_area_code = o$area_id, lrf_id = o$ea_area, lrf_name = o$ea_area, intersection_pct = 1) })
+  eax_roll <- build_exposure_page("eax", "EA area exposure", eax_shapes, eax_links, "EA area", "35 (area exposure)", "Environment Agency area names", map = FALSE, shared = FALSE)
 
   # ---------------------------------------------------------------------------
   # Local authorities. The same roll-up as LRF Situation, by county and unitary authority (upper tier). The boundaries and their link to the target areas come from

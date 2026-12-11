@@ -81,6 +81,7 @@ APP_SECTIONS <- list(
                     list(value = "Local authority exposure", label = "Exposure", group = "Local authorities"),
                     list(value = "Constituency exposure", label = "Exposure", group = "Constituencies"),
                     list(value = "Constituency history", label = "Warning history", group = "Constituencies"),
+                    list(value = "EA area exposure", label = "Exposure", group = "EA areas"),
                     list(value = "EA Area history", label = "Warning history", group = "EA areas"))),
   list(id = "observed", label = "Observed",
        intro = "What the Environment Agency's gauges are recording.",
@@ -500,6 +501,9 @@ table.quiet-rows tbody tr.selected td { background: #E6F0FA !important; color: v
 .ov-b-side h2 { font-size: 20px; margin-bottom: var(--sp-1); }
 .ov-b-side .app-caption { margin: 0 0 var(--sp-2); font-size: 14px; }
 .see-also { font-size: 15px; color: var(--gov-secondary); margin: 0 0 var(--sp-3); }
+.expo-page .expo-wide td { white-space: nowrap; }
+.expo-page .expo-wide .shiny-html-output h2 { margin-top: var(--sp-6); }
+.expo-page .expo-wide th { white-space: normal; }
 .expo-page .map-split { grid-template-columns: minmax(0, 0.7fr) minmax(0, 1.6fr); }
 .expo-page .map-split-side td { white-space: nowrap; }
 .expo-page .map-split-side th { white-space: normal; }
@@ -702,7 +706,6 @@ make_planned_tab <- function(demo = FALSE) tags$div(
   tags$h1(class = "app-title", "Planned"),
   tags$p(class = "app-lead", "These views are not built yet. Each waits on data the pipeline does not hold."),
   tags$ul(
-    tags$li(tags$strong("Exposure for EA areas. "), "The same people figures that LRFs, local authorities, constituencies and Target Areas have now, rolled up to each Environment Agency area."),
     tags$li(tags$strong("Warning history for LRFs and local authorities. "), "How often warnings were issued, and for how long, for each of them, as EA areas and constituencies have now."),
     tags$li(tags$strong("Warning issue times. "), "The history is held (see Warning history). A view of the hour and day warnings are issued is still to come."),
     tags$li(tags$strong("Forecast verification. "), "Needs observed gauge levels and a decision on the Met Office licence."),
