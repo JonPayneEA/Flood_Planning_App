@@ -111,7 +111,7 @@ test_that("Local exposure groups the target-area views by geography, and the for
   expect_equal(vapply(secs, function(s) s$label, ""), c("Current Situation", "Local exposure", "Observed", "Forecast record", "Exports", "About the data"))
   loc <- secs[[2L]]
   groups <- unique(vapply(loc$views, function(v) v$group, ""))
-  expect_equal(groups, c("Target Areas", "Constituencies", "EA areas"))
+  expect_equal(groups, c("Target Areas", "LRFs", "Constituencies", "EA areas"))
   expect_equal(vapply(loc$views[vapply(loc$views, function(v) identical(v$group, "Constituencies"), NA)], function(v) v$value, ""),
                c("Constituency exposure", "Constituency history"))
   rec <- vapply(secs[[4L]]$views, function(v) v$label, "")
@@ -126,4 +126,11 @@ test_that("see_also links name the tab to open", {
   h <- as.character(see_also(c(`Warning history` = "Constituency history", `Days at risk` = "Exposure history")))
   expect_match(h, "data-view=\"Constituency history\"", fixed = TRUE)
   expect_match(h, "Days at risk", fixed = TRUE)
+})
+
+test_that("LRF exposure sits under Local exposure in its own LRFs group, with a page behind it", {
+  loc <- app_sections(FALSE, TRUE)[[2L]]
+  v <- loc$views[vapply(loc$views, function(x) identical(x$group, "LRFs"), NA)]
+  expect_equal(vapply(v, function(x) x$value, ""), "LRF exposure")
+  expect_true("LRF exposure" %in% app_view_values(FALSE))
 })

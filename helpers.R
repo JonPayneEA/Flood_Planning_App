@@ -3404,3 +3404,59 @@ lrf_in_force_areas <- function(f, links, lrf_id, min_pct = get0("TARGET_AREA_MIN
 # "See also" links under a page's lead: the same place seen through another question. `pairs` is c(label = tab value).
 see_also <- function(pairs) tags$p(class = "see-also", "See also: ",
   lapply(seq_along(pairs), function(i) tagList(if (i > 1L) " | ", tags$a(href = "#", `data-view` = unname(pairs)[i], names(pairs)[i]))))
+
+# ---- exposure by Local Resilience Forum ----------------------------------------------------------------------------------------------
+# `expo` is fetch_area_exposure() (one row per flood warning or flood alert area: kind, people, people_rs_high_medium, households_rs_high_medium, sites_rs_high_medium).
+# `links` is fetch_lrf_links() (ea_area_code, lrf_id, lrf_name, intersection_pct) and `lrfs` the forums (lrf_id, name).
+# An area that lies in more than one forum is shared between them by the share of it in each, so the people are not counted twice and the forum totals add up to the
+# national figure. The shares are scaled to sum to one for each area, so an area partly over the sea still gives all of its people to the forums on land.
+# Flood warning areas and flood alert areas are kept apart, as everywhere else: they overlap, so their people must not be added together.
+lrf_exposure_weights <- function(links, min_pct = get0("TARGET_AREA_MIN_PCT", ifnotfound = 0.01)) {
+  if (is.null(links) || nrow(links) == 0L) return(data.frame(ea_area_code = character(), lrf_id = character(), w = numeric(), stringsAsFactors = FALSE))
+  l <- as.data.frame(links, stringsAsFactors = FALSE)[, c("ea_area_code", "lrf_id", "intersection_pct")]
+  l$intersection_pct[is.na(l$intersection_pct)] <- 1
+  l <- l[l$intersection_pct >= min_pct, , drop = FALSE]
+  tot <- tapply(l$intersection_pct, l$ea_area_code, sum)
+  l$w <- l$intersection_pct / as.numeric(tot[l$ea_area_code])
+  l[, c("ea_area_code", "lrf_id", "w"), drop = FALSE]
+}
+
+lrf_exposure <- function(expo, links, lrfs, min_pct = get0("TARGET_AREA_MIN_PCT", ifnotfound = 0.01)) {
+  ids <- as.character(lrfs$lrf_id)
+  cols <- c("areas_warning", "areas_alert", "people_warning", "hm_warning", "people_alert", "hm_alert", "households_hm_warning", "households_hm_alert", "sites_hm_warning", "sites_hm_alert")
+  out <- data.frame(lrf_id = ids, name = as.character(lrfs$name), stringsAsFactors = FALSE)
+  for (cn in cols) out[[cn]] <- 0
+  if (is.null(expo) || nrow(expo) == 0L || length(ids) == 0L) { out$people_hm <- 0; return(out) }
+  e <- as.data.frame(expo, stringsAsFactors = FALSE)
+  num <- function(x) { x <- suppressWarnings(as.numeric(x)); x[is.na(x)] <- 0; x }
+  e <- data.frame(ea_area_code = as.character(e$area_id), warning = e$kind == "flood_warning", people = num(e$people), hm = num(e$people_rs_high_medium),
+                  hh = num(e$households_rs_high_medium), sites = num(e$sites_rs_high_medium), stringsAsFactors = FALSE)
+  w <- lrf_exposure_weights(links, min_pct)
+  m <- merge(e, w, by = "ea_area_code")
+  for (i in seq_along(ids)) {
+    x <- m[m$lrf_id == ids[i], , drop = FALSE]; if (nrow(x) == 0L) next
+    for (k in c(TRUE, FALSE)) {
+      y <- x[x$warning == k, , drop = FALSE]; s <- if (k) "warning" else "alert"
+      out[[paste0("areas_", s)]][i] <- nrow(y)                  # an area on a border counts in each forum, as on LRF Situation; only its people are shared
+      out[[paste0("people_", s)]][i] <- sum(y$people * y$w); out[[paste0("hm_", s)]][i] <- sum(y$hm * y$w)
+      out[[paste0("households_hm_", s)]][i] <- sum(y$hh * y$w); out[[paste0("sites_hm_", s)]][i] <- sum(y$sites * y$w)
+    }
+  }
+  out$people_hm <- out$hm_warning + out$hm_alert    # for ordering and the map only: a person in both kinds of area is counted in each
+  out[order(-out$hm_warning, -out$hm_alert, out$name), , drop = FALSE]
+}
+
+# One forum's own areas, for the detail panel: the area, its kind, how much of it lies in the forum, and the people (and the High or Medium share) that gives the forum.
+lrf_exposure_areas <- function(expo, links, lrf_id, min_pct = get0("TARGET_AREA_MIN_PCT", ifnotfound = 0.01)) {
+  empty <- data.frame(area = character(), kind = character(), share = numeric(), people = numeric(), hm = numeric(), stringsAsFactors = FALSE)
+  if (is.null(expo) || nrow(expo) == 0L) return(empty)
+  w <- lrf_exposure_weights(links, min_pct); w <- w[w$lrf_id == lrf_id, , drop = FALSE]
+  if (nrow(w) == 0L) return(empty)
+  e <- as.data.frame(expo, stringsAsFactors = FALSE); k <- match(w$ea_area_code, as.character(e$area_id)); keep <- !is.na(k)
+  w <- w[keep, , drop = FALSE]; e <- e[k[keep], , drop = FALSE]
+  num <- function(x) { x <- suppressWarnings(as.numeric(x)); x[is.na(x)] <- 0; x }
+  o <- data.frame(area = ifelse(is.na(e$area_name) | !nzchar(e$area_name), as.character(e$area_id), as.character(e$area_name)),
+                  kind = ifelse(e$kind == "flood_warning", "Flood warning area", "Flood alert area"), share = w$w,
+                  people = num(e$people) * w$w, hm = num(e$people_rs_high_medium) * w$w, stringsAsFactors = FALSE)
+  o[order(-o$hm, -o$people, o$area), , drop = FALSE]
+}

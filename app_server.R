@@ -1638,7 +1638,7 @@ server <- function(input, output, session) {
   # LRF Situation. Each Local Resilience Forum with what is in force inside it now and how many more target areas lie under a forecast risk polygon. The forums
   # and their link to the target areas come from job 41; until it has run the page says so.
   # ---------------------------------------------------------------------------
-  lrf_open <- reactive(identical(input$main_tabs, "LRF Situation"))
+  lrf_open <- reactive(input$main_tabs %in% c("LRF Situation", "LRF exposure"))
   lrf_shapes <- reactive({ req(lrf_open()); tryCatch(fetch_lrf_shapes(), error = function(e) NULL) })
   lrf_links  <- reactive({ req(lrf_open()); tryCatch(as.data.table(fetch_lrf_links()), error = function(e) NULL) })
   lrf_roll <- reactive({
@@ -1689,6 +1689,63 @@ server <- function(input, output, session) {
       if (nrow(x) == 0L) tags$p("Nothing is in force in this forum.")
       else tags$table(class = "table table-sm", tags$thead(tags$tr(tags$th("Level"), tags$th("Target area"), tags$th("In force since (UTC)"))),
         tags$tbody(lapply(seq_len(nrow(x)), function(i) tags$tr(tags$td(x$level[i]), tags$td(x$area[i]), tags$td(if (is.na(x$since[i])) "" else format(x$since[i], "%d %b %H:%M")))))))
+  })
+
+
+  # ---------------------------------------------------------------------------
+  # LRF exposure. The people in the warning and alert areas of each forum, from the area exposure table and the same area-to-forum link LRF Situation uses. An area that
+  # lies in more than one forum is shared between them by the share of it in each (lrf_exposure), so the totals add up.
+  # ---------------------------------------------------------------------------
+  lrfx_expo <- reactive({ req(lrf_open()); tryCatch(as.data.table(fetch_area_exposure()), error = function(e) NULL) })
+  lrfx_roll <- reactive({
+    sh <- lrf_shapes(); lk <- lrf_links(); ex <- lrfx_expo(); req(!is.null(sh), !is.null(lk), !is.null(ex))
+    lrf_exposure(ex, lk, sf::st_drop_geometry(sh))
+  })
+  output$lrfx_note <- renderUI({
+    req(identical(input$main_tabs, "LRF exposure"))
+    if (is.null(lrf_shapes()) || is.null(lrf_links()))
+      return(tags$div(class = "alert alert-secondary", role = "status", tags$strong("Not available yet. "),
+                      "The Local Resilience Forum boundaries are not in the warehouse. Run job 41 (load LRF boundaries); this page fills in when it has."))
+    if (is.null(lrfx_expo()))
+      return(tags$div(class = "alert alert-secondary", role = "status", tags$strong("Not available yet. "), "The area exposure table could not be read. Run job 35; this page fills in when it has."))
+    r <- lrfx_roll(); n <- function(v) formatC(round(sum(v)), format = "d", big.mark = ",")
+    tagList(
+      kpi_cards(list(list(label = "People in flood warning areas", value = n(r$people_warning)), list(label = "of them in a High or Medium band", value = n(r$hm_warning), tone = "warn"),
+                     list(label = "People in flood alert areas", value = n(r$people_alert)), list(label = "of them in a High or Medium band", value = n(r$hm_alert), tone = "alert"))),
+      tags$p(class = "app-caption", "These are the people who live inside each whole area, not a forecast of who will be flooded. An area that lies in more than one forum is shared between them by the share of it in each, so no person is counted twice in the forum totals. Flood warning areas and flood alert areas overlap, so their people are counted apart and should not be added together. Rivers and the sea only."))
+  })
+  output$lrfx_map <- leaflet::renderLeaflet({
+    m <- leaflet::setView(leaflet::addProviderTiles(leaflet::leaflet(), leaflet::providers$OpenStreetMap), lng = -1.5, lat = 52.8, zoom = 6)
+    sh <- lrf_shapes(); req(!is.null(sh)); r <- lrfx_roll(); req(nrow(r) > 0L)
+    k <- match(sh$lrf_id, r$lrf_id); v <- r$people_hm[k]
+    pal <- leaflet::colorNumeric(c("#F3F2F1", "#1D70B8", "#003078"), domain = c(0, max(v, 1, na.rm = TRUE)))
+    n <- function(x) formatC(round(x), format = "d", big.mark = ",")
+    pop <- sprintf("<strong>%s</strong><br>Flood warning areas: %s people, %s in a High or Medium band<br>Flood alert areas: %s people, %s in a High or Medium band",
+                   htmltools::htmlEscape(r$name[k]), n(r$people_warning[k]), n(r$hm_warning[k]), n(r$people_alert[k]), n(r$hm_alert[k]))
+    leaflet::addPolygons(m, data = sh, group = "lrfx", layerId = ~lrf_id, color = "#0B0C0C", weight = 1.5, fillColor = pal(v), fillOpacity = 0.6, popup = pop,
+                         highlightOptions = leaflet::highlightOptions(weight = 3, bringToFront = TRUE))
+  })
+  output$lrfx_table <- DT::renderDataTable({
+    r <- lrfx_roll()
+    tbl <- data.table(Forum = htmltools::htmlEscape(sub(" Forum$", "", r$name)),
+                      a1 = as.integer(r$areas_warning), p1 = round(r$people_warning), h1 = round(r$hm_warning),
+                      a2 = as.integer(r$areas_alert), p2 = round(r$people_alert), h2 = round(r$hm_alert))
+    head <- htmltools::tags$table(class = "display", htmltools::tags$thead(
+      htmltools::tags$tr(htmltools::tags$th(rowspan = 2, "Forum"), htmltools::tags$th(colspan = 3, class = "dt-center", "Flood warning areas"), htmltools::tags$th(colspan = 3, class = "dt-center", "Flood alert areas")),
+      htmltools::tags$tr(lapply(c("Areas", "People", "High or Medium", "Areas", "People", "High or Medium"), htmltools::tags$th))))
+    DT::datatable(tbl, container = head, rownames = FALSE, selection = "single", escape = FALSE, class = "compact quiet-rows",
+                  options = list(pageLength = 40, dom = "t", scrollX = TRUE, order = list(list(3L, "desc")))) |>
+      DT::formatRound(c("p1", "h1", "p2", "h2"), digits = 0, mark = ",")
+  })
+  output$lrfx_detail <- renderUI({
+    row <- input$lrfx_table_rows_selected; req(row); r <- lrfx_roll(); req(row <= nrow(r))
+    # The selected row is an index into the table's own data, whatever order the reader has sorted it into.
+    id <- r$lrf_id[row]; ttl <- r$name[row]
+    x <- lrf_exposure_areas(lrfx_expo(), lrf_links(), id); n <- function(v) formatC(round(v), format = "d", big.mark = ",")
+    tagList(tags$h2(ttl),
+      if (nrow(x) == 0L) tags$p("No flood warning or flood alert area lies in this forum.")
+      else tags$table(class = "table table-sm", tags$thead(tags$tr(tags$th("Target Area"), tags$th("Kind"), tags$th("In this forum"), tags$th("People"), tags$th("High or Medium"))),
+        tags$tbody(lapply(seq_len(nrow(x)), function(i) tags$tr(tags$td(x$area[i]), tags$td(x$kind[i]), tags$td(sprintf("%d%%", round(100 * x$share[i]))), tags$td(n(x$people[i])), tags$td(n(x$hm[i])))))))
   })
 
   # ---------------------------------------------------------------------------

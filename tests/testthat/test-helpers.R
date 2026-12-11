@@ -2043,3 +2043,45 @@ test_that("area_report_link can carry a class and still escapes its label and id
   expect_match(h, "x &amp; y", fixed = TRUE)
   expect_false(grepl("class=", area_report_link("A", "x"), fixed = TRUE))
 })
+
+# ---- LRF exposure ---------------------------------------------------------------------------------------------------------------------
+test_that("an area in two forums shares its people between them, and the forum totals add up to the national figure", {
+  expo <- data.table::data.table(area_id = c("W1", "W2", "A1"), area_name = c("W one", "W two", "A one"), kind = c("flood_warning", "flood_warning", "flood_alert"),
+                                 people = c(1000, 400, 5000), people_rs_high_medium = c(300, 100, 800), households_rs_high_medium = c(120, 40, 330), sites_rs_high_medium = c(2, 0, 4))
+  links <- data.table::data.table(ea_area_code = c("W1", "W1", "W2", "A1"), lrf_id = c("F1", "F2", "F2", "F1"), lrf_name = "x", intersection_pct = c(0.75, 0.25, 1, 1))
+  lrfs <- data.frame(lrf_id = c("F1", "F2"), name = c("One", "Two"))
+  r <- lrf_exposure(expo, links, lrfs)
+  f1 <- r[r$lrf_id == "F1", ]; f2 <- r[r$lrf_id == "F2", ]
+  expect_equal(f1$people_warning, 750); expect_equal(f2$people_warning, 250 + 400)
+  expect_equal(f1$hm_warning, 225); expect_equal(f2$hm_warning, 75 + 100)
+  expect_equal(f1$people_alert, 5000); expect_equal(f2$people_alert, 0)           # kinds stay apart
+  expect_equal(sum(r$people_warning), 1400); expect_equal(sum(r$hm_warning), 400)  # nothing counted twice
+  expect_equal(f1$areas_warning, 1); expect_equal(f2$areas_warning, 2); expect_equal(f1$sites_hm_alert, 4)
+  expect_equal(r$lrf_id[1L], "F1")                                                # worst first, by people at High or Medium in warning areas (225 against 175)
+})
+
+test_that("shares are scaled to one for each area, so an area partly over the sea keeps all its people on land", {
+  expo <- data.table::data.table(area_id = "W1", area_name = "W", kind = "flood_warning", people = 1000, people_rs_high_medium = 500, households_rs_high_medium = 200, sites_rs_high_medium = 1)
+  links <- data.table::data.table(ea_area_code = "W1", lrf_id = "F1", lrf_name = "x", intersection_pct = 0.4)
+  r <- lrf_exposure(expo, links, data.frame(lrf_id = "F1", name = "One"))
+  expect_equal(r$people_warning, 1000)
+  expect_equal(lrf_exposure_weights(links)$w, 1)
+})
+
+test_that("lrf_exposure copes with nothing to show and with a sliver below the minimum share", {
+  lrfs <- data.frame(lrf_id = c("F1", "F2"), name = c("One", "Two"))
+  r <- lrf_exposure(NULL, NULL, lrfs); expect_equal(nrow(r), 2L); expect_equal(sum(r$people_warning), 0)
+  expo <- data.table::data.table(area_id = "W1", area_name = "W", kind = "flood_warning", people = 100, people_rs_high_medium = 10, households_rs_high_medium = 4, sites_rs_high_medium = 0)
+  links <- data.table::data.table(ea_area_code = c("W1", "W1"), lrf_id = c("F1", "F2"), lrf_name = "x", intersection_pct = c(0.999, 0.001))
+  r <- lrf_exposure(expo, links, lrfs, min_pct = 0.01)
+  expect_equal(r$people_warning[r$lrf_id == "F1"], 100); expect_equal(r$people_warning[r$lrf_id == "F2"], 0)
+})
+
+test_that("a forum's area list is worst first and carries the share of each area in the forum", {
+  expo <- data.table::data.table(area_id = c("W1", "W2"), area_name = c("W one", ""), kind = c("flood_warning", "flood_alert"), people = c(1000, 400), people_rs_high_medium = c(100, 300),
+                                 households_rs_high_medium = 0, sites_rs_high_medium = 0)
+  links <- data.table::data.table(ea_area_code = c("W1", "W1", "W2"), lrf_id = c("F1", "F2", "F1"), lrf_name = "x", intersection_pct = c(0.5, 0.5, 1))
+  l <- lrf_exposure_areas(expo, links, "F1")
+  expect_equal(l$area, c("W2", "W one")); expect_equal(l$kind[2L], "Flood warning area")
+  expect_equal(l$hm, c(300, 50)); expect_equal(nrow(lrf_exposure_areas(expo, links, "nope")), 0L)
+})

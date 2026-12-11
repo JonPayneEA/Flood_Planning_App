@@ -904,6 +904,21 @@ make_lrf_tab <- function() tags$div(
     tags$div(class = "map-split-side", DT::dataTableOutput("lrf_table"), uiOutput("lrf_detail")))
 )
 
+# -----------------------------------------------------------------------------
+# LRF exposure (Local exposure). People inside the flood warning and flood alert areas of each Local Resilience Forum, from the same area figures as Target Areas.
+# -----------------------------------------------------------------------------
+make_lrf_exposure_tab <- function() tags$div(
+  class = "lrf-page",
+  tags$h1(class = "app-title", "LRF exposure"),
+  tags$p(class = "app-lead", "People inside the flood warning areas and flood alert areas of each Local Resilience Forum (LRF), and how many of them are in a High or Medium band for flooding from rivers and the sea."),
+  see_also(c(`LRF situation now` = "LRF Situation")),
+  uiOutput("lrfx_note"),
+  tags$div(class = "map-split",
+    tags$div(class = "map-split-map", leaflet::leafletOutput("lrfx_map", height = "560px")),
+    tags$div(class = "map-split-side", DT::dataTableOutput("lrfx_table"), uiOutput("lrfx_detail")))
+)
+
+
 
 # -----------------------------------------------------------------------------
 # Previous forecast statements (History). The Flood Guidance Statements before the newest one, one at a time. Nothing here is the current
@@ -1667,6 +1682,7 @@ ui <- function(request) {
     tabPanel("Compare constituencies", make_compare_tab()),
     tabPanel("Event replay",           make_replay_tab()),
     tabPanel("LRF Situation",          make_lrf_tab()),
+    tabPanel("LRF exposure",           make_lrf_exposure_tab()),
     tabPanel("Local authorities",      make_ctyua_tab()),
     tabPanel("Sites at risk",          make_sites_tab()),
     tabPanel("River and Tidal Levels", make_levels_tab()),
