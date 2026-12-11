@@ -449,9 +449,11 @@ table.quiet-rows tbody tr.selected td { background: #E6F0FA !important; color: v
 .ov-layers[open] > summary { border-bottom: 1px solid var(--gov-border); }
 .ov-layers .shiny-sidebar { padding: var(--sp-3); }
 .ov-b-side .ov-outlook { grid-template-columns: 1fr; gap: var(--sp-2); }
-.ov-b-side .ov-day { display: grid; grid-template-columns: 112px minmax(0, 1fr) auto; align-items: center; gap: var(--sp-3); }
-.ov-b-side .ov-day .d { font-size: 13px; }
-.ov-b-side .ov-day .n { grid-column: 1 / -1; font-size: 13px; }
+.ov-b-side .ov-day { display: grid; grid-template-columns: 112px minmax(24px, 1fr) 64px auto; align-items: center; gap: var(--sp-3); padding-top: var(--sp-2); }
+.ov-b-side .ov-day .d { font-size: 13px; margin: 0; }
+.ov-b-side .ov-day .heat { margin: 0; height: 18px; }
+.ov-b-side .ov-day .n { font-size: 13px; white-space: nowrap; }
+.ov-b-side .ov-day .n .n-big { font-size: 18px; }
 .ov-b-side .ov-inforce { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2); }
 .ov-b-side .ov-inforce .stat-hint { display: none; }
 .ov-pick-wrap { max-height: 340px; overflow: auto; border: 1px solid var(--gov-border); border-radius: 6px; }

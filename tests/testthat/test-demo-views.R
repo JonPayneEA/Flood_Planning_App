@@ -55,14 +55,15 @@ test_that("the Overview summarises the current statement from the demo data", {
     # each row carries the area's own id, not a URL built from its name, and choosing one shows its message with a link to the Target Area Summary
     inf <- demo_srv$fetch_warnings_in_force()
     ids <- inf[severity_level == 3L]$flood_area_id
-    picks <- regmatches(as.character(output$ov_inforce$html), gregexpr("Shiny.setInputValue\\('ov_pick','[^']+'", as.character(output$ov_inforce$html)))[[1L]]
+    raw_html <- gsub("&#39;|&apos;", "'", as.character(output$ov_inforce$html))   # attribute quotes come back escaped
+    picks <- regmatches(raw_html, gregexpr("Shiny.setInputValue\\('ov_pick','[^']+'", raw_html))[[1L]]
     expect_equal(sort(unique(sub(".*'([^']+)'$", "\\1", picks))), sort(ids))
     expect_false(grepl("ov-detail", as.character(output$ov_inforce$html), fixed = TRUE))
     session$setInputs(ov_pick = ids[1L])
     h <- as.character(output$ov_inforce$html)
     expect_match(h, "Current message", fixed = TRUE)
     expect_match(h, inf[flood_area_id == ids[1L]]$message[1L] |> substr(1L, 30L), fixed = TRUE)
-    expect_match(h, sprintf("Shiny.setInputValue('area_report','%s'", ids[1L]), fixed = TRUE)
+    expect_match(gsub("&#39;|&apos;", "'", h), sprintf("Shiny.setInputValue('area_report','%s'", ids[1L]), fixed = TRUE)
     expect_match(h, "View in Target Area Summary", fixed = TRUE)
     session$setInputs(ov_pick = "")                                         # the close button clears it
     expect_false(grepl("ov-detail", as.character(output$ov_inforce$html), fixed = TRUE))

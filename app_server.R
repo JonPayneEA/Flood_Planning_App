@@ -1173,9 +1173,9 @@ server <- function(input, output, session) {
           tags$strong(nm),
           tags$button(type = "button", class = "ov-detail-close", `aria-label` = "Close the message", onclick = pick_js(""), HTML("&times;"))),
         tags$div(class = "ov-detail-meta",
-          paste(c(if (!is.na(row$county) && nzchar(row$county)) row$county, if (!is.na(row$river_or_sea) && nzchar(row$river_or_sea)) row$river_or_sea), collapse = " · ")),
-        tags$div(class = "ov-detail-meta", sprintf("Raised %s · at this level since %s%s", fmt(row$time_raised), fmt(row$time_severity_changed),
-                                                   if (!is.null(row$time_message_changed) && !is.na(row$time_message_changed)) sprintf(" · message updated %s", fmt(row$time_message_changed)) else "")),
+          paste(c(if (!is.na(row$county) && nzchar(row$county)) row$county, if (!is.na(row$river_or_sea) && nzchar(row$river_or_sea)) row$river_or_sea), collapse = " - ")),
+        tags$div(class = "ov-detail-meta", sprintf("Raised %s, at this level since %s%s", fmt(row$time_raised), fmt(row$time_severity_changed),
+                                                   if (!is.null(row$time_message_changed) && !is.na(row$time_message_changed)) sprintf(", message updated %s", fmt(row$time_message_changed)) else "")),
         tags$h3(class = "ov-detail-h", "Current message"),
         tags$p(class = "ov-msg", inforce_message_text(row$message)),
         tags$div(class = "ov-detail-actions", HTML(area_report_link(row$flood_area_id, "View in Target Area Summary", class = "btn btn-primary btn-sm"))))
