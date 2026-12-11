@@ -522,3 +522,20 @@ test_that("the summary histogram counts the area's own 100 m cells", {
     expect_match(txt(output$rep_hist), "cells of 100 m inside the area", fixed = TRUE)
   })
 })
+
+test_that("LRF exposure shares the demo areas' people between the forums and lists a forum's areas on selection", {
+  testServer(demo_srv$server, {
+    do.call(session$setInputs, demo_inputs)
+    session$setInputs(main_tabs = "LRF exposure")
+    note <- txt(output$lrfx_note)
+    expect_match(note, "People in flood warning areas"); expect_match(note, "counted apart")
+    r <- lrfx_roll()
+    expo <- demo_srv$fetch_area_exposure()
+    expect_equal(nrow(r), 6L)                                                          # the six demo forums
+    expect_equal(sum(r$people_warning), sum(expo[kind == "flood_warning"]$people))     # every person in exactly one forum's total
+    expect_equal(sum(r$people_alert), sum(expo[kind == "flood_alert"]$people))
+    session$setInputs(lrfx_table_rows_selected = 1L)
+    d <- txt(output$lrfx_detail)
+    expect_match(d, r$name[1L], fixed = TRUE); expect_match(d, "<th>Target Area</th>", fixed = TRUE)
+  })
+})
