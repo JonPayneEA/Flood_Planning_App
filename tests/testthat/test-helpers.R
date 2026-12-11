@@ -2085,3 +2085,20 @@ test_that("a forum's area list is worst first and carries the share of each area
   expect_equal(l$area, c("W2", "W one")); expect_equal(l$kind[2L], "Flood warning area")
   expect_equal(l$hm, c(300, 50)); expect_equal(nrow(lrf_exposure_areas(expo, links, "nope")), 0L)
 })
+
+test_that("the in-force and potential words read as they do in the constituency tables", {
+  expect_equal(inforce_words(c(0L, 1L, 0L), c(2L, 0L, 0L), c(0L, 3L, 1L)), c("2 warnings", "1 severe, 3 alerts", "1 alert"))
+  expect_equal(inforce_words(0L, 0L, 0L), "")
+  expect_equal(potential_words(c(0L, 1L, 4L)), c("", "1 area", "4 areas"))
+})
+
+test_that("a forum's area list carries what is in force over each area, in force first", {
+  expo <- data.table::data.table(area_id = c("W1", "W2", "W3"), area_name = c("one", "two", "three"), kind = "flood_warning", people = c(100, 100, 100),
+                                 people_rs_high_medium = c(50, 10, 90), households_rs_high_medium = 0, sites_rs_high_medium = 0)
+  links <- data.table::data.table(ea_area_code = c("W1", "W2", "W3"), lrf_id = "F1", lrf_name = "x", intersection_pct = 1)
+  f <- data.table::data.table(flood_area_id = c("W2", "W2", "W3"), severity_level = c(3L, 2L, 3L))
+  l <- lrf_exposure_areas(expo, links, "F1", f = f)
+  expect_equal(l$area, c("two", "three", "one"))                                # in force first (warning over alert), then the rest
+  expect_equal(l$level, c("Flood warning", "Flood alert", ""))
+  expect_equal(lrf_exposure_areas(expo, links, "F1")$level, c("", "", ""))      # nothing passed: no levels
+})

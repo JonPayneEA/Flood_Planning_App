@@ -500,6 +500,12 @@ table.quiet-rows tbody tr.selected td { background: #E6F0FA !important; color: v
 .ov-b-side h2 { font-size: 20px; margin-bottom: var(--sp-1); }
 .ov-b-side .app-caption { margin: 0 0 var(--sp-2); font-size: 14px; }
 .see-also { font-size: 15px; color: var(--gov-secondary); margin: 0 0 var(--sp-3); }
+.expo-page .map-split { grid-template-columns: minmax(0, 0.7fr) minmax(0, 1.6fr); }
+.expo-page .map-split-side td { white-space: nowrap; }
+.expo-page .map-split-side th { white-space: normal; }
+.expo-page .map-split-side td.wrap { white-space: normal; }
+.expo-page .shiny-input-container { width: auto; max-width: none; }
+@media (max-width: 64em) { .expo-page .map-split { grid-template-columns: 1fr; } }
 )---"
   p <- APP_PALETTE
   vals <- c(GOV_COLOURS, list(navy = p$navy, navy_deep = p$navy_deep, sky = p$sky, cyan = p$cyan, ice = p$ice))

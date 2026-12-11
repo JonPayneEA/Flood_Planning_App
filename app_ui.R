@@ -909,11 +909,12 @@ make_lrf_tab <- function() tags$div(
 # -----------------------------------------------------------------------------
 # The page for one kind of place: `id` prefixes its outputs (lrfx_note, lrfx_map, ...).
 make_exposure_page <- function(id, title, lead, see) tags$div(
-  class = "lrf-page",
+  class = "lrf-page expo-page",
   tags$h1(class = "app-title", title),
   tags$p(class = "app-lead", lead),
   see_also(see),
   uiOutput(paste0(id, "_note")),
+  checkboxInput(paste0(id, "_flagged"), "Only show places with something in force or under the forecast", FALSE),
   tags$div(class = "map-split",
     tags$div(class = "map-split-map", leaflet::leafletOutput(paste0(id, "_map"), height = "560px")),
     tags$div(class = "map-split-side", DT::dataTableOutput(paste0(id, "_table")), uiOutput(paste0(id, "_detail"))))

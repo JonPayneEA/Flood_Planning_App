@@ -534,6 +534,12 @@ test_that("LRF exposure shares the demo areas' people between the forums and lis
     expect_equal(nrow(r), 6L)                                                          # the six demo forums
     expect_equal(sum(r$people_warning), sum(expo[kind == "flood_warning"]$people))     # every person in exactly one forum's total
     expect_equal(sum(r$people_alert), sum(expo[kind == "flood_alert"]$people))
+    expect_true(all(c("severe", "warnings", "alerts", "potential") %in% names(r)))     # what is in force and under the forecast sits beside the people
+    inf <- demo_srv$fetch_warnings_in_force()
+    expect_equal(sum(r$severe + r$warnings + r$alerts), nrow(unique(inf[severity_level %in% 1:3, .(flood_area_id)])))
+    session$setInputs(lrfx_flagged = TRUE); flagged <- lrfx_roll()
+    expect_true(nrow(flagged) <= nrow(r)); expect_true(all(flagged$flagged))
+    session$setInputs(lrfx_flagged = FALSE)
     session$setInputs(lrfx_table_rows_selected = 1L)
     d <- txt(output$lrfx_detail)
     expect_match(d, r$name[1L], fixed = TRUE); expect_match(d, "<th>Target Area</th>", fixed = TRUE)

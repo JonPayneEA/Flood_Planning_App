@@ -1701,9 +1701,21 @@ server <- function(input, output, session) {
   build_exposure_page <- function(id, tab, shapes, links, place, missing_job, missing_what) {
     out <- function(name) paste0(id, "_", name)
     open <- reactive(identical(input$main_tabs, tab))
-    roll <- reactive({
+    expo_roll <- reactive({
       sh <- shapes(); lk <- links(); ex <- expo_area_table(); req(!is.null(sh), !is.null(lk), !is.null(ex))
       lrf_exposure(ex, lk, sf::st_drop_geometry(sh))
+    })
+    # The exposure with what is in force now and what lies under the forecast, so the people figures sit beside the situation. In force first, then the people at risk.
+    roll <- reactive({
+      r <- expo_roll(); sh <- shapes(); lk <- links(); cur <- current_statement()
+      pot <- if (is.null(cur)) NULL else tryCatch(fetch_potential_area_list(as.integer(cur$statement_id), 2L), error = function(e) NULL)
+      sit <- lrf_rollup(inforce_rv(), pot, lk, sf::st_drop_geometry(sh))
+      k <- match(r$lrf_id, sit$lrf_id)
+      r$severe <- sit$severe[k]; r$warnings <- sit$warnings[k]; r$alerts <- sit$alerts[k]; r$potential <- sit$potential[k]
+      for (cn in c("severe", "warnings", "alerts", "potential")) r[[cn]][is.na(r[[cn]])] <- 0L
+      r$flagged <- (r$severe + r$warnings + r$alerts + r$potential) > 0L
+      if (isTRUE(input[[out("flagged")]])) r <- r[r$flagged, , drop = FALSE]
+      r[order(-(r$severe + r$warnings + r$alerts > 0L), -r$severe, -r$warnings, -r$alerts, -r$hm_warning, r$name), , drop = FALSE]
     })
     output[[out("note")]] <- renderUI({
       req(open())
@@ -1716,40 +1728,44 @@ server <- function(input, output, session) {
       tagList(
         kpi_cards(list(list(label = "People in flood warning areas", value = n(r$people_warning)), list(label = "of them in a High or Medium band", value = n(r$hm_warning), tone = "warn"),
                        list(label = "People in flood alert areas", value = n(r$people_alert)), list(label = "of them in a High or Medium band", value = n(r$hm_alert), tone = "alert"))),
-        tags$p(class = "app-caption", sprintf("These are the people who live inside each whole area, not a forecast of who will be flooded. An area that lies in more than one %s is shared between them by the share of it in each, so no person is counted twice in the totals. Flood warning areas and flood alert areas overlap, so their people are counted apart and should not be added together. Rivers and the sea only.", place)))
+        tags$p(class = "app-caption", sprintf("These are the people who live inside each whole area, not a forecast of who will be flooded. An area that lies in more than one %s is shared between them by the share of it in each, so no person is counted twice in the totals. Flood warning areas and flood alert areas overlap, so their people are counted apart and should not be added together. At risk means in a High or Medium band for rivers and the sea. In force now counts the target areas in force in the %s, and Potential the target areas not yet in force that lie under a forecast risk polygon of Low or above in the latest Flood Guidance Statement.", place, place)))
     })
     output[[out("map")]] <- leaflet::renderLeaflet({
       m <- leaflet::setView(leaflet::addProviderTiles(leaflet::leaflet(), leaflet::providers$OpenStreetMap), lng = -1.5, lat = 52.8, zoom = 6)
       sh <- shapes(); req(!is.null(sh)); r <- roll(); req(nrow(r) > 0L)
-      k <- match(sh$lrf_id, r$lrf_id); v <- r$people_hm[k]
+      k <- match(sh$lrf_id, r$lrf_id); v <- r$people_hm[k]; keep <- !is.na(k); sh <- sh[keep, ]; k <- k[keep]; v <- v[keep]
       pal <- leaflet::colorNumeric(c("#F3F2F1", "#1D70B8", "#003078"), domain = c(0, max(v, 1, na.rm = TRUE)))
       n <- function(x) formatC(round(x), format = "d", big.mark = ",")
-      pop <- sprintf("<strong>%s</strong><br>Flood warning areas: %s people, %s in a High or Medium band<br>Flood alert areas: %s people, %s in a High or Medium band",
-                     htmltools::htmlEscape(r$name[k]), n(r$people_warning[k]), n(r$hm_warning[k]), n(r$people_alert[k]), n(r$hm_alert[k]))
+      nowtxt <- inforce_words(r$severe[k], r$warnings[k], r$alerts[k]); nowtxt[!nzchar(nowtxt)] <- "nothing"
+      pop <- sprintf("<strong>%s</strong><br>In force now: %s<br>Flood warning areas: %s people, %s in a High or Medium band<br>Flood alert areas: %s people, %s in a High or Medium band",
+                     htmltools::htmlEscape(r$name[k]), nowtxt, n(r$people_warning[k]), n(r$hm_warning[k]), n(r$people_alert[k]), n(r$hm_alert[k]))
       leaflet::addPolygons(m, data = sh, group = id, layerId = ~lrf_id, color = "#0B0C0C", weight = 1.5, fillColor = pal(v), fillOpacity = 0.6, popup = pop,
                            highlightOptions = leaflet::highlightOptions(weight = 3, bringToFront = TRUE))
     })
     output[[out("table")]] <- DT::renderDataTable({
       r <- roll()
       tbl <- data.table(Place = htmltools::htmlEscape(sub(" Forum$", "", r$name)),
+                        now = inforce_words(r$severe, r$warnings, r$alerts), pot = potential_words(r$potential),
                         a1 = as.integer(r$areas_warning), p1 = round(r$people_warning), h1 = round(r$hm_warning),
                         a2 = as.integer(r$areas_alert), p2 = round(r$people_alert), h2 = round(r$hm_alert))
       head <- htmltools::tags$table(class = "display", htmltools::tags$thead(
-        htmltools::tags$tr(htmltools::tags$th(rowspan = 2, tools::toTitleCase(place)), htmltools::tags$th(colspan = 3, class = "dt-center", "Flood warning areas"), htmltools::tags$th(colspan = 3, class = "dt-center", "Flood alert areas")),
-        htmltools::tags$tr(lapply(c("Areas", "People", "High or Medium", "Areas", "People", "High or Medium"), htmltools::tags$th))))
+        htmltools::tags$tr(htmltools::tags$th(rowspan = 2, tools::toTitleCase(place)), htmltools::tags$th(rowspan = 2, "In force now"), htmltools::tags$th(rowspan = 2, "Potential"),
+                           htmltools::tags$th(colspan = 3, class = "dt-center", "Flood warning areas"), htmltools::tags$th(colspan = 3, class = "dt-center", "Flood alert areas")),
+        htmltools::tags$tr(lapply(c("Areas", "People", "At risk", "Areas", "People", "At risk"), htmltools::tags$th))))
       DT::datatable(tbl, container = head, rownames = FALSE, selection = "single", escape = FALSE, class = "compact quiet-rows",
-                    options = list(pageLength = 40, dom = "t", scrollX = TRUE, order = list(list(3L, "desc")))) |>
-        DT::formatRound(c("p1", "h1", "p2", "h2"), digits = 0, mark = ",")
+                    options = list(pageLength = 40, dom = "t", scrollX = TRUE, order = list())) |>
+        DT::formatRound(c("p1", "h1", "p2", "h2"), digits = 0, mark = ",") |>
+        DT::formatStyle("now", fontWeight = "600", color = APP_SEVERE_HEX) |> DT::formatStyle("pot", color = APP_WARNING_HEX)
     })
     output[[out("detail")]] <- renderUI({
       row <- input[[out("table_rows_selected")]]; req(row); r <- roll(); req(row <= nrow(r))
       # The selected row is an index into the table's own data, whatever order the reader has sorted it into.
       pid <- r$lrf_id[row]; ttl <- r$name[row]
-      x <- lrf_exposure_areas(expo_area_table(), links(), pid); n <- function(v) formatC(round(v), format = "d", big.mark = ",")
+      x <- lrf_exposure_areas(expo_area_table(), links(), pid, f = inforce_rv()); n <- function(v) formatC(round(v), format = "d", big.mark = ",")
       tagList(tags$h2(ttl),
         if (nrow(x) == 0L) tags$p(sprintf("No flood warning or flood alert area lies in this %s.", place))
-        else tags$table(class = "table table-sm", tags$thead(tags$tr(tags$th("Target Area"), tags$th("Kind"), tags$th(sprintf("In this %s", place)), tags$th("People"), tags$th("High or Medium"))),
-          tags$tbody(lapply(seq_len(nrow(x)), function(i) tags$tr(tags$td(x$area[i]), tags$td(x$kind[i]), tags$td(sprintf("%d%%", round(100 * x$share[i]))), tags$td(n(x$people[i])), tags$td(n(x$hm[i])))))))
+        else tags$table(class = "table table-sm", tags$thead(tags$tr(tags$th("Target Area"), tags$th("Kind"), tags$th("In force now"), tags$th(sprintf("In this %s", place)), tags$th("People"), tags$th("High or Medium"))),
+          tags$tbody(lapply(seq_len(nrow(x)), function(i) tags$tr(tags$td(x$area[i]), tags$td(x$kind[i]), tags$td(if (nzchar(x$level[i])) x$level[i] else ""), tags$td(sprintf("%d%%", round(100 * x$share[i]))), tags$td(n(x$people[i])), tags$td(n(x$hm[i])))))))
     })
     roll
   }

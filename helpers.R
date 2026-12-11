@@ -3447,8 +3447,8 @@ lrf_exposure <- function(expo, links, lrfs, min_pct = get0("TARGET_AREA_MIN_PCT"
 }
 
 # One forum's own areas, for the detail panel: the area, its kind, how much of it lies in the forum, and the people (and the High or Medium share) that gives the forum.
-lrf_exposure_areas <- function(expo, links, lrf_id, min_pct = get0("TARGET_AREA_MIN_PCT", ifnotfound = 0.01)) {
-  empty <- data.frame(area = character(), kind = character(), share = numeric(), people = numeric(), hm = numeric(), stringsAsFactors = FALSE)
+lrf_exposure_areas <- function(expo, links, lrf_id, min_pct = get0("TARGET_AREA_MIN_PCT", ifnotfound = 0.01), f = NULL) {
+  empty <- data.frame(area = character(), kind = character(), level = character(), share = numeric(), people = numeric(), hm = numeric(), stringsAsFactors = FALSE)
   if (is.null(expo) || nrow(expo) == 0L) return(empty)
   w <- lrf_exposure_weights(links, min_pct); w <- w[w$lrf_id == lrf_id, , drop = FALSE]
   if (nrow(w) == 0L) return(empty)
@@ -3456,7 +3456,23 @@ lrf_exposure_areas <- function(expo, links, lrf_id, min_pct = get0("TARGET_AREA_
   w <- w[keep, , drop = FALSE]; e <- e[k[keep], , drop = FALSE]
   num <- function(x) { x <- suppressWarnings(as.numeric(x)); x[is.na(x)] <- 0; x }
   o <- data.frame(area = ifelse(is.na(e$area_name) | !nzchar(e$area_name), as.character(e$area_id), as.character(e$area_name)),
-                  kind = ifelse(e$kind == "flood_warning", "Flood warning area", "Flood alert area"), share = w$w,
-                  people = num(e$people) * w$w, hm = num(e$people_rs_high_medium) * w$w, stringsAsFactors = FALSE)
-  o[order(-o$hm, -o$people, o$area), , drop = FALSE]
+                  kind = ifelse(e$kind == "flood_warning", "Flood warning area", "Flood alert area"), level = "", share = w$w,
+                  people = num(e$people) * w$w, hm = num(e$people_rs_high_medium) * w$w, sev = NA_integer_, stringsAsFactors = FALSE)
+  # What is in force now over each area, at its highest level (1 severe flood warning, 2 flood warning, 3 flood alert).
+  if (!is.null(f) && nrow(f) > 0L) {
+    ff <- as.data.frame(f, stringsAsFactors = FALSE); ff <- ff[ff$severity_level %in% 1:3, , drop = FALSE]
+    sv <- tapply(ff$severity_level, ff$flood_area_id, min)
+    o$sev <- as.integer(sv[as.character(e$area_id)])
+    o$level <- c("Severe flood warning", "Flood warning", "Flood alert")[o$sev]; o$level[is.na(o$level)] <- ""
+  }
+  o <- o[order(is.na(o$sev), o$sev, -o$hm, -o$people, o$area), , drop = FALSE]
+  o$sev <- NULL; o
 }
+
+# The words for what is in force in a place, and what is only forecast, as in the constituency tables: "1 severe, 2 warnings, 3 alerts" and "4 areas".
+inforce_words <- function(severe, warnings, alerts) {
+  one <- function(n, w, pl = paste0(w, "s")) ifelse(n > 0L, paste(n, ifelse(n == 1L, w, pl)), NA_character_)
+  p <- cbind(one(severe, "severe", "severe"), one(warnings, "warning"), one(alerts, "alert"))
+  apply(p, 1L, function(r) paste(r[!is.na(r)], collapse = ", "))
+}
+potential_words <- function(n) ifelse(n > 0L, paste(n, ifelse(n == 1L, "area", "areas")), "")
