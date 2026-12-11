@@ -45,17 +45,29 @@ test_that("the Overview summarises the current statement from the demo data", {
     f <- txt(output$ov_inforce)
     expect_match(f, "flood alerts.*flood warnings.*severe flood warnings")   # left to right: alerts, warnings, severe
     expect_match(f, "counted once")
-    expect_false(grepl("id=\"ov_inforce_list\"", as.character(output$ov_inforce$html)))
-    session$setInputs(ov_level = 3L)                                       # selecting a count lists those areas
+    expect_false(grepl("id=\"ov_inforce_list\"", as.character(output$ov_inforce$html)))     # no level chosen: the whole list, under another id
+    expect_match(as.character(output$ov_inforce$html), "id=\"ov_inforce_all\"", fixed = TRUE)
+    session$setInputs(ov_level = 3L)                                       # selecting a count filters the list to those areas
     expect_match(txt(output$ov_inforce), "Flood alerts in force \\(\\d+\\)")
     expect_match(as.character(output$ov_inforce$html), "id=\"ov_inforce_list\"", fixed = TRUE)
     expect_match(txt(output$ov_inforce), "<th>Target Area</th>", fixed = TRUE)      # the column is called Target Area
     expect_false(grepl("<th>Area</th>", txt(output$ov_inforce), fixed = TRUE))
-    # each Target Area name is a link that carries the area's own id, not a URL built from its name
-    ids <- demo_srv$fetch_warnings_in_force()[severity_level == 3L]$flood_area_id
-    links <- regmatches(as.character(output$ov_inforce$html), gregexpr("Shiny.setInputValue\\('area_report','[^']+'", as.character(output$ov_inforce$html)))[[1L]]
-    expect_equal(sort(sub(".*'([^']+)'$", "\\1", links)), sort(ids))
-    session$setInputs(ov_level = 3L)                                       # and selecting it again closes the list
+    # each row carries the area's own id, not a URL built from its name, and choosing one shows its message with a link to the Target Area Summary
+    inf <- demo_srv$fetch_warnings_in_force()
+    ids <- inf[severity_level == 3L]$flood_area_id
+    raw_html <- gsub("&#39;|&apos;", "'", as.character(output$ov_inforce$html))   # attribute quotes come back escaped
+    picks <- regmatches(raw_html, gregexpr("Shiny.setInputValue\\('ov_pick','[^']+'", raw_html))[[1L]]
+    expect_equal(sort(unique(sub(".*'([^']+)'$", "\\1", picks))), sort(ids))
+    expect_false(grepl("ov-detail", as.character(output$ov_inforce$html), fixed = TRUE))
+    session$setInputs(ov_pick = ids[1L])
+    h <- as.character(output$ov_inforce$html)
+    expect_match(h, "Current message", fixed = TRUE)
+    expect_match(h, inf[flood_area_id == ids[1L]]$message[1L] |> substr(1L, 30L), fixed = TRUE)
+    expect_match(gsub("&#39;|&apos;", "'", h), sprintf("Shiny.setInputValue('area_report','%s'", ids[1L]), fixed = TRUE)
+    expect_match(h, "View in Target Area Summary", fixed = TRUE)
+    session$setInputs(ov_pick = "")                                         # the close button clears it
+    expect_false(grepl("ov-detail", as.character(output$ov_inforce$html), fixed = TRUE))
+    session$setInputs(ov_level = 3L)                                       # and selecting the count again shows the whole list
     expect_false(grepl("id=\"ov_inforce_list\"", as.character(output$ov_inforce$html)))
   })
 })

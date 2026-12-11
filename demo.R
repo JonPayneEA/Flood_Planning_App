@@ -695,12 +695,17 @@ fetch_warnings_in_force <- function() {
   ea <- demo_ea_areas()$table
   if (is.null(w) || nrow(w) == 0L) return(data.table(flood_area_id = character(), severity_level = integer(), description = character(),
                                                       river_or_sea = character(), county = character(), time_raised = as.POSIXct(character(), tz = "UTC"),
-                                                      time_severity_changed = as.POSIXct(character(), tz = "UTC")))
+                                                      time_severity_changed = as.POSIXct(character(), tz = "UTC"),
+                                                      message = character(), time_message_changed = as.POSIXct(character(), tz = "UTC")))
   set.seed(sum(utf8ToInt(scn)))
   out <- data.table(flood_area_id = w$flood_area_id, severity_level = w$severity_level,
                     description = ea$ea_area_name[match(w$flood_area_id, ea$ea_area_code)])
   out[, `:=`(river_or_sea = sub(" at .*", "", description), county = "Demo county",
              time_raised = Sys.time() - sample(3600L * 2L:40L, .N), time_severity_changed = Sys.time() - sample(3600L * 1L:30L, .N))]
+  out[, time_message_changed := time_severity_changed + 1800]
+  out[, message := ifelse(severity_level == 3L,
+        sprintf("Flooding is possible for %s. Be prepared. Avoid walking or driving through flood water.\n\nRiver levels are expected to stay high over the next 24 hours. This is demonstration text.", description),
+        sprintf("Flooding is expected at %s. Act now to protect yourself and your property. This is demonstration text.", description))]
   out[order(severity_level, description)]
 }
 

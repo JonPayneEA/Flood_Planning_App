@@ -1101,7 +1101,9 @@ fetch_warnings_in_force <- function() {
       river_or_sea,
       county,
       time_raised,
-      time_severity_changed
+      time_severity_changed,
+      message,
+      time_message_changed
     FROM %s
     WHERE severity_level BETWEEN 1 AND 3
     ORDER BY severity_level, county, description

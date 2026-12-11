@@ -1268,21 +1268,25 @@ make_overview_tab <- function() tags$div(
   uiOutput("ov_currency"),
   uiOutput("ov_headline"),
   uiOutput("ov_rfg"),
-  tags$section(class = "ov-section",
-               tags$h2("Five-day outlook"),
-               tags$p(class = "app-caption", "Constituencies at Medium risk or above, day by day."),
-               uiOutput("ov_outlook")),
-  tags$section(class = "ov-section",
-               tags$h2("Warnings and alerts in force"),
-               uiOutput("ov_inforce")),
-  tags$section(class = "ov-section",
-               tags$h2("Forecast map"),
-               # The newest statement only. Stacks on small screens: sidebar and map first, the list below.
-               tags$div(
-                 class = "row ov-map-row",
-                 tags$div(class = "col-12 col-md-4 col-xl-3", make_sidebar()),
-                 tags$div(class = "col-12 col-md-8 col-xl-6", make_centre()),
-                 tags$div(class = "col-12 col-xl-3",          make_right_panel()))),
+  # Map first. The map and its layer controls on the left; the outlook and what is in force on the right, so a glance shows where and what without scrolling.
+  # Below 64em the columns stack with the map first. The controls sit in a closed panel above the map; their inputs stay bound while it is closed.
+  tags$div(class = "ov-b",
+    tags$div(class = "ov-b-map",
+      tags$details(class = "ov-layers",
+        tags$summary("Layers, risk source and statement"),
+        make_sidebar()),
+      make_centre()),
+    tags$div(class = "ov-b-side",
+      tags$section(class = "ov-section",
+                   tags$h2("Five-day outlook"),
+                   tags$p(class = "app-caption", "Constituencies at Medium risk or above."),
+                   uiOutput("ov_outlook")),
+      tags$section(class = "ov-section",
+                   tags$h2("Warnings and alerts in force"),
+                   uiOutput("ov_inforce")))),
+  tags$section(class = "ov-section ov-under",
+               tags$h2("Under the forecast"),
+               make_right_panel()),
   uiOutput("ov_foot")
 )
 

@@ -1116,6 +1116,12 @@ server <- function(input, output, session) {
   })
 
   # Which level's list is open on the Overview (3 alerts, 2 warnings, 1 severe), or NULL.
+  # The area chosen in the in-force list, for the message panel. Choosing it again, or the close button (an empty id), clears it.
+  ov_picked <- reactiveVal(NULL)
+  observeEvent(input$ov_pick, {
+    id <- gsub("[^A-Za-z0-9_.-]", "", input$ov_pick %||% "")
+    ov_picked(if (!nzchar(id) || identical(ov_picked(), id)) NULL else id)
+  }, ignoreInit = TRUE)
   ov_level <- reactiveVal(NULL)
   observeEvent(input$ov_level, {
     l <- as.integer(input$ov_level)
@@ -1138,24 +1144,45 @@ server <- function(input, output, session) {
                   onclick = sprintf("Shiny.setInputValue('ov_level', %d, {priority: 'event'});", level),
                   tags$span(class = "stat-top", warning_icon(icon_for[[as.character(level)]]), tags$span(class = "stat-num", n(level))),
                   tags$span(class = "stat-label", label),
-                  tags$span(class = "stat-hint", if (n(level) == 0L) "None in force" else if (identical(open, level)) "Hide the list" else "Show the list"))
+                  tags$span(class = "stat-hint", if (n(level) == 0L) "None in force" else if (identical(open, level)) "Show all" else "Show only these"))
     }
-    list_ui <- if (!is.null(open)) {
-      rows <- f[severity_level == open]
-      label <- c("1" = "Severe flood warnings", "2" = "Flood warnings", "3" = "Flood alerts")[[as.character(open)]]
-      fmt <- function(x) ifelse(is.na(x), "-", format(as.POSIXct(x, tz = "UTC"), "%a %d %b %H:%M"))
-      tags$div(id = "ov_inforce_list", class = "ov-inforce-list",
-        tags$h3(class = "ov-list-h", warning_icon(icon_for[[as.character(open)]]), sprintf("%s in force (%d)", label, nrow(rows))),
-        if (nrow(rows) == 0L) tags$p(class = "text-muted", "None in force.") else
-          tags$table(class = "ov-table",
-            tags$thead(tags$tr(tags$th("Target Area"), tags$th("River or sea"), tags$th("County"), tags$th("Raised"), tags$th("At this level since"))),
+    fmt <- function(x) ifelse(is.na(x), "-", format(as.POSIXct(x, tz = "UTC"), "%a %d %b %H:%M"))
+    lvl_word <- c(`1` = "Severe", `2` = "Warning", `3` = "Alert")
+    pick_js <- function(id) sprintf("Shiny.setInputValue('ov_pick','%s',{priority:'event'});", gsub("[^A-Za-z0-9_.-]", "", id))
+    picked <- ov_picked()
+    rows <- if (is.null(open)) f[order(f$severity_level)] else f[severity_level == open]
+    heading <- if (is.null(open)) sprintf("In force now (%d)", nrow(rows))
+               else sprintf("%s in force (%d)", c("1" = "Severe flood warnings", "2" = "Flood warnings", "3" = "Flood alerts")[[as.character(open)]], nrow(rows))
+    list_ui <- tags$div(id = if (is.null(open)) "ov_inforce_all" else "ov_inforce_list", class = "ov-inforce-list",
+      tags$h3(class = "ov-list-h", heading),
+      if (nrow(rows) == 0L) tags$p(class = "text-muted", "None in force.") else
+        tags$div(class = "ov-pick-wrap",
+          tags$table(class = "ov-table ov-pick",
+            tags$thead(tags$tr(tags$th("Level"), tags$th("Target Area"), tags$th("County"), tags$th("Since"))),
             tags$tbody(lapply(seq_len(nrow(rows)), function(i) {
               r <- rows[i]
-              # The link goes by the area's own id (flood_area_id), never by its name.
-              tags$tr(tags$td(HTML(area_report_link(r$flood_area_id, if (is.na(r$description) || !nzchar(r$description)) r$flood_area_id else r$description))),
-                      tags$td(field_or_dash(r$river_or_sea)), tags$td(field_or_dash(r$county)),
-                      tags$td(fmt(r$time_raised)), tags$td(fmt(r$time_severity_changed)))
-            }))))
+              nm <- if (is.na(r$description) || !nzchar(r$description)) r$flood_area_id else r$description
+              tags$tr(class = paste("clickable", if (identical(picked, r$flood_area_id)) "selected"), tabindex = "0", role = "button",
+                      `aria-pressed` = tolower(as.character(identical(picked, r$flood_area_id))), onclick = pick_js(r$flood_area_id),
+                      onkeydown = sprintf("if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); %s }", pick_js(r$flood_area_id)),
+                      tags$td(tags$span(class = paste("lvl-chip", paste0("lvl-", r$severity_level)), lvl_word[[as.character(r$severity_level)]])),
+                      tags$td(tags$strong(nm)), tags$td(field_or_dash(r$county)), tags$td(class = "since", fmt(r$time_severity_changed)))
+            })))))
+    row <- inforce_pick(f, picked)
+    detail_ui <- if (!is.null(row)) {
+      nm <- if (is.na(row$description) || !nzchar(row$description)) row$flood_area_id else row$description
+      tags$div(class = "ov-detail", role = "region", `aria-label` = "Current message for the selected area",
+        tags$div(class = "ov-detail-head",
+          tags$span(class = paste("lvl-chip", paste0("lvl-", row$severity_level)), lvl_word[[as.character(row$severity_level)]]),
+          tags$strong(nm),
+          tags$button(type = "button", class = "ov-detail-close", `aria-label` = "Close the message", onclick = pick_js(""), HTML("&times;"))),
+        tags$div(class = "ov-detail-meta",
+          paste(c(if (!is.na(row$county) && nzchar(row$county)) row$county, if (!is.na(row$river_or_sea) && nzchar(row$river_or_sea)) row$river_or_sea), collapse = " - ")),
+        tags$div(class = "ov-detail-meta", sprintf("Raised %s, at this level since %s%s", fmt(row$time_raised), fmt(row$time_severity_changed),
+                                                   if (!is.null(row$time_message_changed) && !is.na(row$time_message_changed)) sprintf(", message updated %s", fmt(row$time_message_changed)) else "")),
+        tags$h3(class = "ov-detail-h", "Current message"),
+        tags$p(class = "ov-msg", inforce_message_text(row$message)),
+        tags$div(class = "ov-detail-actions", HTML(area_report_link(row$flood_area_id, "View in Target Area Summary", class = "btn btn-primary btn-sm"))))
     }
     if (inforce_is_quiet(f) && is.null(open)) {
       return(tagList(
@@ -1166,10 +1193,11 @@ server <- function(input, output, session) {
         uiOutput("ov_exposure")))
     }
     tagList(
-      tags$p(class = "app-caption", "Areas with each in force now, counted once however many constituencies they cover. Select a count to list them."),
+      tags$p(class = "app-caption", "Areas with each in force now, counted once however many constituencies they cover. Select a count to filter the list, and an area to read its message."),
       tags$div(class = "ov-grid ov-inforce", card(3L, "flood alerts"), card(2L, "flood warnings"), card(1L, "severe flood warnings")),
-      uiOutput("ov_exposure"),
-      list_ui
+      detail_ui,
+      list_ui,
+      uiOutput("ov_exposure")
     )
   })
 
@@ -1406,7 +1434,7 @@ server <- function(input, output, session) {
     "refresh_data", "show_health", "goto_constituency", "exp_pick", "nav_to",
     "rv_reviewed", "rv_sent", "rv_rejected", "demo_reset",
     "area_row_click", "download_ea_areas", "download_situation",
-    "copy_link_click", "save_view", "goto_gauge", "area_open", "area_report", "rep_pick", "areas_open_selected", "download_exp_links", "download_exp_cons", "download_exp_mail", "download_exp_areas",
+    "copy_link_click", "save_view", "goto_gauge", "area_open", "area_report", "ov_pick", "rep_pick", "areas_open_selected", "download_exp_links", "download_exp_cons", "download_exp_mail", "download_exp_areas",
     "download_areas", "download_const_exp", "download_const_brief", "download_exp_bands", "download_exp_responders", "download_area_cells", "download_area_issues",
     "download_area_brief", "download_area_sites", "download_brief_pdf", "download_briefs_csv", "download_tb", "download_ah", "download_ah_detail", "download_eh", "download_eh_areas", "download_gv",
     "econ_try_open_a", "econ_try_open_t", "econ_try_open_g", "econ_try_open_a_clear", "econ_try_open_t_clear", "econ_try_open_g_clear", "econ_try_apply",
