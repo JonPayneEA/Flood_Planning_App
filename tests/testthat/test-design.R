@@ -142,3 +142,13 @@ test_that("EA areas has an Exposure page beside its Warning history, and nothing
   planned <- paste(as.character(make_planned_tab(FALSE)), collapse = " ")
   expect_false(grepl("Exposure for EA areas", planned, fixed = TRUE))
 })
+
+test_that("LRFs and Local authorities each have Exposure and Warning history under Local exposure, and nothing is left planned for them", {
+  loc <- app_sections(FALSE, TRUE)[[2L]]
+  for (g in c("LRFs", "Local authorities")) {
+    v <- loc$views[vapply(loc$views, function(x) identical(x$group, g), NA)]
+    expect_equal(vapply(v, function(x) x$label, ""), c("Exposure", "Warning history"))
+  }
+  planned <- paste(as.character(make_planned_tab(FALSE)), collapse = " ")
+  expect_false(grepl("Warning history for LRFs", planned, fixed = TRUE))
+})

@@ -1017,6 +1017,39 @@ make_ea_area_history_tab <- function() tags$div(
   if (requireNamespace("plotly", quietly = TRUE)) plotly::plotlyOutput("eh_concurrent", height = "auto")
 )
 
+
+# History by Local Resilience Forum and by county or unitary authority (Local exposure): the same counts as EA Area history, grouped by the place each target area lies in.
+# `id` prefixes the page's inputs and outputs.
+make_history_page <- function(id, title, lead, noun, see) tags$div(
+  class = "wh-page",
+  tags$h1(class = "app-title", title),
+  tags$p(class = "app-lead", lead),
+  see_also(see),
+  uiOutput(paste0(id, "_note")),
+  tags$div(
+    class = "filter-row",
+    sliderInput(paste0(id, "_range"), "Issued between",
+                min = Sys.Date() - 3650L, max = Sys.Date(), value = c(Sys.Date() - 3650L, Sys.Date()),
+                timeFormat = "%d %b %Y", width = "420px"),
+    selectInput(paste0(id, "_kind"), "Kind", choices = c("Flood warning and alert" = "both", "Flood warning" = "flood_warning", "Flood alert" = "flood_alert"), width = "220px"),
+    textInput(paste0(id, "_search"), "Search", placeholder = noun, width = "220px"),
+    downloadButton(paste0("download_", id), "Export CSV", class = "btn-sm btn-outline-secondary")
+  ),
+  uiOutput(paste0(id, "_kpis")),
+  tags$h2(tools::toTitleCase(paste0(noun, "s"))),
+  DT::dataTableOutput(paste0(id, "_table")),
+  tags$h2(class = "sit-briefing-h", paste("Target Areas in the selected", noun)),
+  uiOutput(paste0(id, "_detail_title")),
+  DT::dataTableOutput(paste0(id, "_areas")),
+  tags$div(class = "mt-2", downloadButton(paste0("download_", id, "_areas"), "Export this table", class = "btn-sm btn-outline-secondary"))
+)
+make_lrf_history_tab <- function() make_history_page("lrfh", "LRF warning history",
+  "How many flood alerts and flood warnings have been issued in each Local Resilience Forum, and for how long. Select a row to see its Target Areas.", "forum",
+  c(`LRF exposure` = "LRF exposure", `LRF situation now` = "LRF Situation"))
+make_ctyua_history_tab <- function() make_history_page("cth", "Local authority warning history",
+  "How many flood alerts and flood warnings have been issued in each county and unitary authority, and for how long. Select a row to see its Target Areas.", "authority",
+  c(`Local authority exposure` = "Local authority exposure", `Local authority situation now` = "Local authorities"))
+
 make_warning_history_tab <- function() tags$div(
   class = "wh-page",
   tags$h1(class = "app-title", "Constituency history"),
@@ -1697,6 +1730,8 @@ ui <- function(request) {
     tabPanel("LRF exposure",           make_lrf_exposure_tab()),
     tabPanel("Local authority exposure", make_ctyua_exposure_tab()),
     tabPanel("EA area exposure",       make_ea_exposure_tab()),
+    tabPanel("LRF history",            make_lrf_history_tab()),
+    tabPanel("Local authority history", make_ctyua_history_tab()),
     tabPanel("Local authorities",      make_ctyua_tab()),
     tabPanel("Sites at risk",          make_sites_tab()),
     tabPanel("River and Tidal Levels", make_levels_tab()),

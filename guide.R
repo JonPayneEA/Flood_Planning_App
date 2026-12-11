@@ -396,6 +396,46 @@ guide_products <- function(s) {
     ),
 
     list(
+      id = "lrf-history", title = "LRF warning history", where = "LRF warning history",
+      answers = "How many flood alerts and flood warnings have been issued in each forum, and which Target Areas were behind them?",
+      tables = c("ea_warning_episodes", "lrf_boundaries", "ea_area_lrf_lookup"),
+      steps = c(
+        "The counts are the ones on the Warning history tab, grouped by the forum each Target Area lies in. An issue is one alert or warning from the time it was switched on to the time it ended. Alerts and warnings are counted separately, and Reached severe is part of the warnings.",
+        "Target Areas issued counts the areas in the forum that had at least one issue in the period. The slider, the kind and the search work as they do on Warning history.",
+        "Select a row to list its Target Areas with their own counts."
+      ),
+      read = c(
+        "A busy forum is not necessarily a high-risk one. It may have more Target Areas, so compare it with the number of areas it holds.",
+        "The People figures for the same places are on the exposure page beside this one."
+      ),
+      limits = c(
+        "A target area is counted in a forum when at least 1% of it lies inside. An area on a border counts in each forum, so the counts can add to more than the national total.",
+        "The forum boundaries are loaded by job 41. Until it has run the page says they are not available.",
+        "The history only goes back as far as the pipeline holds it."
+      )
+    ),
+
+    list(
+      id = "ctyua-history", title = "Local authority warning history", where = "Local authority warning history",
+      answers = "How many flood alerts and flood warnings have been issued in each authority, and which Target Areas were behind them?",
+      tables = c("ea_warning_episodes", "ctyua_boundaries", "ea_area_ctyua_lookup"),
+      steps = c(
+        "The counts are the ones on the Warning history tab, grouped by the authority each Target Area lies in. An issue is one alert or warning from the time it was switched on to the time it ended. Alerts and warnings are counted separately, and Reached severe is part of the warnings.",
+        "Target Areas issued counts the areas in the authority that had at least one issue in the period. The slider, the kind and the search work as they do on Warning history.",
+        "Select a row to list its Target Areas with their own counts."
+      ),
+      read = c(
+        "A busy authority is not necessarily a high-risk one. It may have more Target Areas, so compare it with the number of areas it holds.",
+        "The People figures for the same places are on the exposure page beside this one."
+      ),
+      limits = c(
+        "A target area is counted in a authority when at least 1% of it lies inside. An area on a border counts in each authority, so the counts can add to more than the national total.",
+        "The authority boundaries are loaded by job 42. Until it has run the page says they are not available.",
+        "The history only goes back as far as the pipeline holds it."
+      )
+    ),
+
+    list(
       id = "ea_area_history", title = "EA Area history", where = "EA Area history",
       answers = "How many flood alerts and flood warnings have been issued in each Environment Agency area, and which Target Areas were behind them?",
       tables = c("ea_warning_episodes", "ea_flood_warning_areas", "ea_flood_alert_areas"),

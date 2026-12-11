@@ -78,7 +78,9 @@ APP_SECTIONS <- list(
                     list(value = "Warning history", label = "Warning history", group = "Target Areas"),
                     list(value = "Frequently warned", label = "Frequently warned areas", group = "Target Areas"),
                     list(value = "LRF exposure", label = "Exposure", group = "LRFs"),
+                    list(value = "LRF history", label = "Warning history", group = "LRFs"),
                     list(value = "Local authority exposure", label = "Exposure", group = "Local authorities"),
+                    list(value = "Local authority history", label = "Warning history", group = "Local authorities"),
                     list(value = "Constituency exposure", label = "Exposure", group = "Constituencies"),
                     list(value = "Constituency history", label = "Warning history", group = "Constituencies"),
                     list(value = "EA area exposure", label = "Exposure", group = "EA areas"),
@@ -706,7 +708,6 @@ make_planned_tab <- function(demo = FALSE) tags$div(
   tags$h1(class = "app-title", "Planned"),
   tags$p(class = "app-lead", "These views are not built yet. Each waits on data the pipeline does not hold."),
   tags$ul(
-    tags$li(tags$strong("Warning history for LRFs and local authorities. "), "How often warnings were issued, and for how long, for each of them, as EA areas and constituencies have now."),
     tags$li(tags$strong("Warning issue times. "), "The history is held (see Warning history). A view of the hour and day warnings are issued is still to come."),
     tags$li(tags$strong("Forecast verification. "), "Needs observed gauge levels and a decision on the Met Office licence."),
     tags$li(tags$strong("Event playback. "), "Needs observed gauge levels and a decision on the Met Office licence."),

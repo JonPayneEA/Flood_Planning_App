@@ -1638,7 +1638,7 @@ server <- function(input, output, session) {
   # LRF Situation. Each Local Resilience Forum with what is in force inside it now and how many more target areas lie under a forecast risk polygon. The forums
   # and their link to the target areas come from job 41; until it has run the page says so.
   # ---------------------------------------------------------------------------
-  lrf_open <- reactive(input$main_tabs %in% c("LRF Situation", "LRF exposure"))
+  lrf_open <- reactive(input$main_tabs %in% c("LRF Situation", "LRF exposure", "LRF history"))
   lrf_shapes <- reactive({ req(lrf_open()); tryCatch(fetch_lrf_shapes(), error = function(e) NULL) })
   lrf_links  <- reactive({ req(lrf_open()); tryCatch(as.data.table(fetch_lrf_links()), error = function(e) NULL) })
   lrf_roll <- reactive({
@@ -1773,7 +1773,7 @@ server <- function(input, output, session) {
     roll
   }
   lrfx_roll <- build_exposure_page("lrfx", "LRF exposure", lrf_shapes, lrf_links, "forum", "41 (load LRF boundaries)", "Local Resilience Forum boundaries")
-  ctx_open <- reactive(identical(input$main_tabs, "Local authority exposure"))
+  ctx_open <- reactive(input$main_tabs %in% c("Local authority exposure", "Local authority history"))
   ctx_shapes <- reactive({ req(ctx_open()); sh <- tryCatch(fetch_ctyua_shapes(), error = function(e) NULL); if (!is.null(sh)) names(sh)[names(sh) == "ctyua_id"] <- "lrf_id"; sh })
   ctx_links  <- reactive({
     req(ctx_open()); lk <- tryCatch(as.data.table(fetch_ctyua_links()), error = function(e) NULL)
@@ -2638,7 +2638,7 @@ server <- function(input, output, session) {
   # ---- Warning history by Target Area (job 25) ------------------------------------------------------------------------------------
   # Each warning or alert area: how many times it was issued, and for how long. Read when the tab is first opened; the period, kind and search are
   # applied in R, so they cost no further query.
-  ah_open <- reactive(input$main_tabs %in% c("Warning history", "EA Area history", "Frequently warned"))
+  ah_open <- reactive(input$main_tabs %in% c("Warning history", "EA Area history", "Frequently warned", "LRF history", "Local authority history"))
   ah_rv <- reactiveVal(NULL)
   ah_loaded <- reactiveVal(FALSE)
   observe({
@@ -2896,6 +2896,104 @@ server <- function(input, output, session) {
                                                                  `Time in force (hours)` = round(total_minutes / 60, 2), `Longest (hours)` = round(longest_minutes / 60, 2),
                                                                  `Still open` = open, `Last issued` = last_issued)], file, bom = TRUE)
     })
+
+  # ---------------------------------------------------------------------------
+  # Warning history by Local Resilience Forum and by county or unitary authority. The same history as Warning history (ah_rv), summarised by the place each target area lies in
+  # (place_history_summary). An area on a border counts in each place: these are counts of issues, not people.
+  # ---------------------------------------------------------------------------
+  build_history_page <- function(id, tab, links, noun, missing_job, missing_what) {
+    out <- function(name) paste0(id, "_", name)
+    open <- reactive(identical(input$main_tabs, tab))
+    observeEvent(ah_rv(), {
+      h <- ah_rv(); if (is.null(h) || nrow(h) == 0L) return()
+      days <- as.Date(h$issued_date)
+      updateSliderInput(session, out("range"), min = min(days), max = max(days), value = c(min(days), max(days)))
+    }, ignoreNULL = TRUE)
+    summ <- reactive({
+      h <- ah_rv(); lk <- links(); req(h, lk)
+      r <- input[[out("range")]]; k <- input[[out("kind")]] %||% "both"
+      x <- if (is.null(r)) place_history_summary(h, lk, kind = k) else place_history_summary(h, lk, r[1L], r[2L], k)
+      q <- tolower(trimws(input[[out("search")]] %||% ""))
+      if (nzchar(q)) x <- x[grepl(q, tolower(ea_area), fixed = TRUE)]
+      x
+    })
+    output[[out("note")]] <- renderUI({
+      if (!open()) return(NULL)
+      if (has_gap("ea_warning_episodes")) return(tags$p(class = "text-muted", gap_text("ea_warning_episodes", tab)))
+      if (is.null(links())) return(tags$div(class = "alert alert-secondary", role = "status", tags$strong("Not available yet. "),
+                                            sprintf("The %s are not in the warehouse. Run job %s; this page fills in when it has.", missing_what, missing_job)))
+      if (is.null(ah_rv())) return(tags$p(class = "text-muted", "The history could not be loaded."))
+      tags$small(class = "text-muted d-block mb-2",
+        sprintf("A target area is counted in a %s when at least 1%% of it lies inside, so an area on a border counts in each %s and the counts can add to more than the national total. ", noun, noun),
+        "An issue is one alert or warning from the time it was switched on to the time it ended. Time in force adds up the issues that have ended. ",
+        sprintf("%ss with no issue in the period are not listed.", tools::toTitleCase(noun)))
+    })
+    output[[out("kpis")]] <- renderUI({
+      x <- tryCatch(summ(), error = function(e) NULL); req(!is.null(x))
+      n <- function(v) formatC(round(as.numeric(v)), format = "d", big.mark = ",")
+      tile <- function(big, small) tags$div(tags$b(big), tags$span(small))
+      tags$div(class = "kpi-row",
+               tile(n(nrow(x)), sprintf("%ss issued in the period", noun)),
+               tile(n(sum(x$alerts)), "flood alerts issued"), tile(n(sum(x$warnings)), "flood warnings issued"), tile(n(sum(x$severe)), "reached severe"))
+    })
+    output[[out("table")]] <- DT::renderDataTable({
+      x <- summ()
+      if (nrow(x) == 0L) return(DT::datatable(data.frame(Note = sprintf("No %s was issued in this period.", noun)), rownames = FALSE, selection = "none", options = list(dom = "t")))
+      d <- data.table(Place = htmltools::htmlEscape(sub(" Forum$", "", x$ea_area)), `Target Areas issued` = x$areas, Alerts = x$alerts, Warnings = x$warnings, `Reached severe` = x$severe,
+                      `Time in force (hours)` = round(x$total_minutes / 60, 1), `Average (hours)` = round(x$mean_minutes / 60, 1),
+                      `Longest (hours)` = round(x$longest_minutes / 60, 1), `Still open` = x$open, `Last issued` = format(x$last_issued, "%d %b %Y"))
+      setnames(d, "Place", tools::toTitleCase(noun))
+      DT::datatable(d, rownames = FALSE, selection = "single", escape = FALSE,
+                    options = list(pageLength = 15, scrollX = TRUE, dom = "tip", order = list(),
+                                   language = list(info = sprintf("Showing _START_ to _END_ of _TOTAL_ %ss", noun)))) |>
+        DT::formatRound(c("Time in force (hours)", "Average (hours)", "Longest (hours)"), digits = 1, mark = ",")
+    })
+    selected <- reactive({
+      row <- input[[out("table_rows_selected")]]; if (is.null(row)) return(NULL)
+      x <- summ(); if (row > nrow(x)) NULL else x[row]
+    })
+    area_table <- reactive({
+      sel <- selected(); req(sel); r <- input[[out("range")]]
+      place_history_areas(ah_rv(), links(), sel$ea_area, if (is.null(r)) NULL else r[1L], if (is.null(r)) NULL else r[2L], input[[out("kind")]] %||% "both")
+    })
+    output[[out("detail_title")]] <- renderUI({
+      a <- selected()
+      if (is.null(a)) return(tags$p(class = "text-muted", sprintf("Select a %s in the table to see its Target Areas.", noun)))
+      tags$p(tags$strong(a$ea_area), sprintf(": %s alert%s and %s warning%s issued across %s Target Area%s in the period.",
+             a$alerts, if (a$alerts == 1L) "" else "s", a$warnings, if (a$warnings == 1L) "" else "s", a$areas, if (a$areas == 1L) "" else "s"))
+    })
+    output[[out("areas")]] <- DT::renderDataTable({
+      req(selected()); x <- area_table()
+      if (nrow(x) == 0L) return(DT::datatable(data.frame(Note = "Nothing to list."), rownames = FALSE, selection = "none", options = list(dom = "t")))
+      d <- data.table(Area = vapply(seq_len(nrow(x)), function(i) area_open_link(x$ea_area_code[i], x$ea_area_name[i]), character(1)),
+                      Kind = ifelse(x$kind == "flood_warning", "Warning", "Alert"), Issued = x$issued, `Reached severe` = x$severe,
+                      `Time in force (hours)` = round(x$total_minutes / 60, 1), `Longest (hours)` = round(x$longest_minutes / 60, 1),
+                      `Still open` = x$open, `Last issued` = format(x$last_issued, "%d %b %Y"))
+      DT::datatable(d, rownames = FALSE, selection = "none", escape = FALSE,
+                    options = list(pageLength = 15, scrollX = TRUE, dom = "tip", order = list(), columnDefs = list(list(orderable = FALSE, targets = 0L)),
+                                   language = list(info = "Showing _START_ to _END_ of _TOTAL_ areas"))) |>
+        DT::formatRound(c("Time in force (hours)", "Longest (hours)"), digits = 1, mark = ",")
+    })
+    output[[paste0("download_", id)]] <- downloadHandler(
+      filename = function() sprintf("warning_history_by_%s_%s.csv", gsub(" ", "_", noun), format(Sys.Date(), "%Y%m%d")),
+      content = function(file) {
+        x <- tryCatch(summ(), error = function(e) data.table())
+        data.table::fwrite(if (nrow(x) == 0L) data.table() else x[, .(Place = ea_area, `Target Areas issued` = areas, Alerts = alerts, Warnings = warnings, `Reached severe` = severe,
+                                                                   `Time in force (hours)` = round(total_minutes / 60, 2), `Average (hours)` = round(mean_minutes / 60, 2),
+                                                                   `Longest (hours)` = round(longest_minutes / 60, 2), `Still open` = open, `Last issued` = last_issued)], file, bom = TRUE)
+      })
+    output[[paste0("download_", id, "_areas")]] <- downloadHandler(
+      filename = function() sprintf("%s_%s_target_areas_%s.csv", gsub(" ", "_", noun), gsub("[^A-Za-z0-9_.-]", "_", selected()$ea_area %||% "none"), format(Sys.Date(), "%Y%m%d")),
+      content = function(file) {
+        x <- tryCatch(area_table(), error = function(e) data.table())
+        data.table::fwrite(if (nrow(x) == 0L) data.table() else x[, .(Code = ea_area_code, Area = ea_area_name, Kind = kind, Issued = issued, `Reached severe` = severe,
+                                                                   `Time in force (hours)` = round(total_minutes / 60, 2), `Longest (hours)` = round(longest_minutes / 60, 2),
+                                                                   `Still open` = open, `Last issued` = last_issued)], file, bom = TRUE)
+      })
+    summ
+  }
+  lrfh_summary <- build_history_page("lrfh", "LRF history", lrf_links, "forum", "41 (load LRF boundaries)", "Local Resilience Forum boundaries")
+  cth_summary  <- build_history_page("cth", "Local authority history", ctx_links, "authority", "42 (load county and unitary authority boundaries)", "county and unitary authority boundaries")
 
   # ---------------------------------------------------------------------------
   # Constituency history tab (job 25).
