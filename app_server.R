@@ -5148,7 +5148,7 @@ server <- function(input, output, session) {
     tagList(head,
       tags$p(class = "mb-1", tags$strong(x$station), sprintf(": %s to the end of %d %s, %s.", rain_mm(last$cum), last$day, month_name, stand), mean_txt),
       tags$small(class = "text-muted d-block mb-2",
-        sprintf("Standing is among %d complete %ss at the gauge's HadUK-Grid cell (%d to %d); the mean is %s. ", ref$years[1L], month_name, ref$first_year[1L], ref$last_year[1L],
+        sprintf("Standing is among %d complete %ss at the gauge's HadUK-Grid cell (%d to %d); the mean covers %s. ", ref$years[1L], month_name, ref$first_year[1L], ref$last_year[1L],
                 if (ref$normal_years[1L] > 0L) "1991 to 2020" else "every complete year"),
         "Bands: lowest to highest year, 5% to 95% and 10% to 90%. ",
         if (!is.na(run$gap)) sprintf("The line stops before %d %s, a day with too few readings. ", run$gap, month_name) else "",
