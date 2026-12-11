@@ -15,7 +15,7 @@
 # old look.
 #
 # THE SHELL. A navy masthead (mark, name, data age, copy link, pipeline health), then a
-# service navigation of five sections, then, for a section with several views, a sub
+# service navigation of six sections, then, for a section with several views, a sub
 # navigation. The views are the same tabPanels as before: Shiny's own tab strip is hidden and the
 # links click the hidden tabs, so every observer that reads input$main_tabs, bookmarking
 # and the tests carry on unchanged. APP_SECTIONS is the one list of what sits where.
@@ -71,34 +71,34 @@ APP_SECTIONS <- list(
                     list(value = "Sites at risk",    label = "Critical sites at risk"),
                     list(value = "River and Tidal Levels", label = "River and Tidal Levels"),
                     list(value = "Target Area Summary", label = "Target Area Summary"))),
-  list(id = "areas", label = "Target Areas",
-       intro = "Who lives inside each flood warning and flood alert area, and how much of that is at risk from rivers and the sea.",
-       views = list(list(value = "Warning areas", label = "Target Areas"),
-                    list(value = "Target Area", label = "Target Area"),
-                    list(value = "Constituency exposure", label = "Constituency exposure"),
-                    list(value = "Coverage gaps", label = "Coverage gaps"))),
+  list(id = "local", label = "Local exposure",
+       intro = "Who and what is exposed to flooding, and how often warnings have been issued, by Target Area, constituency and EA area. All of it is built from the flood warning and flood alert areas.",
+       views = list(list(value = "Warning areas", label = "All Target Areas", group = "Target Areas"),
+                    list(value = "Target Area", label = "Target Area detail", group = "Target Areas"),
+                    list(value = "Warning history", label = "Warning history", group = "Target Areas"),
+                    list(value = "Frequently warned", label = "Frequently warned areas", group = "Target Areas"),
+                    list(value = "Constituency exposure", label = "Exposure", group = "Constituencies"),
+                    list(value = "Constituency history", label = "Warning history", group = "Constituencies"),
+                    list(value = "EA Area history", label = "Warning history", group = "EA areas"))),
   list(id = "observed", label = "Observed",
        intro = "What the Environment Agency's gauges are recording.",
        views = list(list(value = "Gauge value", label = "Gauge value"),
                     list(value = "Rain gauges",  label = "Rain gauges"),
                     list(value = "Hydrometrics", label = "River levels and flows"))),
-  list(id = "history", label = "History",
-       intro = "Earlier statements and past situations: how often and how long warnings were in force, and how well the forecast matched them.",
+  list(id = "record", label = "Forecast record",
+       intro = "The Flood Guidance Statement over time: earlier statements, how often each constituency was at risk, and how the forecast compared with the warnings issued.",
        views = list(list(value = "Previous forecasts", label = "Previous forecast statements"),
-                    list(value = "Event replay", label = "Event replay"),
-                    list(value = "Warning history",   label = "Warning history"),
-                    list(value = "Frequently warned", label = "Frequently warned areas"),
-                    list(value = "EA Area history", label = "EA Area history"),
-                    list(value = "Constituency history", label = "Constituency history"),
-                    list(value = "Exposure history",  label = "Exposure history"),
-                    list(value = "Warnings vs FGS",   label = "Warnings and the forecast"))),
+                    list(value = "Exposure history",  label = "Days at risk"),
+                    list(value = "Warnings vs FGS",   label = "Warnings and the forecast"),
+                    list(value = "Event replay", label = "Event replay"))),
   list(id = "exports", label = "Exports",
        intro = "Lists to take away: areas by constituency, MP contact details and the current briefing emails.",
        views = list(list(value = "Exports", label = "Exports"))),
-  list(id = "help", label = "Help",
-       intro = "How the figures are made, how fresh the data is, and what is planned.",
+  list(id = "help", label = "About the data",
+       intro = "How the figures are made, how fresh the data is, where coverage is thin, and what is planned.",
        views = list(list(value = "Guide",   label = "Guide"),
                     list(value = "Data health", label = "Data health"),
+                    list(value = "Coverage gaps", label = "Coverage gaps"),
                     list(value = "Economics research", label = "Economics research", poc = TRUE),
                     list(value = "Planned", label = "Planned"),
                     list(value = "MP audit log",  label = "MP audit log",  demo = TRUE),
@@ -497,6 +497,7 @@ table.quiet-rows tbody tr.selected td { background: #E6F0FA !important; color: v
 .ov-b-side .ov-section { margin-bottom: var(--sp-3); }
 .ov-b-side h2 { font-size: 20px; margin-bottom: var(--sp-1); }
 .ov-b-side .app-caption { margin: 0 0 var(--sp-2); font-size: 14px; }
+.see-also { font-size: 15px; color: var(--gov-secondary); margin: 0 0 var(--sp-3); }
 )---"
   p <- APP_PALETTE
   vals <- c(GOV_COLOURS, list(navy = p$navy, navy_deep = p$navy_deep, sky = p$sky, cyan = p$cyan, ice = p$ice))
@@ -693,6 +694,8 @@ make_planned_tab <- function(demo = FALSE) tags$div(
   tags$h1(class = "app-title", "Planned"),
   tags$p(class = "app-lead", "These views are not built yet. Each waits on data the pipeline does not hold."),
   tags$ul(
+    tags$li(tags$strong("Exposure for LRFs and local authorities, and for EA areas. "), "The same people-and-properties figures that constituencies and Target Areas have now, rolled up to each Local Resilience Forum, county or unitary authority and Environment Agency area."),
+    tags$li(tags$strong("Warning history for LRFs and local authorities. "), "How often warnings were issued, and for how long, for each of them, as EA areas and constituencies have now."),
     tags$li(tags$strong("Warning issue times. "), "The history is held (see Warning history). A view of the hour and day warnings are issued is still to come."),
     tags$li(tags$strong("Forecast verification. "), "Needs observed gauge levels and a decision on the Met Office licence."),
     tags$li(tags$strong("Event playback. "), "Needs observed gauge levels and a decision on the Met Office licence."),

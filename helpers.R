@@ -3400,3 +3400,7 @@ lrf_in_force_areas <- function(f, links, lrf_id, min_pct = get0("TARGET_AREA_MIN
                   since = as.POSIXct(x$time_raised, tz = "UTC"), severity = as.integer(x$severity_level), stringsAsFactors = FALSE)
   o[order(o$severity, o$area), , drop = FALSE]
 }
+
+# "See also" links under a page's lead: the same place seen through another question. `pairs` is c(label = tab value).
+see_also <- function(pairs) tags$p(class = "see-also", "See also: ",
+  lapply(seq_along(pairs), function(i) tagList(if (i > 1L) " | ", tags$a(href = "#", `data-view` = unname(pairs)[i], names(pairs)[i]))))
