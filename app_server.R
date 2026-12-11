@@ -1078,16 +1078,13 @@ server <- function(input, output, session) {
   })
 
   # Which statement the page is built on, and a notice when a newer one is still being processed.
+  # Only speaks when the constituency figures lag the newest statement. Which statement the page is built on is named in the headline block.
   output$ov_currency <- renderUI({
     cur <- current_statement()
-    if (is.null(cur)) return(NULL)
-    waiting <- identical(situation_alignment(), "behind")
+    if (is.null(cur) || !identical(situation_alignment(), "behind")) return(tags$span())
     tags$div(class = "currency-bar", role = "status",
-      tags$span(class = "currency-chip", "Current"),
-      sprintf("Flood Guidance Statement #%s, issued %s. ", cur$statement_id, fmt_statement_time(cur$issued_at, "%a %d %b %Y %H:%M")),
-      if (waiting) tags$span(class = "text-warning",
-                             sprintf("The constituency figures are still being prepared for this statement; they appear here when they are ready (the last prepared is #%s).", sit_statement_id())),
-      tags$span(class = "text-muted", " Earlier statements are under History."))
+      tags$span(class = "text-warning",
+                sprintf("The constituency figures are still being prepared for statement #%s; they appear here when they are ready (the last prepared is #%s).", cur$statement_id, sit_statement_id())))
   })
 
   output$current_statement_label <- renderUI({
@@ -1106,10 +1103,12 @@ server <- function(input, output, session) {
     colour <- if (is.na(worst)) "#dee2e6" else if (worst == 0L) APP_PALETTE$bright else RANK_HEX[worst + 1L]
     tags$div(
       class = "ov-headline", style = paste0("border-left-color:", colour, ";"),
-      tags$div(class = "ov-kicker",
-               sprintf("Flood Guidance Statement #%s, issued %s", d$stmt$statement_id, fmt_statement_time(d$stmt$issued_at, "%Y-%m-%d %H:%M"))),
+      # One compact block: the statement and its highest risk on a single line, then the headline.
+      tags$div(class = "ov-head-meta",
+        tags$span(class = "currency-chip", "Current"),
+        tags$span(class = "ov-kicker", sprintf("Flood Guidance Statement #%s, issued %s", d$stmt$statement_id, fmt_statement_time(d$stmt$issued_at, "%Y-%m-%d %H:%M"))),
+        tags$span(class = "ov-risk", "Highest forecast risk: ", if (is.na(worst)) tags$span(class = "text-muted", "not yet available") else rank_chip(worst))),
       tags$p(class = "ov-text", field_or_dash(d$stmt$headline)),
-      tags$div(class = "ov-risk", "Highest forecast risk in any constituency: ", if (is.na(worst)) tags$span(class = "text-muted", "not yet available") else rank_chip(worst)),
       if (!is.na(worst) && worst == 0L && n_active > 0L)
         tags$div(class = "ov-risk", sprintf("No forecast risk in this statement, but %d constituenc%s warning or alert in force.", n_active, if (n_active == 1L) "y has a" else "ies have a"))
     )
@@ -1193,7 +1192,7 @@ server <- function(input, output, session) {
         uiOutput("ov_exposure")))
     }
     tagList(
-      tags$p(class = "app-caption", "Areas with each in force now, counted once however many constituencies they cover. Select a count to filter the list, and an area to read its message."),
+      tags$p(class = "app-caption", "Areas counted once, however many constituencies they cover. Select a count to filter, or an area to read its message."),
       tags$div(class = "ov-grid ov-inforce", card(3L, "flood alerts"), card(2L, "flood warnings"), card(1L, "severe flood warnings")),
       detail_ui,
       list_ui,

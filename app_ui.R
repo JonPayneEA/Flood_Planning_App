@@ -1263,7 +1263,7 @@ make_exposure_tab <- function() tags$div(
 
 make_overview_tab <- function() tags$div(
   class = "ov-page",
-  tags$h1(class = "app-title", "Overview"),
+  tags$h1(class = "app-title visually-hidden", "Overview"),   # the tab already says it; kept for screen readers
   # Which statement this page is built from, and a notice if a newer one is still being processed.
   uiOutput("ov_currency"),
   uiOutput("ov_headline"),
@@ -1709,9 +1709,9 @@ ui <- function(request) {
 
     tags$main(
       id = "main-content", class = "app-container app-main",
-      # Which data the open view is built from, and how old it is. Empty for a view with no recorded source.
-      uiOutput("data_as_of"),
-      do.call(tabsetPanel, c(list(id = "main_tabs"), Filter(Negate(is.null), tabs)))
+      do.call(tabsetPanel, c(list(id = "main_tabs"), Filter(Negate(is.null), tabs))),
+      # Which data the open view is built from, and how old it is, at the foot of the page. Empty for a view with no recorded source.
+      uiOutput("data_as_of")
     ),
     app_footer()
   )
