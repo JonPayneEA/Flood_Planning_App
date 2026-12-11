@@ -562,3 +562,20 @@ test_that("Local authority exposure shares the demo areas' people between the au
     expect_match(d, r$name[1L], fixed = TRUE); expect_match(d, "In this authority", fixed = TRUE)
   })
 })
+
+test_that("EA area exposure gives each demo area's people to the one EA area that manages it, with no map", {
+  testServer(demo_srv$server, {
+    do.call(session$setInputs, demo_inputs)
+    session$setInputs(main_tabs = "EA area exposure")
+    expect_match(txt(output$eax_note), "People in flood warning areas")
+    expect_false(grepl("more than one", txt(output$eax_note), fixed = TRUE))             # nothing is shared between EA areas
+    r <- eax_roll()
+    expo <- demo_srv$fetch_area_exposure(); owners <- demo_srv$fetch_area_owners()
+    expect_equal(nrow(r), length(unique(owners$ea_area)))
+    expect_equal(sum(r$people_warning), sum(expo[kind == "flood_warning"]$people))
+    expect_equal(sum(r$areas_warning + r$areas_alert), nrow(expo))                       # every area is in exactly one EA area
+    expect_null(output$eax_map)                                                          # no boundaries, so no map
+    session$setInputs(eax_table_rows_selected = 1L)
+    expect_match(txt(output$eax_detail), r$name[1L], fixed = TRUE)
+  })
+})

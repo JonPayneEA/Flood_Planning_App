@@ -134,3 +134,11 @@ test_that("LRF exposure sits under Local exposure in its own LRFs group, with a 
   expect_equal(vapply(v, function(x) x$value, ""), "LRF exposure")
   expect_true("LRF exposure" %in% app_view_values(FALSE))
 })
+
+test_that("EA areas has an Exposure page beside its Warning history, and nothing more is listed as planned for it", {
+  loc <- app_sections(FALSE, TRUE)[[2L]]
+  v <- loc$views[vapply(loc$views, function(x) identical(x$group, "EA areas"), NA)]
+  expect_equal(vapply(v, function(x) x$value, ""), c("EA area exposure", "EA Area history"))
+  planned <- paste(as.character(make_planned_tab(FALSE)), collapse = " ")
+  expect_false(grepl("Exposure for EA areas", planned, fixed = TRUE))
+})
