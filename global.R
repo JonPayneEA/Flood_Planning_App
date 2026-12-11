@@ -164,6 +164,7 @@ TBL_LRF <- paste(CAT, SCH, "lrf_boundaries",                    sep = ".")  # Lo
 TBL_CTYUA <- paste(CAT, SCH, "ctyua_boundaries",                  sep = ".")  # County and unitary authority boundaries, England (job 42)
 TBL_EA_CTYUA_LOOKUP <- paste(CAT, SCH, "ea_area_ctyua_lookup",     sep = ".")  # each warning and alert area with the authorities it lies in and the share in each (job 42)
 TBL_EA_LRF_LOOKUP <- paste(CAT, SCH, "ea_area_lrf_lookup",       sep = ".")  # each warning and alert area with the forums it lies in and the share in each (job 41)
+TBL_RAIN_REFERENCE <- paste(CAT, SCH, "ea_rain_reference",          sep = ".")  # per rain gauge (WISKI id), month and day: the HadUK-Grid reference lines for a running monthly total (job 44)
 TBL_DATA_SOURCES <- paste(CAT, SCH, "data_sources",                 sep = ".")  # what each build of the data came from and when it finished (written by jobs 03, 04, 05, 30, 39 and 40)
 TBL_RT_REGISTER <- paste(CAT, SCH, "ea_rt_measure_register",  sep = ".")  # 09 (what each gauge measures)
 TBL_RT_MAPPED   <- paste(CAT, SCH, "ea_rt_measures_mapped",    sep = ".")  # 16 (the register with gauge names, FFFS and WISKI ids; optional)

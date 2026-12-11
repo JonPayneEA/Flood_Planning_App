@@ -216,6 +216,18 @@ test_that("the Rain gauges tab loads on first open, summarises, and takes its fi
     expect_match(txt(output$rain_chart_head), "Click gauges on the map")
     ok <- rain_raw()[stale == FALSE & placed == TRUE]$key
     click <- function(k) session$setInputs(rain_map_marker_click = list(id = k, lat = 52, lng = -1, group = "rain"))
+    expect_null(rain_month())                                                  # nothing charted, nothing to compare
+    wk <- rain_raw()[stale == FALSE & placed == TRUE & nzchar(rt_text(wiski_id))]$key
+    nw <- rain_raw()[stale == FALSE & placed == TRUE & !nzchar(rt_text(wiski_id))]$key
+    click(nw[1])
+    expect_match(txt(output$rain_month_head), "no WISKI ID", fixed = TRUE)    # no WISKI ID, no cell to compare with
+    session$setInputs(rain_clear = 1)
+    click(wk[1])
+    mo <- rain_month()
+    expect_true(nzchar(mo$wiski)); expect_gt(nrow(mo$ref), 27L); expect_gt(nrow(mo$run$line), 0L)
+    expect_match(txt(output$rain_month_head), "so far against HadUK-Grid", fixed = TRUE)
+    expect_match(txt(output$rain_month_head), "Rain days run from 09:00 to 09:00 UTC", fixed = TRUE)
+    session$setInputs(rain_clear = 2)
     click(ok[1])
     cd <- rain_chart_data()
     expect_equal(cd$rows$key, ok[1]); expect_equal(length(cd$bars), 1L); expect_gt(nrow(cd$bars[[1]]), 0L); expect_equal(cd$step, 3600L)

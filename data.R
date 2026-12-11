@@ -1396,6 +1396,38 @@ fetch_rain_gauges <- function(max_mm = 100) {
   })
 }
 
+# fetch_rain_month(): one gauge's rain by rain day (09:00 to 09:00 UTC, named by the day it starts) from the start of the month the rain day `now` falls in.
+#   Only readings on the 15-minute grid count and readings outside 0 to `cap` mm are left out, as in the gauge totals. n is how many of the day's 96 readings
+#   counted. `month_start` is a date made in R, never typed in the browser.
+fetch_rain_month <- function(measure_uri, month_start, cap = 100) {
+  u <- gsub("[^A-Za-z0-9:/._#-]", "", as.character(measure_uri)[1L])
+  cap <- min(max(suppressWarnings(as.numeric(cap)[1L]), 1, na.rm = TRUE), 1000)
+  if (!is.finite(cap)) cap <- 100
+  db_query(sprintf("
+    SELECT CAST(date_time - INTERVAL 9 HOURS AS DATE) AS day,
+           SUM(CASE WHEN value BETWEEN 0 AND %s THEN value END) AS mm,
+           COUNT(CASE WHEN value BETWEEN 0 AND %s THEN 1 END)   AS n
+    FROM %s
+    WHERE measure_uri = '%s'
+      AND date_time >= TIMESTAMP '%s 09:00:00'
+      AND minute(date_time) %% 15 = 0 AND second(date_time) = 0
+    GROUP BY CAST(date_time - INTERVAL 9 HOURS AS DATE)
+    ORDER BY day
+  ", cap, cap, TBL_RT_ALL, u, format(as.Date(month_start), "%Y-%m-%d")))
+}
+
+# fetch_rain_reference(): the HadUK-Grid reference lines for one gauge's month (job 44), one row per day of the month. wiski_id and month are made safe
+#   before they reach the SQL.
+fetch_rain_reference <- function(wiski_id, month) {
+  id <- gsub("[^A-Za-z0-9]", "", as.character(wiski_id)[1L])
+  m <- as.integer(month)[1L]
+  if (!nzchar(id) || is.na(m) || m < 1L || m > 12L) return(NULL)
+  db_query(sprintf("
+    SELECT month, day, mean, p5, p10, p90, p95, lowest, highest, years, normal_years, first_year, last_year
+    FROM %s WHERE id = '%s' AND month = %d ORDER BY day
+  ", TBL_RAIN_REFERENCE, id, m))
+}
+
 fetch_rt_readings <- function(measure_uris, days, sum_uris = character()) {
   clean <- function(x) { x <- gsub("[^A-Za-z0-9:/._#-]", "", as.character(x)); x[nzchar(x)] }
   uris <- clean(measure_uris)
@@ -1980,6 +2012,7 @@ fetch_exposure                     <- with_cache(fetch_exposure,                
 fetch_warning_history              <- with_cache(fetch_warning_history,              "warning_history", ttl = 0)
 fetch_area_history                 <- with_cache(fetch_area_history,                 "area_history", ttl = 0)
 fetch_warning_episodes             <- with_cache(fetch_warning_episodes,             "warning_episodes", ttl = min(CACHE_TTL_SECONDS, 300))
+fetch_rain_reference              <- with_cache(fetch_rain_reference,              "rain_reference", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_episodes_for_areas           <- with_cache(fetch_episodes_for_areas,           "episodes_for_areas", ttl = min(CACHE_TTL_SECONDS, 300))
 fetch_coverage_summary             <- with_cache(fetch_coverage_summary,             "cov_summary", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_coverage_warnings            <- with_cache(fetch_coverage_warnings,            "cov_warnings", ttl = max(CACHE_TTL_SECONDS, 0) * 6)

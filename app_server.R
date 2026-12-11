@@ -5106,6 +5106,84 @@ server <- function(input, output, session) {
     })
   }
 
+  # The first charted gauge's month so far against HadUK-Grid. The month comes from the gauge's live readings; the bands are the reference lines job 44 builds
+  # from HadUK-Grid at the gauge's 1 km cell, matched by WISKI id.
+  rain_month <- reactive({
+    input$rain_refresh
+    picks <- rain_picks(); r <- rain_raw()
+    if (length(picks) == 0L || is.null(r)) return(NULL)
+    row <- r[match(picks[1L], r$key)]
+    if (nrow(row) == 0L || is.na(row$key[1L])) return(NULL)
+    now <- as.POSIXct(Sys.time(), tz = "UTC")
+    month_start <- as.Date(format(rain_day_of(now), "%Y-%m-01"))
+    wiski <- rt_text(row$wiski_id[1L])
+    out <- list(station = row$station[1L], wiski = wiski, now = now, month_start = month_start, ref = NULL, daily = NULL, ref_failed = FALSE)
+    if (!nzchar(wiski)) return(out)
+    out$ref <- safe_fetch(fetch_rain_reference, wiski, as.integer(format(month_start, "%m")))
+    out$ref_failed <- is.null(out$ref)
+    out$daily <- safe_fetch(fetch_rain_month, row$measure_uri[1L], month_start, rain_cap())
+    out$run <- rain_month_running(out$daily, now)
+    out
+  })
+
+  output$rain_month_head <- renderUI({
+    x <- rain_month()
+    if (is.null(x)) return(NULL)
+    head <- tags$h2("This month so far against HadUK-Grid")
+    if (!nzchar(x$wiski)) return(tagList(head, tags$p(class = "text-muted", sprintf("%s has no WISKI ID in the telemetry mapping, so it cannot be matched to a HadUK-Grid cell. Chart a gauge that has one.", x$station))))
+    if (x$ref_failed) return(tagList(head, tags$p(class = "text-muted", sprintf("The HadUK-Grid reference lines for %s are not in the warehouse. Run job 44 after the pipeline's HadUK-Grid extract; this fills in when it has.", x$station))))
+    ref <- as.data.table(x$ref)
+    if (nrow(ref) == 0L) return(tagList(head, tags$p(class = "text-muted", sprintf("HadUK-Grid has no complete %s at the cell for %s.", format(x$month_start, "%B"), x$station))))
+    if (is.null(x$daily)) return(tagList(head, tags$p(class = "text-muted", "The month's readings could not be loaded.")))
+    run <- x$run; month_name <- format(x$month_start, "%B")
+    if (nrow(run$line) == 0L) {
+      msg <- if (!is.na(run$gap)) sprintf("%s has too few readings on %d %s to total the month: a day counts only with 95%% of its readings.", x$station, run$gap, month_name)
+             else sprintf("%s: the month has only just begun, so there is no complete day to draw yet.", x$station)
+      return(tagList(head, tags$p(class = "text-muted", msg)))
+    }
+    last <- run$line[.N]
+    ref_day <- ref[day == last$day]
+    stand <- rain_standing(last$cum, ref_day)
+    mean_txt <- if (nrow(ref_day) && !is.na(ref_day$mean)) sprintf(" The mean for the same days is %s (%s of it).", rain_mm(ref_day$mean), if (ref_day$mean > 0) sprintf("%.0f%%", 100 * last$cum / ref_day$mean) else "n/a") else ""
+    tagList(head,
+      tags$p(class = "mb-1", tags$strong(x$station), sprintf(": %s to the end of %d %s, %s.", rain_mm(last$cum), last$day, month_name, stand), mean_txt),
+      tags$small(class = "text-muted d-block mb-2",
+        sprintf("Standing is among %d complete %ss at the gauge's HadUK-Grid cell (%d to %d); the mean is %s. ", ref$years[1L], month_name, ref$first_year[1L], ref$last_year[1L],
+                if (ref$normal_years[1L] > 0L) "1991 to 2020" else "every complete year"),
+        "Bands: lowest to highest year, 5% to 95% and 10% to 90%. ",
+        if (!is.na(run$gap)) sprintf("The line stops before %d %s, a day with too few readings. ", run$gap, month_name) else "",
+        if (!is.null(run$today)) sprintf("The open circle is today's rain day so far (%d of 96 readings). ", run$today$readings) else "",
+        "Rain days run from 09:00 to 09:00 UTC. The gauge's readings are not quality controlled, and HadUK-Grid is interpolated from gauges including this one."))
+  })
+
+  if (requireNamespace("plotly", quietly = TRUE)) {
+    output$rain_month_plot <- plotly::renderPlotly({
+      x <- rain_month()
+      req(x, nzchar(x$wiski), !is.null(x$ref), !is.null(x$daily))
+      ref <- as.data.table(x$ref); req(nrow(ref) > 0L)
+      run <- x$run; req(nrow(run$line) > 0L)
+      month_name <- format(x$month_start, "%B")
+      band <- function(fig, lo, hi, fill, name) plotly::add_ribbons(fig, x = ref$day, ymin = ref[[lo]], ymax = ref[[hi]], name = name, line = list(width = 0),
+                                                                     fillcolor = fill, hoverinfo = "skip")
+      fig <- plotly::plot_ly()
+      fig <- band(fig, "lowest", "highest", "rgba(31,56,100,0.08)", "Lowest to highest")
+      fig <- band(fig, "p5", "p95", "rgba(31,56,100,0.16)", "5% to 95%")
+      fig <- band(fig, "p10", "p90", "rgba(31,56,100,0.28)", "10% to 90%")
+      fig <- plotly::add_lines(fig, x = ref$day, y = ref$mean, name = if (ref$normal_years[1L] > 0L) "1991 to 2020 mean" else "Mean", line = list(color = APP_PALETTE$navy, width = 1.5, dash = "dash"),
+                               hovertemplate = "%{y:.1f} mm mean<extra></extra>")
+      fig <- plotly::add_lines(fig, x = run$line$day, y = run$line$cum, name = x$station, line = list(color = rain_series_colour(1L), width = 2.5),
+                               hovertemplate = paste0("Day %{x}: %{y:.1f} mm so far<extra>", x$station, "</extra>"))
+      if (!is.null(run$today)) fig <- plotly::add_markers(fig, x = run$today$day, y = run$today$cum, name = "Today so far", marker = list(symbol = "circle-open", size = 9, color = rain_series_colour(1L), line = list(width = 2)),
+                                                          hovertemplate = "Day %{x} so far: %{y:.1f} mm<extra>in progress</extra>")
+      top <- max(ref$highest, run$line$cum, na.rm = TRUE)
+      app_plot_style(fig, height = 400, hovermode = "x unified", showlegend = TRUE,
+                     xaxis = app_plot_axis(sprintf("Day of %s (rain days, 09:00 to 09:00 UTC)", month_name), range = c(1, max(ref$day)), dtick = 2),
+                     yaxis = app_plot_axis("Rainfall so far (mm)", grid = TRUE, rangemode = "tozero", range = c(0, top * 1.08)),
+                     title = list(text = sprintf("%s: %s so far against HadUK-Grid", x$station, month_name), x = 0.01, xanchor = "left", font = list(size = 13, color = APP_PALETTE$navy)),
+                     margin = list(t = 50, l = 60, r = 20))
+    })
+  }
+
   # Find a gauge: fly to it, open its popup and add it to the chart, whether or not the filters would draw it.
   observeEvent(input$rain_find, {
     r <- rain_raw()
