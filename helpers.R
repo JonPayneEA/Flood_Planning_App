@@ -726,6 +726,60 @@ RAIN_STALE_COLOUR <- "#9AA5B1"
 RAIN_STALE_HOURS  <- 3
 RAIN_MAX_CHARTED  <- 6        # gauges charted beside the map at once
 RAIN_MAX_READING  <- 100     # mm in one reading; more (or below zero) is an error. The query leaves these out of the totals (data.R)
+
+# -----------------------------------------------------------------------------
+# A gauge's month so far against HadUK-Grid.
+#
+# The month's rain comes from the gauge's live readings, summed over rain days (09:00 to 09:00 UTC, named by the day they start). A day counts only with
+# 95% of its 96 readings, and the running total stops at the first day that falls short, so a gap is never read as a dry spell. The day still in progress
+# is kept apart: it is part reported by nature, not by a fault.
+# -----------------------------------------------------------------------------
+RAIN_DAY_READINGS <- 96L
+RAIN_MIN_COMPLETE <- 0.95
+
+# rain_day_of(): the rain day (a Date) a moment falls in.
+rain_day_of <- function(now) as.Date(as.POSIXct(now, tz = "UTC") - 9 * 3600)
+
+# rain_month_running(): from the daily totals (day, mm, n) for the month so far, the running total through the last complete day.
+#   $line has day (of the month) and cum; $today is the day in progress with its running total so far (NULL if none or the month has just begun);
+#   $gap is the first day with too few readings that is not the day in progress (NA if none), where the line stops.
+rain_month_running <- function(daily, now) {
+  today <- rain_day_of(now)
+  month_start <- as.Date(format(today, "%Y-%m-01"))
+  none <- list(line = data.table(day = integer(), cum = numeric()), today = NULL, gap = NA_integer_, month_start = month_start, today_day = as.integer(format(today, "%d")))
+  if (is.null(daily) || nrow(daily) == 0L) return(none)
+  d <- data.table::as.data.table(daily)[, .(day = as.Date(day), mm = as.numeric(mm), n = as.integer(n))]
+  d <- d[day >= month_start & day <= today]
+  n_today <- as.integer(format(today, "%d"))
+  all_days <- data.table(day = seq(month_start, today, by = "day"))
+  d <- merge(all_days, d, by = "day", all.x = TRUE)
+  d[is.na(n), n := 0L]
+  d[, dom := as.integer(format(day, "%d"))]
+  d[, complete := n >= RAIN_MIN_COMPLETE * RAIN_DAY_READINGS]
+  d[is.na(mm), mm := 0]
+  past <- d[dom < n_today]
+  bad <- which(!past$complete)
+  gap <- if (length(bad)) past$dom[bad[1L]] else NA_integer_
+  keep <- if (length(bad)) past[seq_len(bad[1L] - 1L)] else past
+  line <- data.table(day = keep$dom, cum = cumsum(keep$mm))
+  td <- d[dom == n_today]
+  today_row <- if (nrow(td) && is.na(gap) && td$n[1L] > 0L) data.table(day = n_today, cum = (if (nrow(line)) max(line$cum) else 0) + td$mm[1L], readings = td$n[1L]) else NULL
+  list(line = line, today = today_row, gap = gap, month_start = month_start, today_day = n_today)
+}
+
+# rain_standing(): where a running total stands against the reference lines for the same day, in the pipeline's words.
+rain_standing <- function(total, ref) {
+  if (is.null(total) || length(total) == 0L || is.na(total) || is.null(ref) || nrow(ref) == 0L) return("not compared")
+  r <- ref[1L]
+  if (!is.na(r$lowest) && total < r$lowest) return("lowest on record")
+  if (!is.na(r$highest) && total > r$highest) return("highest on record")
+  if (!is.na(r$p5) && total < r$p5) return("below the 5% line")
+  if (!is.na(r$p10) && total < r$p10) return("below the 10% line")
+  if (!is.na(r$p95) && total > r$p95) return("above the 95% line")
+  if (!is.na(r$p90) && total > r$p90) return("above the 90% line")
+  "within the normal range"
+}
+
 # A window total above this is not believed: no UK gauge has recorded more than about 280 mm in a day or 100 mm in an hour.
 RAIN_SUSPECT_TOTALS <- c(mm_1h = 80, mm_12h = 200, mm_24h = 300)
 

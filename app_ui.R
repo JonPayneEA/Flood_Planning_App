@@ -1230,6 +1230,11 @@ make_rain_tab <- function() tags$div(
       else tags$p(class = "text-muted", "The plotly package is not installed on this server, so the chart cannot be drawn.")
     )
   ),
+  tags$div(
+    class = "rain-month mt-4",
+    uiOutput("rain_month_head"),
+    if (requireNamespace("plotly", quietly = TRUE)) plotly::plotlyOutput("rain_month_plot", height = "auto")
+  ),
   tags$details(
     class = "app-details",
     tags$summary("About these readings"),

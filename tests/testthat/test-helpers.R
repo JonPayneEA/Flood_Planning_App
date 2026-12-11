@@ -2139,3 +2139,36 @@ test_that("place_history_summary counts an area's issues in every place it lies 
   expect_equal(sort(a$ea_area_code), c("A1", "A2"))
   expect_equal(nrow(place_history_areas(h, links, "Two", kind = "flood_warning")), 1L)
 })
+
+
+test_that("a rain day belongs to the 09:00 it starts at", {
+  expect_equal(rain_day_of(as.POSIXct("2026-10-05 08:59", tz = "UTC")), as.Date("2026-10-04"))
+  expect_equal(rain_day_of(as.POSIXct("2026-10-05 09:00", tz = "UTC")), as.Date("2026-10-05"))
+  expect_equal(rain_day_of(as.POSIXct("2026-11-01 03:00", tz = "UTC")), as.Date("2026-10-31"))   # the small hours still belong to October
+})
+
+test_that("the month's running total counts complete days, stops at a gap and keeps today apart", {
+  now <- as.POSIXct("2026-10-05 15:00", tz = "UTC")                                  # the 5 October rain day, part way
+  daily <- data.table::data.table(day = as.Date(c("2026-10-01", "2026-10-02", "2026-10-03", "2026-10-04", "2026-10-05")),
+                                  mm = c(1, 2, 3, 4, 1.5), n = c(96L, 96L, 96L, 96L, 24L))
+  r <- rain_month_running(daily, now)
+  expect_equal(r$line$day, 1:4); expect_equal(r$line$cum, c(1, 3, 6, 10))
+  expect_equal(r$today$cum, 11.5); expect_equal(r$today$readings, 24L)               # today's partial rain is kept apart, not dropped as a fault
+  expect_true(is.na(r$gap))
+  gappy <- copy(daily)[3L, n := 40L]                                               # 3 October has too few readings: the line ends at 2 October
+  g <- rain_month_running(gappy, now)
+  expect_equal(g$line$day, 1:2); expect_equal(g$gap, 3L); expect_null(g$today)
+  missing_day <- daily[-2L]                                                        # no row at all for 2 October is a gap, not a dry day
+  expect_equal(rain_month_running(missing_day, now)$gap, 2L)
+  expect_equal(nrow(rain_month_running(NULL, now)$line), 0L)
+  expect_equal(nrow(rain_month_running(daily, as.POSIXct("2026-10-01 12:00", tz = "UTC"))$line), 0L)   # the first rain day has no complete day behind it
+})
+
+test_that("a running total is placed against the reference lines in the pipeline's words", {
+  ref <- data.table::data.table(lowest = 5, p5 = 10, p10 = 15, mean = 30, p90 = 45, p95 = 50, highest = 80)
+  expect_equal(rain_standing(30, ref), "within the normal range")
+  expect_equal(rain_standing(3, ref), "lowest on record"); expect_equal(rain_standing(90, ref), "highest on record")
+  expect_equal(rain_standing(8, ref), "below the 5% line"); expect_equal(rain_standing(12, ref), "below the 10% line")
+  expect_equal(rain_standing(47, ref), "above the 90% line"); expect_equal(rain_standing(60, ref), "above the 95% line")
+  expect_equal(rain_standing(NA_real_, ref), "not compared"); expect_equal(rain_standing(30, NULL), "not compared")
+})
