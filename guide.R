@@ -836,6 +836,26 @@ guide_products <- function(s) {
     )
     ,
     list(
+      id = "ctyua-exposure", title = "Local authority exposure", where = "Local authority exposure",
+      answers = "How many people live inside the flood warning areas and flood alert areas of each county and unitary authority, and how many of them are at risk from rivers and the sea?",
+      tables = c("ea_area_exposure", "ctyua_boundaries", "ea_area_ctyua_lookup"),
+      steps = c(
+        "The cards give the national totals: people inside flood warning areas, how many of them are in a High or Medium band for rivers and the sea, and the same for flood alert areas.",
+        "The map shades each authority by the people in a High or Medium band inside its flood warning and flood alert areas. Click an authority for its figures.",
+        "The table gives each authority's areas and people for flood warning areas and flood alert areas apart, ordered by the High or Medium people in flood warning areas. Select an authority to list its areas, how much of each lies in the authority, and the people that gives the authority."
+      ),
+      read = c(
+        "Read a large High or Medium figure as a place with many people to reach if the area is warned, not as a count of people who will be flooded.",
+        "Flood warning areas and flood alert areas overlap, so the two sets of figures are never added together."
+      ),
+      limits = c(
+        "An area that lies in more than one authority gives each a share of its people, in proportion to the share of the area inside it. This assumes people are spread evenly over the area, which they are not, so an authority's figure on a border is an estimate.",
+        "Rivers and the sea only. Surface water and groundwater are not in these counts.",
+        "The people figures come from job 35 and the authority boundaries from job 42. Until both have run the page says what is missing."
+      )
+    )
+    ,
+    list(
       id = "frequently-warned", title = "Frequently warned areas", where = "Frequently warned",
       answers = "Where do flood warnings and alerts keep being issued?",
       tables = c("ea_warning_episodes", "ea_flood_warning_areas", "ea_flood_alert_areas", "flood_warnings_current"),

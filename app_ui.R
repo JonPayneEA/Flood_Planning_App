@@ -907,16 +907,24 @@ make_lrf_tab <- function() tags$div(
 # -----------------------------------------------------------------------------
 # LRF exposure (Local exposure). People inside the flood warning and flood alert areas of each Local Resilience Forum, from the same area figures as Target Areas.
 # -----------------------------------------------------------------------------
-make_lrf_exposure_tab <- function() tags$div(
-  class = "lrf-page",
-  tags$h1(class = "app-title", "LRF exposure"),
-  tags$p(class = "app-lead", "People inside the flood warning areas and flood alert areas of each Local Resilience Forum (LRF), and how many of them are in a High or Medium band for flooding from rivers and the sea."),
-  see_also(c(`LRF situation now` = "LRF Situation")),
-  uiOutput("lrfx_note"),
+# The page for one kind of place: `id` prefixes its outputs (lrfx_note, lrfx_map, ...).
+make_exposure_page <- function(id, title, lead, see) tags$div(
+  class = "lrf-page expo-page",
+  tags$h1(class = "app-title", title),
+  tags$p(class = "app-lead", lead),
+  see_also(see),
+  uiOutput(paste0(id, "_note")),
+  checkboxInput(paste0(id, "_flagged"), "Only show places with something in force or under the forecast", FALSE),
   tags$div(class = "map-split",
-    tags$div(class = "map-split-map", leaflet::leafletOutput("lrfx_map", height = "560px")),
-    tags$div(class = "map-split-side", DT::dataTableOutput("lrfx_table"), uiOutput("lrfx_detail")))
+    tags$div(class = "map-split-map", leaflet::leafletOutput(paste0(id, "_map"), height = "560px")),
+    tags$div(class = "map-split-side", DT::dataTableOutput(paste0(id, "_table")), uiOutput(paste0(id, "_detail"))))
 )
+make_lrf_exposure_tab <- function() make_exposure_page("lrfx", "LRF exposure",
+  "People inside the flood warning areas and flood alert areas of each Local Resilience Forum (LRF), and how many of them are in a High or Medium band for flooding from rivers and the sea.",
+  c(`LRF situation now` = "LRF Situation"))
+make_ctyua_exposure_tab <- function() make_exposure_page("ctx", "Local authority exposure",
+  "People inside the flood warning areas and flood alert areas of each county and unitary authority in England, and how many of them are in a High or Medium band for flooding from rivers and the sea.",
+  c(`Local authority situation now` = "Local authorities"))
 
 
 
@@ -1683,6 +1691,7 @@ ui <- function(request) {
     tabPanel("Event replay",           make_replay_tab()),
     tabPanel("LRF Situation",          make_lrf_tab()),
     tabPanel("LRF exposure",           make_lrf_exposure_tab()),
+    tabPanel("Local authority exposure", make_ctyua_exposure_tab()),
     tabPanel("Local authorities",      make_ctyua_tab()),
     tabPanel("Sites at risk",          make_sites_tab()),
     tabPanel("River and Tidal Levels", make_levels_tab()),
