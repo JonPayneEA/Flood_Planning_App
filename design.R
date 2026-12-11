@@ -479,6 +479,24 @@ table.quiet-rows tbody tr.selected td { background: #E6F0FA !important; color: v
 [data-theme="dark"] .ov-layers, [data-theme="dark"] .ov-detail { background: #142238; border-color: #4A5766; }
 [data-theme="dark"] .ov-pick tbody tr.selected td { background: #1B2D45; }
 [data-theme="dark"] .ov-pick tbody tr.clickable:hover td { background: #1B2D45; }
+.ov-headline { padding: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-3); border-left-width: 6px; }
+.ov-headline .ov-head-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--sp-4); }
+.ov-headline .ov-head-meta .ov-kicker { font-size: 13px; }
+.ov-headline .ov-head-meta .ov-risk { font-size: 14px; }
+.ov-headline .ov-text { font-size: 18px; line-height: 1.3; margin: 2px 0 0; }
+.data-as-of { margin: var(--sp-6) 0 var(--sp-3); padding-top: var(--sp-3); border-top: 1px solid var(--gov-border); }
+.ov-page .alert.ov-rfg { padding: var(--sp-2) var(--sp-3); margin: 0 0 var(--sp-3); font-size: 15px; }
+.ov-page .currency-bar { margin: 0 0 var(--sp-2); }
+.ov-headline .currency-chip { margin-right: 0; }
+.ov-b-map .p-3 { padding: 0 !important; }
+.ov-b-map .p-3 > .mb-3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-3); margin-bottom: var(--sp-2) !important; }
+.ov-b-map .p-3 > .mb-3 h5 { margin: 0; font-size: 16px; }
+.ov-b-map .leaflet-container { height: clamp(420px, 68vh, 640px) !important; }
+.ov-layers { margin-bottom: var(--sp-2); }
+.ov-b { gap: var(--sp-4); margin-bottom: var(--sp-3); }
+.ov-b-side .ov-section { margin-bottom: var(--sp-3); }
+.ov-b-side h2 { font-size: 20px; margin-bottom: var(--sp-1); }
+.ov-b-side .app-caption { margin: 0 0 var(--sp-2); font-size: 14px; }
 )---"
   p <- APP_PALETTE
   vals <- c(GOV_COLOURS, list(navy = p$navy, navy_deep = p$navy_deep, sky = p$sky, cyan = p$cyan, ice = p$ice))

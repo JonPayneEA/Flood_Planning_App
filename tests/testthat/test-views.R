@@ -770,7 +770,7 @@ test_that("the Current Situation pages are built on the newest imported statemen
     expect_equal(situation_alignment(), "same")
     expect_equal(unique(ov_data()$sit$fgs_statement_id), 7L)
     expect_equal(as.integer(filters()$statement_id), 7L)                   # the map
-    expect_match(html_of(output$ov_currency), "Flood Guidance Statement #7")
+    expect_match(html_of(output$ov_headline), "Flood Guidance Statement #7")
     expect_match(html_of(output$ov_headline), "#7")
     expect_false(grepl("still being prepared", html_of(output$ov_currency)))
     expect_match(output$data_asof$html, "Statement #7")                   # the masthead names the current statement

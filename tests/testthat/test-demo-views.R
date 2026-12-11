@@ -38,8 +38,8 @@ test_that("the Overview summarises the current statement from the demo data", {
     h <- txt(output$ov_headline)
     expect_match(h, "Flood Guidance Statement #4812")
     expect_match(h, "Highest forecast risk")
-    expect_match(txt(output$ov_currency), "Current")                          # the page says which statement it is built on
-    expect_match(txt(output$ov_currency), "#4812")
+    expect_match(txt(output$ov_headline), "Current")                          # the page says which statement it is built on
+    expect_match(txt(output$ov_headline), "#4812")
     o <- txt(output$ov_outlook)
     expect_equal(lengths(regmatches(o, gregexpr('class="ov-day"', o))), 5L)
     f <- txt(output$ov_inforce)
@@ -300,7 +300,7 @@ test_that("Previous forecast statements: an earlier statement is rebuilt, flagge
     expect_equal(txt(output$ov_headline), head_before)
     expect_equal(unique(situation_clean()$fgs_statement_id), 4812L)
     expect_equal(as.integer(filters()$statement_id), 4812L)
-    expect_false(grepl("4808", txt(output$ov_currency)))
+    expect_false(grepl("4808", txt(output$ov_headline)))
   })
   expect_equal(demo_srv$warehouse_calls, 0L)
 })
