@@ -574,7 +574,7 @@ test_that("EA area exposure gives each demo area's people to the one EA area tha
     expect_equal(nrow(r), length(unique(owners$ea_area)))
     expect_equal(sum(r$people_warning), sum(expo[kind == "flood_warning"]$people))
     expect_equal(sum(r$areas_warning + r$areas_alert), nrow(expo))                       # every area is in exactly one EA area
-    expect_null(output$eax_map)                                                          # no boundaries, so no map
+    expect_error(output$eax_map, "hasn't been defined")                                 # no boundaries, so no map output exists
     session$setInputs(eax_table_rows_selected = 1L)
     expect_match(txt(output$eax_detail), r$name[1L], fixed = TRUE)
   })
