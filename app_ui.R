@@ -779,6 +779,7 @@ make_situation_tab <- function() tags$div(
   class = "sit-page",
   tags$h1(class = "app-title", "Constituency Situation"),
   tags$p(class = "app-lead", "Each constituency's forecast risk, the warnings in force and its MP briefing, for the latest statement. Select a row for the briefing."),
+  see_also(c(`Exposure to flooding` = "Constituency exposure", `Warning history` = "Constituency history", `Days at risk` = "Exposure history")),
   uiOutput("situation_note"),
   uiOutput("situation_kpis"),
   tags$div(
@@ -993,6 +994,7 @@ make_warning_history_tab <- function() tags$div(
   class = "wh-page",
   tags$h1(class = "app-title", "Constituency history"),
   tags$p(class = "app-lead", "How many flood alerts and flood warnings have been issued for areas in each constituency. Select a row to see each area."),
+  see_also(c(`Constituency situation now` = "Constituency situation", `Exposure to flooding` = "Constituency exposure", `Days at risk` = "Exposure history")),
   uiOutput("wh_note"),
   tags$div(
     class = "filter-row",
@@ -1226,7 +1228,7 @@ make_hydrometrics_tab <- function() tags$div(
 
 make_exposure_tab <- function() tags$div(
   class = "exp-page",
-  tags$h1(class = "app-title", "Exposure history"),
+  tags$h1(class = "app-title", "Days at risk"),
   tags$p(class = "app-lead", "The constituencies with most days at or above a chosen forecast risk over the last 12 months, by month."),
   fluidRow(
     column(3, selectInput("exp_source", "Flood source",
@@ -1487,6 +1489,7 @@ make_const_exposure_tab <- function() tags$div(
   class = "areas-page",
   tags$h1(class = "app-title", "Constituency exposure"),
   tags$p(class = "app-lead", "People in each constituency who are in a High or Medium band for flooding from rivers and the sea, and how many of them no flood warning area or flood alert area covers."),
+  see_also(c(`Constituency situation now` = "Constituency situation", `Warning history` = "Constituency history", `Days at risk` = "Exposure history")),
   uiOutput("const_exp_note"),
   tags$div(
     class = "filter-row",

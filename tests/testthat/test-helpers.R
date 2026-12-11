@@ -1910,7 +1910,7 @@ test_that("saved view names are cleaned, and a tab's value maps to its navigatio
   expect_equal(clean_view_name("  Storm   review \n", "Overview"), "Storm review")
   expect_equal(clean_view_name("", "Event replay"), "Event replay"); expect_equal(clean_view_name(NULL, "Overview"), "Overview")
   expect_equal(nchar(clean_view_name(strrep("a", 200), "x")), 60L)
-  expect_equal(view_title("Warning areas"), "Target Areas"); expect_equal(view_title("Event replay"), "Event replay")
+  expect_equal(view_title("Warning areas"), "All Target Areas"); expect_equal(view_title("Event replay"), "Event replay")
   expect_equal(view_title("Not a tab"), "Not a tab"); expect_equal(view_title(NULL), "Overview")
 })
 

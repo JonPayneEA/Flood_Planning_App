@@ -89,7 +89,7 @@ test_that("the navigation puts the current situation first, in the agreed order,
                c("Overview", "My watchlist", "Rapid Flood Guidance", "Constituency Situation", "Compare constituencies", "LRF Situation", "Local authorities", "Critical sites at risk", "River and Tidal Levels", "Target Area Summary"))
   expect_false(any(vapply(secs, function(s) identical(s$label, "Constituencies and briefings"), logical(1))))   # no longer a main item
   expect_false("Now" %in% vapply(secs, function(s) s$label, ""))
-  hist <- secs[[which(vapply(secs, function(s) s$id, "") == "history")]]
+  hist <- secs[[which(vapply(secs, function(s) s$id, "") == "record")]]
   expect_true("Previous forecasts" %in% vapply(hist$views, function(v) v$value, ""))
   expect_false("Previous forecasts" %in% vapply(secs[[1L]]$views, function(v) v$value, ""))   # earlier statements are not in the current section
   expect_false("FGS Interrogator" %in% app_view_values(TRUE)); expect_false("Gauges near thresholds" %in% app_view_values(TRUE))
@@ -104,4 +104,26 @@ test_that("the masthead carries the NFWS logo with a text alternative", {
   css <- paste(readLines(file.path(app_root, "design.R"), warn = FALSE), collapse = "\n")
   expect_match(css, ".masthead-brand .nfws-logo", fixed = TRUE)
   expect_match(css, "max-width: 40.0525em) { .masthead-brand .nfws-logo", fixed = TRUE)   # smaller on a narrow screen
+})
+
+test_that("Local exposure groups the target-area views by geography, and the forecast views sit in Forecast record", {
+  secs <- app_sections(FALSE, TRUE)
+  expect_equal(vapply(secs, function(s) s$label, ""), c("Current Situation", "Local exposure", "Observed", "Forecast record", "Exports", "About the data"))
+  loc <- secs[[2L]]
+  groups <- unique(vapply(loc$views, function(v) v$group, ""))
+  expect_equal(groups, c("Target Areas", "Constituencies", "EA areas"))
+  expect_equal(vapply(loc$views[vapply(loc$views, function(v) identical(v$group, "Constituencies"), NA)], function(v) v$value, ""),
+               c("Constituency exposure", "Constituency history"))
+  rec <- vapply(secs[[4L]]$views, function(v) v$label, "")
+  expect_true("Days at risk" %in% rec)                                   # the forecast view no longer shares a name with the exposure pages
+  expect_false(any(vapply(secs, function(s) any(vapply(s$views, function(v) identical(v$label, "Exposure history"), NA)), NA)))
+  about <- vapply(secs[[6L]]$views, function(v) v$value, "")
+  expect_true("Coverage gaps" %in% about)                                # a data-quality view, not an exposure one
+  expect_false("Coverage gaps" %in% vapply(loc$views, function(v) v$value, ""))
+})
+
+test_that("see_also links name the tab to open", {
+  h <- as.character(see_also(c(`Warning history` = "Constituency history", `Days at risk` = "Exposure history")))
+  expect_match(h, "data-view=\"Constituency history\"", fixed = TRUE)
+  expect_match(h, "Days at risk", fixed = TRUE)
 })

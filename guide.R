@@ -353,7 +353,7 @@ guide_products <- function(s) {
     ),
 
     list(
-      id = "exposure", title = "Exposure history", where = "Exposure history",
+      id = "exposure", title = "Days at risk", where = "Exposure history",
       answers = "Which constituencies are repeatedly forecast at risk, and is this winter unusual?",
       tables = c("fgs_constituency_exposure"),
       steps = c(
