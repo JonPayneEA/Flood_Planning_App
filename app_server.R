@@ -55,6 +55,10 @@ server <- function(input, output, session) {
     session$userData$demo_problem  <- isTRUE(isolate(input$demo_problem))
   }
 
+  # Results cached by an earlier session are only as fresh as the data they were built on. Check the signature before this session reads any of them.
+  # Off with auto-refresh: FGS_AUTO_REFRESH_SECONDS=0 means no signature queries at all, and the cache lifetime alone bounds its age.
+  if (!DEMO_MODE && AUTO_REFRESH_SECONDS > 0) cache_validate()
+
   recent_rv <- reactiveVal(data.table())
 
   # The Met Office named storms, read once per session. A failure leaves the page working without the picker.
@@ -1377,6 +1381,7 @@ server <- function(input, output, session) {
       if (is.null(sig) || is.na(sig)) return()
       old <- isolate(last_signature())
       last_signature(sig)
+      cache_set_signature(sig)
       if (!is.null(old) && !identical(old, sig)) {
         cache_clear()
         reset_gaps()

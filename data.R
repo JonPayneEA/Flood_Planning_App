@@ -1899,6 +1899,42 @@ with_cache <- function(fn, name, ttl = CACHE_TTL_SECONDS, group = NULL) {
   }
 }
 
+# The data signature the cache was built on. A session that starts compares it with the warehouse's own, so a cached result is never older than the data,
+# however long the lifetime. The auto-refresh check only runs while a session is open, so without this a quiet spell would leave stale results to be served.
+.fgs_cache_sig <- new.env(parent = emptyenv())
+
+cache_set_signature <- function(sig) { if (!is.null(sig) && !is.na(sig)) assign("sig", sig, envir = .fgs_cache_sig); invisible(sig) }
+
+# TRUE when the cache was cleared because the data had moved on. A failed or missing signature leaves the cache as it is.
+cache_validate <- function() {
+  sig <- tryCatch(fetch_data_signature(), error = function(e) NA_character_)
+  if (length(sig) != 1L || is.na(sig)) return(FALSE)
+  old <- if (exists("sig", envir = .fgs_cache_sig, inherits = FALSE)) get("sig", envir = .fgs_cache_sig) else NULL
+  cache_set_signature(sig)
+  if (!is.null(old) && !identical(old, sig)) { cache_clear(); return(TRUE) }
+  FALSE
+}
+
+# Read the Overview's queries for the newest statement, day 1, so the first visitor finds them cached. Every step is guarded: a table that is missing or a
+# warehouse that is slow must not stop the app. Returns the number of queries that succeeded.
+warm_cache <- function() {
+  ok <- 0L
+  step <- function(expr) { r <- tryCatch({ force(expr); TRUE }, error = function(e) FALSE); if (r) ok <<- ok + 1L; r }
+  cache_set_signature(tryCatch(fetch_data_signature(), error = function(e) NA_character_))
+  st <- tryCatch(as.data.table(fetch_recent_statements(1L)), error = function(e) NULL)
+  step(fetch_situation())
+  step(fetch_warnings_in_force())
+  if (!is.null(st) && nrow(st) > 0L) {
+    id <- as.integer(st$statement_id[1L])
+    step(fetch_risk_polygons(id, 1L))
+    step(fetch_ea_areas_for_statement(id, 1L))
+    step(fetch_constituencies_for_statement(id, 1L))
+    step(fetch_summary_counts(id, 1L))
+    step(fetch_constituency_geometry(id, 1L))
+  }
+  ok
+}
+
 # Statement-scoped queries and reference lookups. Not cached: the statement
 # list, the health table and the signature, which must always be fresh.
 fetch_risk_polygons                <- with_cache(fetch_risk_polygons,                "risk_polygons", group = "geometry")

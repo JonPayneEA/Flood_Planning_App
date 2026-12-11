@@ -143,3 +143,43 @@ test_that("the live cache is off when the cache is off", {
   d$fetch_warnings_in_force(); d$fetch_warnings_in_force()
   expect_equal(length(d$captured), 2L)
 })
+
+test_that("a session start clears the cache when the data signature has moved on, and not otherwise", {
+  d <- load_data_layer(); d$cache_clear()
+  ctr <- make_counter()
+  f <- d$with_cache(ctr$fn, "t", ttl = 60)
+  sig <- "a"; d$fetch_data_signature <- function() sig
+  expect_false(d$cache_validate())          # first sight of a signature: nothing to compare
+  f(1); f(1); expect_equal(ctr$calls(), 1L)
+  expect_false(d$cache_validate())          # unchanged: the cache stays
+  f(1); expect_equal(ctr$calls(), 1L)
+  sig <- "b"
+  expect_true(d$cache_validate())           # the data moved on: cleared
+  f(1); expect_equal(ctr$calls(), 2L)
+})
+
+test_that("a missing signature leaves the cache alone", {
+  d <- load_data_layer(); d$cache_clear()
+  ctr <- make_counter()
+  f <- d$with_cache(ctr$fn, "t", ttl = 60)
+  d$fetch_data_signature <- function() "a"; d$cache_validate(); f(1)
+  d$fetch_data_signature <- function() stop("warehouse down")
+  expect_false(d$cache_validate())
+  d$fetch_data_signature <- function() NA_character_
+  expect_false(d$cache_validate())
+  f(1); expect_equal(ctr$calls(), 1L)
+})
+
+test_that("warm_cache survives failing queries and counts the ones that worked", {
+  d <- load_data_layer(); d$cache_clear()
+  d$fetch_data_signature <- function() "a"
+  d$fetch_recent_statements <- function(n) data.table(statement_id = 7L)
+  d$fetch_situation <- function() data.table(x = 1)
+  d$fetch_warnings_in_force <- function() stop("table missing")
+  seen <- character()
+  for (nm in c("fetch_risk_polygons", "fetch_ea_areas_for_statement", "fetch_constituencies_for_statement", "fetch_summary_counts", "fetch_constituency_geometry"))
+    local({ n <- nm; d[[n]] <- function(id, day) { seen <<- c(seen, sprintf("%s:%d:%d", n, id, day)); data.table(x = 1) } })
+  expect_equal(d$warm_cache(), 6L)          # situation plus the five statement queries; the in-force read failed
+  expect_length(seen, 5L)
+  expect_true(all(grepl(":7:1$", seen)))
+})
