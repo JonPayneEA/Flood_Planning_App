@@ -41,4 +41,14 @@ source("app_server.R", local = TRUE)
 shiny::enableBookmarking("server")
 shiny::shinyOptions(bookmarkStore = "server")
 
+# Warm the cache once the process is ready, so the first visitor does not wait for the Overview queries. later runs it when the event loop is idle, after the app
+# has started listening. Off in demo mode (nothing to read) and with FGS_WARM_CACHE=0.
+if (!DEMO_MODE && WARM_CACHE && requireNamespace("later", quietly = TRUE)) {
+  later::later(function() {
+    t0 <- Sys.time()
+    n <- tryCatch(warm_cache(), error = function(e) 0L)
+    message(sprintf("[%s] Cache warm-up read %d queries in %.0f s", format(Sys.time(), "%H:%M:%S"), n, as.numeric(difftime(Sys.time(), t0, units = "secs"))))
+  }, delay = 2)
+}
+
 shinyApp(ui = ui, server = server, enableBookmarking = "server")

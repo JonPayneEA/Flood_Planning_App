@@ -222,7 +222,11 @@ if (!GEOMETRY_SOURCE %in% c("risk_areas", "aoc")) {
 #   FGS_CONTACT_MIN_PCT       Coverage a polygon needs to count (default 0.01).
 #   FGS_QUERY_RETRIES         Retries after a network failure (default 2, max 5).
 #   FGS_CACHE_SECONDS         How long query results are reused across
-#                             sessions. Default 600. 0 turns the cache off.
+#                             sessions. Default 900 (the pipeline publishes about
+#                             every 15 minutes). 0 turns the cache off.
+#   FGS_WARM_CACHE            1 (default) reads the newest statement's Overview
+#                             queries once when the app starts, so the first visitor
+#                             does not wait for them. 0 turns it off.
 #   FGS_LIVE_CACHE_SECONDS    How long the live reads (the situation, the areas in
 #                             force and the pipeline health) are shared across
 #                             sessions. Default 60. 0 reads them every time. Never
@@ -280,7 +284,8 @@ if (AUTO_REFRESH_SECONDS > 0 && AUTO_REFRESH_SECONDS < 30) {
   stop("FGS_AUTO_REFRESH_SECONDS must be 0 (off) or at least 30.")
 }
 STALE_HOURS       <- env_number("FGS_STALE_HOURS", 3, min = 0.1)
-CACHE_TTL_SECONDS <- env_number("FGS_CACHE_SECONDS", 600)
+CACHE_TTL_SECONDS <- env_number("FGS_CACHE_SECONDS", 900)
+WARM_CACHE        <- env_number("FGS_WARM_CACHE", 1) > 0
 # The live reads change when a feed polls, so one minute is fresh enough, and every open
 # session asks for them every AUTO_REFRESH_SECONDS. Sharing the answer turns ten sessions
 # into one warehouse call a minute.
