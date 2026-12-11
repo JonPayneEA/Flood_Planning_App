@@ -1342,6 +1342,10 @@ fetch_area_history <- function() demo_memo("area_history", demo_with_seed(616, {
 
 fetch_area_owners <- function() { a <- demo_ea_areas()$table; data.table(area_id = a$ea_area_code, ea_area = a$ea_area) }
 
+fetch_episodes_for_areas <- function(codes) {
+  if (length(codes) == 0L) return(NULL)
+  rbindlist(lapply(unique(codes), fetch_area_episodes), fill = TRUE)
+}
 fetch_ea_area_episodes <- function(ea_area) {
   a <- demo_ea_areas()$table
   ids <- a$ea_area_code[a$ea_area == ea_area]

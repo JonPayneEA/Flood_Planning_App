@@ -591,6 +591,8 @@ test_that("LRF and local authority warning history group the demo history by pla
     expect_equal(sum(s$alerts) + sum(s$warnings), sum(h$n_issued))                    # each demo area is in one forum, so the forum counts add up to the whole
     session$setInputs(lrfh_table_rows_selected = 1L)
     expect_match(txt(output$lrfh_detail_title), s$ea_area[1L], fixed = TRUE)
+    expect_match(txt(output$lrfh_concurrent_note), "in force at the same time", fixed = TRUE)
+    expect_match(txt(output$lrfh_concurrent_note), "of this forum", fixed = TRUE)
     session$setInputs(main_tabs = "Local authority history")
     s2 <- cth_summary()
     expect_true(nrow(s2) > 0L); expect_equal(sum(s2$alerts) + sum(s2$warnings), sum(h$n_issued))

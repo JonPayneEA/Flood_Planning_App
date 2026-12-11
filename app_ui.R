@@ -1041,7 +1041,9 @@ make_history_page <- function(id, title, lead, noun, see) tags$div(
   tags$h2(class = "sit-briefing-h", paste("Target Areas in the selected", noun)),
   uiOutput(paste0(id, "_detail_title")),
   DT::dataTableOutput(paste0(id, "_areas")),
-  tags$div(class = "mt-2", downloadButton(paste0("download_", id, "_areas"), "Export this table", class = "btn-sm btn-outline-secondary"))
+  tags$div(class = "mt-2", downloadButton(paste0("download_", id, "_areas"), "Export this table", class = "btn-sm btn-outline-secondary")),
+  uiOutput(paste0(id, "_concurrent_note")),
+  if (requireNamespace("plotly", quietly = TRUE)) plotly::plotlyOutput(paste0(id, "_concurrent"), height = "auto")
 )
 make_lrf_history_tab <- function() make_history_page("lrfh", "LRF warning history",
   "How many flood alerts and flood warnings have been issued in each Local Resilience Forum, and for how long. Select a row to see its Target Areas.", "forum",
