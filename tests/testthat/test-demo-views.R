@@ -579,3 +579,22 @@ test_that("EA area exposure gives each demo area's people to the one EA area tha
     expect_match(txt(output$eax_detail), r$name[1L], fixed = TRUE)
   })
 })
+
+test_that("LRF and local authority warning history group the demo history by place, and list a place's areas on selection", {
+  testServer(demo_srv$server, {
+    do.call(session$setInputs, demo_inputs)
+    session$setInputs(main_tabs = "LRF history")
+    expect_match(txt(output$lrfh_note), "counts in each forum", fixed = TRUE)
+    s <- lrfh_summary()
+    h <- demo_srv$fetch_area_history()
+    expect_true(nrow(s) > 0L)
+    expect_equal(sum(s$alerts) + sum(s$warnings), sum(h$n_issued))                    # each demo area is in one forum, so the forum counts add up to the whole
+    session$setInputs(lrfh_table_rows_selected = 1L)
+    expect_match(txt(output$lrfh_detail_title), s$ea_area[1L], fixed = TRUE)
+    session$setInputs(main_tabs = "Local authority history")
+    s2 <- cth_summary()
+    expect_true(nrow(s2) > 0L); expect_equal(sum(s2$alerts) + sum(s2$warnings), sum(h$n_issued))
+    session$setInputs(cth_search = tolower(substr(s2$ea_area[1L], 1L, 6L)))
+    expect_true(nrow(cth_summary()) >= 1L)
+  })
+})

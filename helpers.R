@@ -3476,3 +3476,31 @@ inforce_words <- function(severe, warnings, alerts) {
   apply(p, 1L, function(r) paste(r[!is.na(r)], collapse = ", "))
 }
 potential_words <- function(n) ifelse(n > 0L, paste(n, ifelse(n == 1L, "area", "areas")), "")
+
+# ---- warning history by Local Resilience Forum and by county or unitary authority --------------------------------------------------------
+# `h` is fetch_area_history() and `links` the area-to-place link (ea_area_code, lrf_id, lrf_name, intersection_pct; the authority link is renamed to the same columns).
+# Each row of the history is copied to every place the area counts in (at least min_pct of it inside), so an area on a border counts in each place, as on the situation
+# pages: these are counts of issues, not people, so nothing is shared. Areas in no place are left out. The result is ea_area_history_summary() with the place in `ea_area`.
+place_history_summary <- function(h, links, from = NULL, to = NULL, kind = "both", min_pct = get0("TARGET_AREA_MIN_PCT", ifnotfound = 0.01)) {
+  none <- ea_area_history_summary(NULL)
+  if (is.null(h) || nrow(h) == 0L || is.null(links) || nrow(links) == 0L) return(none)
+  l <- data.table::as.data.table(links)[, .(ea_area_code, place = lrf_name, pct = intersection_pct)]
+  l[is.na(pct), pct := 1]
+  l <- unique(l[pct >= min_pct, .(ea_area_code, place)])
+  x <- data.table::as.data.table(h)
+  x <- merge(x[, !"ea_area", with = FALSE], l, by = "ea_area_code", allow.cartesian = TRUE)
+  if (nrow(x) == 0L) return(none)
+  data.table::setnames(x, "place", "ea_area")
+  ea_area_history_summary(x, from, to, kind)
+}
+
+# One place's own areas, for the detail table: the history rows of the areas that count in it, summarised per area.
+place_history_areas <- function(h, links, place, from = NULL, to = NULL, kind = "both", min_pct = get0("TARGET_AREA_MIN_PCT", ifnotfound = 0.01)) {
+  if (is.null(h) || nrow(h) == 0L || is.null(links) || nrow(links) == 0L) return(area_history_summary(NULL))
+  l <- data.table::as.data.table(links); l[is.na(intersection_pct), intersection_pct := 1]
+  codes <- unique(l[lrf_name == place & intersection_pct >= min_pct]$ea_area_code)
+  x <- area_history_summary(data.table::as.data.table(h)[ea_area_code %in% codes], from, to)
+  k <- kind                                                              # not `kind` inside x[...], which would be the column
+  if (!identical(k, "both")) x <- x[x$kind == k]
+  x
+}

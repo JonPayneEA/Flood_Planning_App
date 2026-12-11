@@ -131,7 +131,7 @@ test_that("see_also links name the tab to open", {
 test_that("LRF exposure sits under Local exposure in its own LRFs group, with a page behind it", {
   loc <- app_sections(FALSE, TRUE)[[2L]]
   v <- loc$views[vapply(loc$views, function(x) identical(x$group, "LRFs"), NA)]
-  expect_equal(vapply(v, function(x) x$value, ""), "LRF exposure")
+  expect_equal(vapply(v, function(x) x$value, ""), c("LRF exposure", "LRF history"))
   expect_true("LRF exposure" %in% app_view_values(FALSE))
 })
 
@@ -141,4 +141,14 @@ test_that("EA areas has an Exposure page beside its Warning history, and nothing
   expect_equal(vapply(v, function(x) x$value, ""), c("EA area exposure", "EA Area history"))
   planned <- paste(as.character(make_planned_tab(FALSE)), collapse = " ")
   expect_false(grepl("Exposure for EA areas", planned, fixed = TRUE))
+})
+
+test_that("LRFs and Local authorities each have Exposure and Warning history under Local exposure, and nothing is left planned for them", {
+  loc <- app_sections(FALSE, TRUE)[[2L]]
+  for (g in c("LRFs", "Local authorities")) {
+    v <- loc$views[vapply(loc$views, function(x) identical(x$group, g), NA)]
+    expect_equal(vapply(v, function(x) x$label, ""), c("Exposure", "Warning history"))
+  }
+  planned <- paste(as.character(make_planned_tab(FALSE)), collapse = " ")
+  expect_false(grepl("Warning history for LRFs", planned, fixed = TRUE))
 })

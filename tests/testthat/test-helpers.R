@@ -2102,3 +2102,22 @@ test_that("a forum's area list carries what is in force over each area, in force
   expect_equal(l$level, c("Flood warning", "Flood alert", ""))
   expect_equal(lrf_exposure_areas(expo, links, "F1")$level, c("", "", ""))      # nothing passed: no levels
 })
+
+test_that("place_history_summary counts an area's issues in every place it lies in, and drops areas in no place", {
+  h <- data.table::data.table(ea_area_code = c("A1", "A2", "A3"), ea_area_name = c("a", "b", "c"), ea_area = "Wessex",
+                              ea_area_type = c("flood_alert", "flood_warning", "flood_alert"),
+                              issued_date = as.Date(c("2025-03-01", "2025-03-02", "2025-03-03")), n_issued = c(2L, 1L, 5L), n_severe = c(0L, 1L, 0L),
+                              minutes_timed = c(100, 60, 10), n_timed = c(2L, 1L, 5L), longest_minutes = c(70, 60, 5), n_open = 0L)
+  links <- data.table::data.table(ea_area_code = c("A1", "A1", "A2"), lrf_id = c("F1", "F2", "F2"), lrf_name = c("One", "Two", "Two"), intersection_pct = c(0.6, 0.4, 1))
+  s <- place_history_summary(h, links)
+  expect_equal(sort(s$ea_area), c("One", "Two"))                                    # A3 is in no place and is left out
+  expect_equal(s$alerts[s$ea_area == "One"], 2L); expect_equal(s$alerts[s$ea_area == "Two"], 2L)   # A1's two alerts count in each forum
+  expect_equal(s$warnings[s$ea_area == "Two"], 1L); expect_equal(s$areas[s$ea_area == "Two"], 2L)
+  expect_equal(s$ea_area[1L], "Two")                                                # busiest first
+  sliver <- place_history_summary(h, data.table::data.table(ea_area_code = "A1", lrf_id = "F1", lrf_name = "One", intersection_pct = 0.001))
+  expect_equal(nrow(sliver), 0L)                                                    # below the minimum share, not counted
+  expect_equal(nrow(place_history_summary(NULL, links)), 0L); expect_equal(nrow(place_history_summary(h, NULL)), 0L)
+  a <- place_history_areas(h, links, "Two")
+  expect_equal(sort(a$ea_area_code), c("A1", "A2"))
+  expect_equal(nrow(place_history_areas(h, links, "Two", kind = "flood_warning")), 1L)
+})
