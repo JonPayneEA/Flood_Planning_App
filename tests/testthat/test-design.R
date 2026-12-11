@@ -111,7 +111,7 @@ test_that("Local exposure groups the target-area views by geography, and the for
   expect_equal(vapply(secs, function(s) s$label, ""), c("Current Situation", "Local exposure", "Observed", "Forecast record", "Exports", "About the data"))
   loc <- secs[[2L]]
   groups <- unique(vapply(loc$views, function(v) v$group, ""))
-  expect_equal(groups, c("Target Areas", "LRFs", "Constituencies", "EA areas"))
+  expect_equal(groups, c("Target Areas", "LRFs", "Local authorities", "Constituencies", "EA areas"))
   expect_equal(vapply(loc$views[vapply(loc$views, function(v) identical(v$group, "Constituencies"), NA)], function(v) v$value, ""),
                c("Constituency exposure", "Constituency history"))
   rec <- vapply(secs[[4L]]$views, function(v) v$label, "")

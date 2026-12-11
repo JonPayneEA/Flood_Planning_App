@@ -539,3 +539,20 @@ test_that("LRF exposure shares the demo areas' people between the forums and lis
     expect_match(d, r$name[1L], fixed = TRUE); expect_match(d, "<th>Target Area</th>", fixed = TRUE)
   })
 })
+
+test_that("Local authority exposure shares the demo areas' people between the authorities and lists an authority's areas on selection", {
+  testServer(demo_srv$server, {
+    do.call(session$setInputs, demo_inputs)
+    session$setInputs(main_tabs = "Local authority exposure")
+    expect_match(txt(output$ctx_note), "People in flood warning areas")
+    expect_match(txt(output$ctx_note), "more than one authority", fixed = TRUE)
+    r <- ctx_roll()
+    expo <- demo_srv$fetch_area_exposure()
+    expect_equal(nrow(r), 12L)                                                         # the twelve demo authorities
+    expect_equal(sum(r$people_warning), sum(expo[kind == "flood_warning"]$people))
+    expect_equal(sum(r$people_alert), sum(expo[kind == "flood_alert"]$people))
+    session$setInputs(ctx_table_rows_selected = 1L)
+    d <- txt(output$ctx_detail)
+    expect_match(d, r$name[1L], fixed = TRUE); expect_match(d, "In this authority", fixed = TRUE)
+  })
+})
