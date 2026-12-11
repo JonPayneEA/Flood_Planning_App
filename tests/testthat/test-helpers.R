@@ -2020,3 +2020,26 @@ test_that("inforce_is_quiet is TRUE for an empty table and FALSE once anything i
   expect_false(inforce_is_quiet(data.frame(severity_level = c(3L, 3L))))
   expect_false(inforce_is_quiet(NULL))
 })
+
+# ---- in-force message panel ----------------------------------------------------
+test_that("inforce_pick finds one area and returns the severest row, or NULL", {
+  f <- data.table::data.table(flood_area_id = c("A", "B", "B"), severity_level = c(3L, 3L, 2L), description = c("a", "b", "b"))
+  expect_equal(inforce_pick(f, "A")$description, "a")
+  expect_equal(inforce_pick(f, "B")$severity_level, 2L)
+  expect_null(inforce_pick(f, "Z")); expect_null(inforce_pick(f, "")); expect_null(inforce_pick(NULL, "A"))
+})
+
+test_that("inforce_message_text shows the EA's words, and says so when there are none", {
+  expect_equal(inforce_message_text("  Be prepared.  "), "Be prepared.")
+  expect_match(inforce_message_text(NA_character_), "has not published a message")
+  expect_match(inforce_message_text(NULL), "has not published a message")
+  expect_match(inforce_message_text(""), "has not published a message")
+})
+
+test_that("area_report_link can carry a class and still escapes its label and id", {
+  h <- area_report_link("A<1>", "x & y", class = "btn btn-primary")
+  expect_match(h, "class=\"btn btn-primary\"", fixed = TRUE)
+  expect_match(h, "'A1'", fixed = TRUE)
+  expect_match(h, "x &amp; y", fixed = TRUE)
+  expect_false(grepl("class=", area_report_link("A", "x"), fixed = TRUE))
+})

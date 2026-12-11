@@ -1849,9 +1849,25 @@ band_bar_html <- function(x) {
 
 # A link that opens an area's detail page (the server handles input$area_open).
 # The same link, but to the short Target Area Summary in Current Situation. The Overview list and map use this one; the full page keeps area_open_link().
-area_report_link <- function(id, label) {
-  sprintf("<a href=\"#\" onclick=\"Shiny.setInputValue('area_report','%s',{priority:'event'});return false;\">%s</a>",
+area_report_link <- function(id, label, class = NULL) {
+  sprintf("<a href=\"#\"%s onclick=\"Shiny.setInputValue('area_report','%s',{priority:'event'});return false;\">%s</a>",
+          if (is.null(class)) "" else sprintf(" class=\"%s\"", htmltools::htmlEscape(class)),
           gsub("[^A-Za-z0-9_.-]", "", id), htmltools::htmlEscape(label))
+}
+
+# The in-force row for one area, or NULL. `f` is fetch_warnings_in_force(); an area with two rows (it should not happen) gives the severest.
+inforce_pick <- function(f, id) {
+  if (is.null(f) || nrow(f) == 0L || is.null(id) || !nzchar(id %||% "")) return(NULL)
+  x <- as.data.frame(f, stringsAsFactors = FALSE)
+  x <- x[x$flood_area_id == id, , drop = FALSE]
+  if (nrow(x) == 0L) return(NULL)
+  x[order(x$severity_level)[1L], , drop = FALSE]
+}
+
+# The EA's message text, safe to show: escaped, with its line breaks kept by CSS. A missing or empty message says so, never a blank.
+inforce_message_text <- function(msg) {
+  m <- if (is.null(msg) || length(msg) == 0L || is.na(msg[1L])) "" else trimws(as.character(msg[1L]))
+  if (!nzchar(m)) "The Environment Agency has not published a message for this area." else m
 }
 
 area_open_link <- function(id, label) {
