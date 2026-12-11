@@ -131,7 +131,7 @@ test_that("see_also links name the tab to open", {
 test_that("LRF exposure sits under Local exposure in its own LRFs group, with a page behind it", {
   loc <- app_sections(FALSE, TRUE)[[2L]]
   v <- loc$views[vapply(loc$views, function(x) identical(x$group, "LRFs"), NA)]
-  expect_equal(vapply(v, function(x) x$value, ""), "LRF exposure")
+  expect_equal(vapply(v, function(x) x$value, ""), c("LRF exposure", "LRF history"))
   expect_true("LRF exposure" %in% app_view_values(FALSE))
 })
 
