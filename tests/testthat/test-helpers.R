@@ -2103,6 +2103,24 @@ test_that("a forum's area list carries what is in force over each area, in force
   expect_equal(lrf_exposure_areas(expo, links, "F1")$level, c("", "", ""))      # nothing passed: no levels
 })
 
+test_that("concurrent_window carries the count in force into the span and closes the line at its end", {
+  now <- as.POSIXct("2025-01-02 00:00", tz = "UTC")
+  w <- concurrent_window(ep_fake(), as.POSIXct("2025-01-01 12:30", tz = "UTC"), as.POSIXct("2025-01-01 15:00", tz = "UTC"), now)
+  expect_equal(w$time[1L], as.POSIXct("2025-01-01 12:30", tz = "UTC"))
+  expect_equal(c(w$alerts[1L], w$warnings[1L]), c(1L, 2L))                          # all three already on when the span opens
+  expect_equal(w$time[nrow(w)], as.POSIXct("2025-01-01 15:00", tz = "UTC"))
+  expect_equal(w$warnings[nrow(w)], 1L)                                             # one warning ended at 14:00, the open one stays
+  empty <- concurrent_window(NULL, Sys.time(), Sys.time())
+  expect_equal(nrow(empty), 0L)
+})
+
+test_that("place_area_codes lists the areas that count in a place and ignores slivers", {
+  links <- data.table::data.table(ea_area_code = c("A1", "A2", "A3"), lrf_id = "F1", lrf_name = c("One", "One", "Two"), intersection_pct = c(0.5, 0.001, NA))
+  expect_equal(place_area_codes(links, "One"), "A1")
+  expect_equal(place_area_codes(links, "Two"), "A3")                                 # no share recorded counts as fully inside
+  expect_equal(place_area_codes(NULL, "One"), character())
+})
+
 test_that("place_history_summary counts an area's issues in every place it lies in, and drops areas in no place", {
   h <- data.table::data.table(ea_area_code = c("A1", "A2", "A3"), ea_area_name = c("a", "b", "c"), ea_area = "Wessex",
                               ea_area_type = c("flood_alert", "flood_warning", "flood_alert"),

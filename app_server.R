@@ -2974,6 +2974,45 @@ server <- function(input, output, session) {
                                    language = list(info = "Showing _START_ to _END_ of _TOTAL_ areas"))) |>
         DT::formatRound(c("Time in force (hours)", "Longest (hours)"), digits = 1, mark = ",")
     })
+    output[[out("concurrent_note")]] <- renderUI({
+      if (is.null(selected())) return(NULL)
+      tags$div(
+        tags$h6("Alerts and warnings in force at the same time"),
+        tags$small(class = "text-muted d-block mb-2",
+          sprintf("Each step up is an alert or warning switched on in a Target Area of this %s; each step down is one ending. ", noun),
+          "The line counts areas, so two warnings on different rivers at once read as two. Episodes open for over 30 days are left out, ",
+          "because they most likely never received an end message. The period slider sets the span shown."))
+    })
+    if (requireNamespace("plotly", quietly = TRUE)) {
+      output[[out("concurrent")]] <- plotly::renderPlotly({
+        sel <- selected(); req(sel)
+        ep <- tryCatch(as.data.table(fetch_episodes_for_areas(place_area_codes(links(), sel$ea_area))), error = function(e) NULL)
+        req(ep, nrow(ep) > 0L)
+        k <- input[[out("kind")]] %||% "both"
+        if (!identical(k, "both")) ep <- ep[ea_area_type == k]
+        req(nrow(ep) > 0L)
+        now <- as.POSIXct(Sys.time(), tz = "UTC")
+        r <- input[[out("range")]]
+        from <- if (is.null(r)) as.POSIXct(min(ep$start_time), tz = "UTC") else as.POSIXct(paste(r[1L], "00:00:00"), tz = "UTC")
+        to   <- if (is.null(r)) now else min(now, as.POSIXct(paste(r[2L], "23:59:59"), tz = "UTC"))
+        cc <- concurrent_window(ep, from, to, now)
+        req(nrow(cc) > 0L)
+        fig <- plotly::plot_ly(cc, x = ~time)
+        fig <- plotly::add_lines(fig, y = ~alerts, name = "Flood alerts", line = list(color = APP_ALERT_HEX, width = 1.5, shape = "hv"),
+                                 hovertemplate = "%{y} in force<extra>Flood alerts</extra>")
+        fig <- plotly::add_lines(fig, y = ~warnings, name = "Flood warnings", line = list(color = APP_WARNING_HEX, width = 1.5, shape = "hv"),
+                                 hovertemplate = "%{y} in force<extra>Flood warnings</extra>")
+        top <- max(cc$alerts, cc$warnings, 1L)
+        app_plot_style(fig, height = 380, hovermode = "x unified",
+                       xaxis = app_plot_axis(range = format(c(from, to), "%Y-%m-%d %H:%M:%S", tz = "UTC"), type = "date",
+                                             rangeslider = list(visible = TRUE, thickness = 0.07, bgcolor = APP_PALETTE$tint,
+                                                                bordercolor = APP_PALETTE$line, borderwidth = 1)),
+                       yaxis = app_plot_axis("Areas in force", grid = TRUE, rangemode = "tozero", tickformat = "d",
+                                             dtick = nice_dtick(top), range = c(0, top * 1.08)),
+                       title = list(text = sub(" Forum$", "", sel$ea_area), x = 0.01, xanchor = "left", font = list(size = 13, color = APP_PALETTE$navy)),
+                       margin = list(t = 50, l = 60, r = 20))
+      })
+    }
     output[[paste0("download_", id)]] <- downloadHandler(
       filename = function() sprintf("warning_history_by_%s_%s.csv", gsub(" ", "_", noun), format(Sys.Date(), "%Y%m%d")),
       content = function(file) {

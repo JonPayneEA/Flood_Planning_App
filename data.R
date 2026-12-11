@@ -1019,6 +1019,20 @@ fetch_area_episodes <- function(area_id) {
   ", TBL_WARNING_EPISODES, id))
 }
 
+# fetch_episodes_for_areas(): every alert or warning issued for any of a list of area codes, for the place history charts. The codes reach the SQL as
+#   letters, digits and a few marks only. No cap on the list: a Local Resilience Forum can hold several hundred Target Areas.
+fetch_episodes_for_areas <- function(codes) {
+  ids <- unique(substr(gsub("[^A-Za-z0-9_.-]", "", as.character(codes)), 1L, 40L))
+  ids <- ids[nzchar(ids)]
+  if (length(ids) == 0L) return(NULL)
+  db_query(sprintf("
+    SELECT episode_id, ea_area_code, LOWER(area_type) AS ea_area_type, start_time, end_time, duration_minutes, peak_level, had_severe, stale_open
+    FROM %s
+    WHERE ea_area_code IN (%s) AND LOWER(area_type) IN ('flood_alert', 'flood_warning')
+    ORDER BY start_time DESC
+  ", TBL_WARNING_EPISODES, paste0("'", ids, "'", collapse = ", ")))
+}
+
 # fetch_area_owners(): the Environment Agency area that manages each warning and alert area, as the feed gives it (Wessex, Thames and so on),
 #   one row per area code. ea_area is NA where the feed gave none.
 fetch_area_owners <- function() {
@@ -1966,6 +1980,7 @@ fetch_exposure                     <- with_cache(fetch_exposure,                
 fetch_warning_history              <- with_cache(fetch_warning_history,              "warning_history", ttl = 0)
 fetch_area_history                 <- with_cache(fetch_area_history,                 "area_history", ttl = 0)
 fetch_warning_episodes             <- with_cache(fetch_warning_episodes,             "warning_episodes", ttl = min(CACHE_TTL_SECONDS, 300))
+fetch_episodes_for_areas           <- with_cache(fetch_episodes_for_areas,           "episodes_for_areas", ttl = min(CACHE_TTL_SECONDS, 300))
 fetch_coverage_summary             <- with_cache(fetch_coverage_summary,             "cov_summary", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_coverage_warnings            <- with_cache(fetch_coverage_warnings,            "cov_warnings", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_coverage_detail              <- with_cache(fetch_coverage_detail,              "cov_detail", ttl = max(CACHE_TTL_SECONDS, 0) * 6)

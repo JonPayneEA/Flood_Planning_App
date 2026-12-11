@@ -680,6 +680,27 @@ concurrent_counts <- function(ep, now) {
 }
 
 
+# concurrent_window(): concurrent_counts() cut to a span for drawing. The count in force at the start of the span is carried in as the first step,
+# and the line is closed at the end, so a span that opens in the middle of an episode does not start at zero.
+concurrent_window <- function(ep, from, to, now = as.POSIXct(Sys.time(), tz = "UTC")) {
+  cc <- concurrent_counts(ep, now)
+  if (nrow(cc) == 0L) return(cc)
+  from <- as.POSIXct(from, tz = "UTC"); to <- as.POSIXct(to, tz = "UTC")
+  before <- cc[time <= from]
+  start_row <- if (nrow(before)) before[.N, .(time = from, alerts, warnings)] else data.table(time = from, alerts = 0L, warnings = 0L)
+  inside <- cc[time > from & time <= to]
+  last <- if (nrow(inside)) inside[.N] else start_row
+  rbind(start_row, inside, data.table(time = to, alerts = last$alerts, warnings = last$warnings))
+}
+
+# place_area_codes(): the codes of the Target Areas that count in one place (at least min_pct of the area inside it).
+place_area_codes <- function(links, place, min_pct = get0("TARGET_AREA_MIN_PCT", ifnotfound = 0.01)) {
+  if (is.null(links) || nrow(links) == 0L) return(character())
+  l <- data.table::as.data.table(links); l[is.na(intersection_pct), intersection_pct := 1]
+  unique(l[lrf_name == place & intersection_pct >= min_pct]$ea_area_code)
+}
+
+
 # -----------------------------------------------------------------------------
 # Hydrometrics: the measure register and the readings chart
 #
@@ -3498,7 +3519,7 @@ place_history_summary <- function(h, links, from = NULL, to = NULL, kind = "both
 place_history_areas <- function(h, links, place, from = NULL, to = NULL, kind = "both", min_pct = get0("TARGET_AREA_MIN_PCT", ifnotfound = 0.01)) {
   if (is.null(h) || nrow(h) == 0L || is.null(links) || nrow(links) == 0L) return(area_history_summary(NULL))
   l <- data.table::as.data.table(links); l[is.na(intersection_pct), intersection_pct := 1]
-  codes <- unique(l[lrf_name == place & intersection_pct >= min_pct]$ea_area_code)
+  codes <- place_area_codes(l, place, min_pct)
   x <- area_history_summary(data.table::as.data.table(h)[ea_area_code %in% codes], from, to)
   k <- kind                                                              # not `kind` inside x[...], which would be the column
   if (!identical(k, "both")) x <- x[x$kind == k]
