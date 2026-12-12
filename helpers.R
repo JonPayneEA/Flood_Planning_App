@@ -790,7 +790,7 @@ rain_period_running <- function(daily, now, period_start, override = FALSE) {
   d <- merge(all_days, d, by = "day", all.x = TRUE)
   d[is.na(n), n := 0L]
   d[, idx := as.integer(day - period_start) + 1L]
-  need <- if (isTRUE(override)) 1L else RAIN_MIN_COMPLETE * RAIN_DAY_READINGS
+  need <- if (isTRUE(override)) 0L else RAIN_MIN_COMPLETE * RAIN_DAY_READINGS      # the override lets every day count, even one with no readings
   d[, complete := n >= need]
   d[, full := n >= RAIN_MIN_COMPLETE * RAIN_DAY_READINGS]
   d[is.na(mm), mm := 0]
