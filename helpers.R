@@ -741,6 +741,11 @@ RAIN_MIN_COMPLETE <- 0.95
 rain_day_of <- function(now) as.Date(as.POSIXct(now, tz = "UTC") - 9 * 3600)
 
 # The periods the page offers, by length in months; a month, 3 months and 6 months from the start month chosen, and the water year (October to September).
+# The colours of the month-so-far chart, taken from the Met Office's rainfall accumulation graphs.
+RAIN_PERIOD_COLOURS <- list(band_outer = "rgba(120,120,120,0.14)", band_mid = "rgba(110,110,110,0.28)", band_inner = "rgba(90,90,90,0.50)",
+                     lowest = "#8CBDBD", highest = "#E0A596", mean = "#3A3A3A", current = "#0B2E59",
+                     wetter = "rgba(21,128,176,0.75)", drier = "rgba(176,98,52,0.75)")
+
 RAIN_PERIODS <- c("Month" = 1L, "3 months" = 3L, "6 months" = 6L, "Water year" = 12L)
 
 # rain_period_starts(): the start dates (the 1st of a month) of the periods of `n` months that hold the rain day `now` falls in, most recent first.
@@ -804,6 +809,27 @@ rain_period_running <- function(daily, now, period_start, override = FALSE) {
   td <- d[idx == td_idx]
   today_row <- if (nrow(td) && is.na(gap) && td$n[1L] > 0L) data.table(day = td_idx, cum = (if (nrow(line)) max(line$cum) else 0) + td$mm[1L], readings = td$n[1L]) else NULL
   list(line = line, today = today_row, gap = gap, short = short, period_start = period_start, today_day = td_idx, override = isTRUE(override))
+}
+
+# rain_cross_fill(): the points that bound the shading between a running total and the mean, so the shading can change colour where the two lines cross.
+#   day, cur and mean are the same length. Returns day (with the crossing points added), mean, hi (the higher of the two) and lo (the lower).
+rain_cross_fill <- function(day, cur, mean) {
+  keep <- !is.na(day) & !is.na(cur) & !is.na(mean)
+  day <- as.numeric(day[keep]); cur <- as.numeric(cur[keep]); mean <- as.numeric(mean[keep])
+  if (length(day) == 0L) return(data.table(day = numeric(), mean = numeric(), hi = numeric(), lo = numeric()))
+  d <- cur - mean
+  xs <- day; ms <- mean; cs <- cur
+  if (length(day) > 1L) {
+    cross <- which(d[-length(d)] * d[-1L] < 0)
+    if (length(cross)) {
+      t <- d[cross] / (d[cross] - d[cross + 1L])
+      xc <- day[cross] + t * (day[cross + 1L] - day[cross])
+      mc <- mean[cross] + t * (mean[cross + 1L] - mean[cross])
+      xs <- c(xs, xc); ms <- c(ms, mc); cs <- c(cs, mc)
+    }
+  }
+  o <- order(xs)
+  data.table(day = xs[o], mean = ms[o], hi = pmax(cs[o], ms[o]), lo = pmin(cs[o], ms[o]))
 }
 
 # rain_standing(): where a running total stands against the reference lines for the same day, in the pipeline's words.

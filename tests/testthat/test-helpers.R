@@ -2195,3 +2195,13 @@ test_that("a running total is placed against the reference lines in the pipeline
   expect_equal(rain_standing(47, ref), "above the 90% line"); expect_equal(rain_standing(60, ref), "above the 95% line")
   expect_equal(rain_standing(NA_real_, ref), "not compared"); expect_equal(rain_standing(30, NULL), "not compared")
 })
+
+
+test_that("the shading between a running total and the mean changes colour where the two cross", {
+  f <- rain_cross_fill(1:3, c(1, 3, 3), c(2, 2, 2))                                  # below the mean, then above it
+  expect_equal(f$day, c(1, 1.5, 2, 3))                                                # the crossing at day 1.5 is added
+  expect_equal(f$mean, rep(2, 4)); expect_equal(f$hi, c(2, 2, 3, 3)); expect_equal(f$lo, c(1, 2, 2, 2))
+  expect_true(all(f$hi >= f$mean) && all(f$lo <= f$mean))
+  expect_equal(nrow(rain_cross_fill(integer(), numeric(), numeric())), 0L)
+  expect_equal(nrow(rain_cross_fill(1:2, c(1, NA), c(1, 1))), 1L)                     # a missing value is dropped, not drawn
+})

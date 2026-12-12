@@ -5183,24 +5183,37 @@ server <- function(input, output, session) {
       ref <- as.data.table(x$ref); req(nrow(ref) > 0L)
       run <- x$run; req(nrow(run$line) > 0L)
       label <- rain_period_label(x$period_start, x$n)
+      # The colours of the Met Office's monthly rainfall accumulation graphs: grey bands that darken towards the middle, a pale teal line for the lowest year and a
+      # salmon one for the highest, a dark mean, and the gap between the gauge and the mean shaded brown when it is drier and blue when it is wetter.
       band <- function(fig, lo, hi, fill, name) plotly::add_ribbons(fig, x = ref$day, ymin = ref[[lo]], ymax = ref[[hi]], name = name, line = list(width = 0),
                                                                      fillcolor = fill, hoverinfo = "skip")
       fig <- plotly::plot_ly()
-      fig <- band(fig, "lowest", "highest", "rgba(31,56,100,0.08)", "Lowest to highest")
-      fig <- band(fig, "p5", "p95", "rgba(31,56,100,0.16)", "5% to 95%")
-      fig <- band(fig, "p10", "p90", "rgba(31,56,100,0.28)", "10% to 90%")
-      fig <- plotly::add_lines(fig, x = ref$day, y = ref$mean, name = if (ref$normal_years[1L] > 0L) "1991 to 2020 mean" else "Mean", line = list(color = APP_PALETTE$navy, width = 1.5, dash = "dash"),
+      fig <- band(fig, "lowest", "highest", RAIN_PERIOD_COLOURS$band_outer, "Lowest to highest")
+      fig <- band(fig, "p5", "p95", RAIN_PERIOD_COLOURS$band_mid, "5% to 95%")
+      fig <- band(fig, "p10", "p90", RAIN_PERIOD_COLOURS$band_inner, "10% to 90%")
+      fig <- plotly::add_lines(fig, x = ref$day, y = ref$lowest, name = "Lowest", line = list(color = RAIN_PERIOD_COLOURS$lowest, width = 1), hovertemplate = "%{y:.1f} mm lowest<extra></extra>")
+      fig <- plotly::add_lines(fig, x = ref$day, y = ref$highest, name = "Highest", line = list(color = RAIN_PERIOD_COLOURS$highest, width = 1), hovertemplate = "%{y:.1f} mm highest<extra></extra>")
+      cf <- if (isTRUE(run$override) && run$short > 0L) NULL else rain_cross_fill(run$line$day, run$line$cum, ref$mean[match(run$line$day, ref$day)])
+      if (!is.null(cf) && nrow(cf) > 1L) {
+        no_line <- list(width = 0)
+        fig <- plotly::add_lines(fig, x = cf$day, y = cf$mean, line = no_line, showlegend = FALSE, hoverinfo = "skip")
+        fig <- plotly::add_lines(fig, x = cf$day, y = cf$hi, line = no_line, fill = "tonexty", fillcolor = RAIN_PERIOD_COLOURS$wetter, name = "Wetter than the mean", hoverinfo = "skip")
+        fig <- plotly::add_lines(fig, x = cf$day, y = cf$lo, line = no_line, showlegend = FALSE, hoverinfo = "skip")
+        fig <- plotly::add_lines(fig, x = cf$day, y = cf$mean, line = no_line, fill = "tonexty", fillcolor = RAIN_PERIOD_COLOURS$drier, name = "Drier than the mean", hoverinfo = "skip")
+      }
+      fig <- plotly::add_lines(fig, x = ref$day, y = ref$mean, name = if (ref$normal_years[1L] > 0L) "1991 to 2020 mean" else "Mean", line = list(color = RAIN_PERIOD_COLOURS$mean, width = 1.5),
                                hovertemplate = "%{y:.1f} mm mean<extra></extra>")
-      fig <- plotly::add_lines(fig, x = run$line$day, y = run$line$cum, name = x$station, line = list(color = rain_series_colour(1L), width = 2.5, dash = if (isTRUE(run$override) && run$short > 0L) "dot" else "solid"),
+      fig <- plotly::add_lines(fig, x = run$line$day, y = run$line$cum, name = x$station, line = list(color = RAIN_PERIOD_COLOURS$current, width = 2.5, dash = if (isTRUE(run$override) && run$short > 0L) "dot" else "solid"),
                                hovertemplate = paste0("Day %{x}: %{y:.1f} mm so far<extra>", x$station, "</extra>"))
-      if (!is.null(run$today)) fig <- plotly::add_markers(fig, x = run$today$day, y = run$today$cum, name = "Today so far", marker = list(symbol = "circle-open", size = 9, color = rain_series_colour(1L), line = list(width = 2)),
+      if (!is.null(run$today)) fig <- plotly::add_markers(fig, x = run$today$day, y = run$today$cum, name = "Today so far", marker = list(symbol = "circle-open", size = 9, color = RAIN_PERIOD_COLOURS$current, line = list(width = 2)),
                                                           hovertemplate = "Day %{x} so far: %{y:.1f} mm<extra>in progress</extra>")
       top <- max(ref$highest, run$line$cum, na.rm = TRUE)
-      app_plot_style(fig, height = 400, hovermode = "x unified", showlegend = TRUE,
+      app_plot_style(fig, height = 440, hovermode = "x unified", showlegend = TRUE,
                      xaxis = app_plot_axis(sprintf("Day of the period from %s (rain days, 09:00 to 09:00 UTC)", format(x$period_start, "%d %B %Y")), range = c(1, max(ref$day)), nticks = 12),
                      yaxis = app_plot_axis("Rainfall so far (mm)", grid = TRUE, rangemode = "tozero", range = c(0, top * 1.08)),
                      title = list(text = sprintf("%s: %s so far against HadUK-Grid", x$station, label), x = 0.01, xanchor = "left", font = list(size = 13, color = APP_PALETTE$navy)),
-                     margin = list(t = 50, l = 60, r = 20))
+                     margin = list(t = 50, l = 60, r = 20)) |>
+        plotly::layout(legend = list(orientation = "h", x = 0, xanchor = "left", y = -0.26, yanchor = "top", font = list(size = 12, color = APP_PALETTE$ink)))
     })
   }
 
