@@ -1396,13 +1396,13 @@ fetch_rain_gauges <- function(max_mm = 100) {
   })
 }
 
-# fetch_rain_month(): one gauge's rain by rain day (09:00 to 09:00 UTC, named by the day it starts) from the start of the month the rain day `now` falls in.
+# fetch_rain_period(): one gauge's rain by rain day (09:00 to 09:00 UTC, named by the day it starts) from the start of a period to now.
 #   Only readings on the 15-minute grid count and readings outside 0 to `cap` mm are left out, as in the gauge totals. n is how many of the day's 96 readings
-#   counted. `month_start` is a date made in R, never typed in the browser.
-fetch_rain_month <- function(measure_uri, month_start, cap = 100) {
+#   counted. `period_start` is a date made in R, never typed in the browser.
+fetch_rain_period <- function(measure_uri, period_start, cap = 100) {
   u <- gsub("[^A-Za-z0-9:/._#-]", "", as.character(measure_uri)[1L])
-  cap <- min(max(suppressWarnings(as.numeric(cap)[1L]), 1, na.rm = TRUE), 1000)
-  if (!is.finite(cap)) cap <- 100
+  cap <- suppressWarnings(as.numeric(cap)[1L])
+  cap <- if (is.na(cap) || !is.finite(cap)) 100 else min(max(cap, 1), 1000)
   db_query(sprintf("
     SELECT CAST(date_time - INTERVAL 9 HOURS AS DATE) AS day,
            SUM(CASE WHEN value BETWEEN 0 AND %s THEN value END) AS mm,
@@ -1413,19 +1413,19 @@ fetch_rain_month <- function(measure_uri, month_start, cap = 100) {
       AND minute(date_time) %% 15 = 0 AND second(date_time) = 0
     GROUP BY CAST(date_time - INTERVAL 9 HOURS AS DATE)
     ORDER BY day
-  ", cap, cap, TBL_RT_ALL, u, format(as.Date(month_start), "%Y-%m-%d")))
+  ", cap, cap, TBL_RT_ALL, u, format(as.Date(period_start), "%Y-%m-%d")))
 }
 
-# fetch_rain_reference(): the HadUK-Grid reference lines for one gauge's month (job 44), one row per day of the month. wiski_id and month are made safe
-#   before they reach the SQL.
-fetch_rain_reference <- function(wiski_id, month) {
+# fetch_rain_reference(): the HadUK-Grid reference lines for one gauge and period (job 44), one row per day of the period. wiski_id, start_month and n_months are
+#   made safe before they reach the SQL; n_months is one of the lengths the job builds.
+fetch_rain_reference <- function(wiski_id, start_month, n_months = 1L) {
   id <- gsub("[^A-Za-z0-9]", "", as.character(wiski_id)[1L])
-  m <- as.integer(month)[1L]
-  if (!nzchar(id) || is.na(m) || m < 1L || m > 12L) return(NULL)
+  m <- as.integer(start_month)[1L]; n <- as.integer(n_months)[1L]
+  if (!nzchar(id) || is.na(m) || m < 1L || m > 12L || is.na(n) || !(n %in% c(1L, 3L, 6L, 12L))) return(NULL)
   db_query(sprintf("
-    SELECT month, day, mean, p5, p10, p90, p95, lowest, highest, years, normal_years, first_year, last_year
-    FROM %s WHERE id = '%s' AND month = %d ORDER BY day
-  ", TBL_RAIN_REFERENCE, id, m))
+    SELECT start_month, n_months, day, mean, p5, p10, p90, p95, lowest, highest, years, normal_years, first_year, last_year
+    FROM %s WHERE id = '%s' AND start_month = %d AND n_months = %d ORDER BY day
+  ", TBL_RAIN_REFERENCE, id, m, n))
 }
 
 fetch_rt_readings <- function(measure_uris, days, sum_uris = character()) {
