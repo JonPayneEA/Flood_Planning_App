@@ -740,31 +740,70 @@ RAIN_MIN_COMPLETE <- 0.95
 # rain_day_of(): the rain day (a Date) a moment falls in.
 rain_day_of <- function(now) as.Date(as.POSIXct(now, tz = "UTC") - 9 * 3600)
 
-# rain_month_running(): from the daily totals (day, mm, n) for the month so far, the running total through the last complete day.
-#   $line has day (of the month) and cum; $today is the day in progress with its running total so far (NULL if none or the month has just begun);
-#   $gap is the first day with too few readings that is not the day in progress (NA if none), where the line stops.
-rain_month_running <- function(daily, now) {
+# The periods the page offers, by length in months; a month, 3 months and 6 months from the start month chosen, and the water year (October to September).
+RAIN_PERIODS <- c("Month" = 1L, "3 months" = 3L, "6 months" = 6L, "Water year" = 12L)
+
+# rain_period_starts(): the start dates (the 1st of a month) of the periods of `n` months that hold the rain day `now` falls in, most recent first.
+#   The water year starts only in October.
+rain_period_starts <- function(now, n) {
   today <- rain_day_of(now)
-  month_start <- as.Date(format(today, "%Y-%m-01"))
-  none <- list(line = data.table(day = integer(), cum = numeric()), today = NULL, gap = NA_integer_, month_start = month_start, today_day = as.integer(format(today, "%d")))
-  if (is.null(daily) || nrow(daily) == 0L) return(none)
-  d <- data.table::as.data.table(daily)[, .(day = as.Date(day), mm = as.numeric(mm), n = as.integer(n))]
-  d <- d[day >= month_start & day <= today]
-  n_today <- as.integer(format(today, "%d"))
-  all_days <- data.table(day = seq(month_start, today, by = "day"))
+  first <- as.Date(format(today, "%Y-%m-01"))
+  cand <- seq(first, by = "-1 month", length.out = n)
+  if (n == 12L) cand <- cand[as.integer(format(cand, "%m")) == 10L]
+  cand[vapply(seq_along(cand), function(i) seq(cand[i], by = paste(n, "months"), length.out = 2L)[2L] > today, logical(1L))]
+}
+
+# rain_default_start(): the natural start among those offered: the meteorological season for 3 months, the winter or summer half-year for 6, else the most recent.
+rain_default_start <- function(starts, n) {
+  if (length(starts) == 0L) return(as.Date(NA))
+  mon <- as.integer(format(starts, "%m"))
+  nat <- if (n == 3L) c(3L, 6L, 9L, 12L) else if (n == 6L) c(4L, 10L) else seq_len(12L)
+  hit <- starts[mon %in% nat]
+  if (length(hit)) hit[1L] else starts[1L]
+}
+
+# rain_period_end(): the last day of the period that starts on `start` and lasts n months.
+rain_period_end <- function(start, n) seq(as.Date(start), by = paste(n, "months"), length.out = 2L)[2L] - 1L
+
+# rain_period_label(): the period in words, for the heading.
+rain_period_label <- function(start, n) {
+  start <- as.Date(start)
+  if (n == 1L) return(format(start, "%B %Y"))
+  sprintf("%s to %s", format(start, "%B %Y"), format(rain_period_end(start, n), "%B %Y"))
+}
+
+# rain_period_running(): from the daily totals (day, mm, n) for a period so far, the running total through the last complete day.
+#   $line has day (of the period, 1 on its first day) and cum; $today is the rain day in progress with its running total so far (NULL if none or the period has
+#   just begun); $gap is the first day with too few readings that is not the day in progress (NA if none), where the line stops. With override, a day with
+#   fewer readings than needed still counts (a day with none counts as no rain), the line carries on, and $short is how many such days it holds: the total is then
+#   a minimum, not a measurement.
+rain_period_running <- function(daily, now, period_start, override = FALSE) {
+  today <- rain_day_of(now)
+  period_start <- as.Date(period_start)
+  none <- list(line = data.table(day = integer(), cum = numeric()), today = NULL, gap = NA_integer_, short = 0L, period_start = period_start,
+               today_day = as.integer(today - period_start) + 1L, override = isTRUE(override))
+  if (is.na(period_start) || today < period_start) return(none)
+  d <- if (is.null(daily) || nrow(daily) == 0L) data.table(day = as.Date(character()), mm = numeric(), n = integer())
+       else data.table::as.data.table(daily)[, .(day = as.Date(day), mm = as.numeric(mm), n = as.integer(n))]
+  d <- d[day >= period_start & day <= today]
+  all_days <- data.table(day = seq(period_start, today, by = "day"))
   d <- merge(all_days, d, by = "day", all.x = TRUE)
   d[is.na(n), n := 0L]
-  d[, dom := as.integer(format(day, "%d"))]
-  d[, complete := n >= RAIN_MIN_COMPLETE * RAIN_DAY_READINGS]
+  d[, idx := as.integer(day - period_start) + 1L]
+  need <- if (isTRUE(override)) 1L else RAIN_MIN_COMPLETE * RAIN_DAY_READINGS
+  d[, complete := n >= need]
+  d[, full := n >= RAIN_MIN_COMPLETE * RAIN_DAY_READINGS]
   d[is.na(mm), mm := 0]
-  past <- d[dom < n_today]
+  td_idx <- as.integer(today - period_start) + 1L
+  past <- d[idx < td_idx]
   bad <- which(!past$complete)
-  gap <- if (length(bad)) past$dom[bad[1L]] else NA_integer_
+  gap <- if (length(bad)) past$idx[bad[1L]] else NA_integer_
   keep <- if (length(bad)) past[seq_len(bad[1L] - 1L)] else past
-  line <- data.table(day = keep$dom, cum = cumsum(keep$mm))
-  td <- d[dom == n_today]
-  today_row <- if (nrow(td) && is.na(gap) && td$n[1L] > 0L) data.table(day = n_today, cum = (if (nrow(line)) max(line$cum) else 0) + td$mm[1L], readings = td$n[1L]) else NULL
-  list(line = line, today = today_row, gap = gap, month_start = month_start, today_day = n_today)
+  short <- if (isTRUE(override)) as.integer(sum(!keep$full)) else 0L
+  line <- data.table(day = keep$idx, cum = cumsum(keep$mm))
+  td <- d[idx == td_idx]
+  today_row <- if (nrow(td) && is.na(gap) && td$n[1L] > 0L) data.table(day = td_idx, cum = (if (nrow(line)) max(line$cum) else 0) + td$mm[1L], readings = td$n[1L]) else NULL
+  list(line = line, today = today_row, gap = gap, short = short, period_start = period_start, today_day = td_idx, override = isTRUE(override))
 }
 
 # rain_standing(): where a running total stands against the reference lines for the same day, in the pipeline's words.

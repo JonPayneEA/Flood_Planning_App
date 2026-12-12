@@ -1232,6 +1232,10 @@ make_rain_tab <- function() tags$div(
   ),
   tags$div(
     class = "rain-month mt-4",
+    tags$div(class = "filter-row",
+             selectInput("rain_period", "Period for the comparison", choices = RAIN_PERIODS, selected = 1L, width = "200px"),
+             selectInput("rain_start", "Starting", choices = format(Sys.Date(), "%B %Y"), width = "200px"),
+             checkboxInput("rain_override", "Count days with too few readings (the total is then a minimum)", value = FALSE)),
     uiOutput("rain_month_head"),
     if (requireNamespace("plotly", quietly = TRUE)) plotly::plotlyOutput("rain_month_plot", height = "auto")
   ),

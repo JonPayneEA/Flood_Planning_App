@@ -1014,11 +1014,11 @@ fetch_rt_boundary <- function() rt_boundary(Sys.Date() - 1L)
 # The demo holds three years of readings.
 fetch_rt_span <- function(measure_uris) as.POSIXct(Sys.time(), tz = "UTC") - 3 * 365 * 86400
 
-# The month so far for one demo gauge: a believable run of rain days up to today's, the last one part-reported.
-fetch_rain_month <- function(measure_uri, month_start, cap = 100) {
+# A period so far for one demo gauge: a believable run of rain days up to today's, the last one part-reported.
+fetch_rain_period <- function(measure_uri, period_start, cap = 100) {
   now <- as.POSIXct(Sys.time(), tz = "UTC")
   today <- as.Date(now - 9 * 3600)
-  days <- seq(as.Date(month_start), today, by = "day")
+  days <- seq(as.Date(period_start), today, by = "day")
   set.seed(sum(utf8ToInt(as.character(measure_uri)[1L])) + as.integer(format(today, "%Y%m")))
   mm <- round(pmax(0, rgamma(length(days), shape = 0.5, rate = 0.22) * rbinom(length(days), 1, 0.55)), 1)
   n <- rep(96L, length(days))
@@ -1026,16 +1026,18 @@ fetch_rain_month <- function(measure_uri, month_start, cap = 100) {
   data.table(day = days, mm = mm, n = n)
 }
 
-# Reference lines that rise through a month like real ones: a mean that climbs at about 2 mm a day, bands that widen with the days.
-fetch_rain_reference <- function(wiski_id, month) {
-  m <- as.integer(month)[1L]
-  n_days <- as.integer(format(seq(as.Date(sprintf("2001-%02d-01", m)), by = "month", length.out = 2L)[2L] - 1L, "%d"))
+# Reference lines that rise through a period like real ones: a mean that climbs at about 2 mm a day, bands that widen with the days.
+fetch_rain_reference <- function(wiski_id, start_month, n_months = 1L) {
+  m <- as.integer(start_month)[1L]; n <- as.integer(n_months)[1L]
+  start <- as.Date(sprintf("2001-%02d-01", m))
+  n_days <- as.integer(seq(start, by = paste(n, "months"), length.out = 2L)[2L] - start)
   day <- seq_len(n_days)
-  rate <- 1.6 + 0.12 * (seq_len(12L)[m] %% 5L)
+  rate <- 1.6 + 0.12 * (m %% 5L)
   mean_ <- round(day * rate, 1)
-  data.table(month = m, day = day, mean = mean_, p5 = round(mean_ * (1 - 0.7 * (1 - exp(-day / 8))), 1), p10 = round(mean_ * (1 - 0.5 * (1 - exp(-day / 8))), 1),
-             p90 = round(mean_ * (1 + 0.6 * (1 - exp(-day / 8))), 1), p95 = round(mean_ * (1 + 0.9 * (1 - exp(-day / 8))), 1),
-             lowest = round(mean_ * (1 - 0.9 * (1 - exp(-day / 8))), 1), highest = round(mean_ * (1 + 1.6 * (1 - exp(-day / 8))), 1),
+  w <- 1 - exp(-day / (8 * sqrt(n)))
+  data.table(start_month = m, n_months = n, day = day, mean = mean_, p5 = round(mean_ * (1 - 0.7 * w), 1), p10 = round(mean_ * (1 - 0.5 * w), 1),
+             p90 = round(mean_ * (1 + 0.6 * w), 1), p95 = round(mean_ * (1 + 0.9 * w), 1),
+             lowest = round(mean_ * (1 - 0.9 * w), 1), highest = round(mean_ * (1 + 1.6 * w), 1),
              years = 60L, normal_years = 30L, first_year = 1961L, last_year = 2025L)
 }
 

@@ -2147,21 +2147,44 @@ test_that("a rain day belongs to the 09:00 it starts at", {
   expect_equal(rain_day_of(as.POSIXct("2026-11-01 03:00", tz = "UTC")), as.Date("2026-10-31"))   # the small hours still belong to October
 })
 
-test_that("the month's running total counts complete days, stops at a gap and keeps today apart", {
+test_that("the period's running total counts complete days, stops at a gap and keeps today apart", {
   now <- as.POSIXct("2026-10-05 15:00", tz = "UTC")                                  # the 5 October rain day, part way
+  start <- as.Date("2026-10-01")
   daily <- data.table::data.table(day = as.Date(c("2026-10-01", "2026-10-02", "2026-10-03", "2026-10-04", "2026-10-05")),
                                   mm = c(1, 2, 3, 4, 1.5), n = c(96L, 96L, 96L, 96L, 24L))
-  r <- rain_month_running(daily, now)
+  r <- rain_period_running(daily, now, start)
   expect_equal(r$line$day, 1:4); expect_equal(r$line$cum, c(1, 3, 6, 10))
   expect_equal(r$today$cum, 11.5); expect_equal(r$today$readings, 24L)               # today's partial rain is kept apart, not dropped as a fault
-  expect_true(is.na(r$gap))
-  gappy <- copy(daily)[3L, n := 40L]                                               # 3 October has too few readings: the line ends at 2 October
-  g <- rain_month_running(gappy, now)
+  expect_true(is.na(r$gap)); expect_equal(r$short, 0L)
+  gappy <- data.table::copy(daily)[3L, n := 40L]                                   # 3 October has too few readings: the line ends at 2 October
+  g <- rain_period_running(gappy, now, start)
   expect_equal(g$line$day, 1:2); expect_equal(g$gap, 3L); expect_null(g$today)
-  missing_day <- daily[-2L]                                                        # no row at all for 2 October is a gap, not a dry day
-  expect_equal(rain_month_running(missing_day, now)$gap, 2L)
-  expect_equal(nrow(rain_month_running(NULL, now)$line), 0L)
-  expect_equal(nrow(rain_month_running(daily, as.POSIXct("2026-10-01 12:00", tz = "UTC"))$line), 0L)   # the first rain day has no complete day behind it
+  expect_equal(rain_period_running(daily[-2L], now, start)$gap, 2L)                  # no row at all for 2 October is a gap, not a dry day
+  expect_equal(nrow(rain_period_running(NULL, now, start)$line), 0L)
+  expect_equal(nrow(rain_period_running(daily, as.POSIXct("2026-10-01 12:00", tz = "UTC"), start)$line), 0L)   # the first rain day has no complete day behind it
+})
+
+test_that("the override counts short days and says how many, and a day with no readings counts as no rain", {
+  now <- as.POSIXct("2026-10-05 15:00", tz = "UTC"); start <- as.Date("2026-10-01")
+  daily <- data.table::data.table(day = as.Date(c("2026-10-01", "2026-10-03", "2026-10-04", "2026-10-05")), mm = c(1, 3, 4, 1.5), n = c(96L, 40L, 96L, 24L))
+  o <- rain_period_running(daily, now, start, override = TRUE)
+  expect_equal(o$line$day, 1:4); expect_equal(o$line$cum, c(1, 1, 4, 8))             # 2 October had no readings: no rain, not a stop
+  expect_equal(o$short, 2L); expect_true(is.na(o$gap)); expect_true(o$override)
+  expect_equal(rain_period_running(daily, now, start)$line$day, 1L)                  # without it the line stops at the first short day
+})
+
+test_that("the periods offered hold today, the water year starts only in October, and each has a natural start", {
+  now <- as.POSIXct("2026-12-12 15:00", tz = "UTC")
+  expect_equal(rain_period_starts(now, 1L), as.Date("2026-12-01"))
+  expect_equal(rain_period_starts(now, 3L), as.Date(c("2026-12-01", "2026-11-01", "2026-10-01")))
+  expect_equal(length(rain_period_starts(now, 6L)), 6L)
+  expect_equal(rain_period_starts(now, 12L), as.Date("2026-10-01"))
+  expect_equal(rain_period_starts(as.POSIXct("2026-05-10", tz = "UTC"), 12L), as.Date("2025-10-01"))
+  expect_equal(rain_default_start(rain_period_starts(now, 3L), 3L), as.Date("2026-12-01"))       # the winter season
+  expect_equal(rain_default_start(rain_period_starts(now, 6L), 6L), as.Date("2026-10-01"))       # the winter half-year
+  expect_equal(rain_period_end(as.Date("2026-12-01"), 3L), as.Date("2027-02-28"))
+  expect_equal(rain_period_label(as.Date("2026-12-01"), 3L), "December 2026 to February 2027")
+  expect_equal(rain_period_label(as.Date("2026-10-01"), 1L), "October 2026")
 })
 
 test_that("a running total is placed against the reference lines in the pipeline's words", {
