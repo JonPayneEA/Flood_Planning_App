@@ -88,6 +88,9 @@ db_query <- function(sql) {
 
   note <- function(r) { .fgs_db$outage <- r$state; if (!is.null(r$log)) db_log(r$log) }
 
+  started <- timing_seconds(); answered <- FALSE
+  on.exit(timing_query(started, answered))
+
   result <- with_retries(
     function() {
       con <- db_connection()
@@ -105,6 +108,7 @@ db_query <- function(sql) {
   )
   note(outage_success(.fgs_db$outage, Sys.time()))
   setDT(result)
+  answered <- TRUE
   result[]
 }
 
@@ -1887,6 +1891,7 @@ CACHE_MAX_ENTRIES <- 200L
 NEG_CACHE_SECONDS <- 300     # how long a "table does not exist" answer is remembered
 
 cache_clear <- function() {
+  timing_write("cache_clear", "cache_clear")
   rm(list = ls(.fgs_cache,     all.names = TRUE), envir = .fgs_cache)
   rm(list = ls(.fgs_neg_cache, all.names = TRUE), envir = .fgs_neg_cache)
   invisible(NULL)
@@ -1905,15 +1910,20 @@ with_cache <- function(fn, name, ttl = CACHE_TTL_SECONDS, group = NULL) {
     now  <- Sys.time()
 
     bad <- .fgs_neg_cache[[key]]
-    if (!is.null(bad) && as.numeric(difftime(now, bad$at, units = "secs")) < NEG_CACHE_SECONDS) stop(bad$msg, call. = FALSE)
+    if (!is.null(bad) && as.numeric(difftime(now, bad$at, units = "secs")) < NEG_CACHE_SECONDS) {
+      timing_cache("missing_table")
+      stop(bad$msg, call. = FALSE)
+    }
 
     if (ttl > 0) {
       hit <- .fgs_cache[[key]]
       if (!is.null(hit) && as.numeric(difftime(now, hit$at, units = "secs")) < ttl) {
+        timing_cache("hit")
         return(if (is.data.table(hit$value)) copy(hit$value) else hit$value)
       }
     }
 
+    if (ttl > 0) timing_cache("miss")
     t0 <- Sys.time()
     value <- tryCatch(fn(...), error = function(e) {
       if (!is.null(missing_table_info(conditionMessage(e)))) {
@@ -2077,3 +2087,6 @@ fetch_data_signature               <- with_cache(fetch_data_signature,          
 # =============================================================================
 
 if (DEMO_MODE) source("demo.R", local = TRUE)
+
+# With FGS_TIMING_LOG=1, time every fetch_* function (timing.R). Last, so it wraps the cached versions, or the demo ones.
+if (TIMING_LOG) timing_wrap_fetches(environment())

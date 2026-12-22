@@ -99,6 +99,7 @@ or after a network failure), so that overhead is paid once, not per query.
 | `guide.R` | The Guide tab: how each product is calculated. All the wording is here and is tested against the code and the pipeline's `config.py`. |
 | `demo.R` | Synthetic data for demo mode. Replaces every query. Fictional throughout. |
 | `theme.R` | Logo palette, Bootstrap theme and header mark, in one place. |
+| `timing.R` | The timing log, off by default. `tools/timing_summary.R` reads it. See Timing log. |
 | `design.R` | The design system and page shell: GOV.UK-style tokens, `design_css()`, the section list `APP_SECTIONS`, masthead, navigation, footer, the Planned page and the demo-only Style guide. |
 | `helpers.R` | Pure functions (colours, popups, staleness, statement choice). Unit tested. |
 | `app_ui.R` | Layout, sidebar, panels, custom CSS, risk matrix grid builder. Every section is a function of the request, which bookmarking needs. |
@@ -224,10 +225,24 @@ Optional settings, all in `.env.example`:
 | `FGS_DEFAULT_NATIONS` | `E14` | Which nations the **Nations** filter starts on: `E14` England, `W07` Wales, `S14` Scotland, `N06` Northern Ireland. A comma separated list, for example `E14,W07`. The data always holds all four; the filter under the header changes the choice, and clearing it shows all four. |
 | `FGS_POC_FEATURES` | `1` | `0` hides the proof-of-concept features (the look-back). |
 | `FGS_SHOW_QUERY_PROGRESS` | off | `1` shows the driver's "Submitting query" progress pop-ups again. Off by default: they appeared for every query, with terminal colour codes in the text. |
+| `FGS_TIMING_LOG` | off | `1` writes how long each query and page takes to the log. See Timing log. |
 | `FGS_DEMO_MODE` | off | `1` runs on generated data with no warehouse. See Demo mode. |
 
 On Connect, set these under the content's Advanced tab, Environment variables.
 Do not deploy `.env`; `.rscignore` already excludes it.
+
+## Timing log
+
+Shows which pages and queries are slow, and whether people wait on the warehouse or on each other.
+
+1. On Connect, set `FGS_TIMING_LOG` to `1` and use the app as normal for a day.
+2. Save the content's logs to a file, one per R process if there are several.
+3. Run `Rscript tools/timing_summary.R the-log.txt`. It needs base R only.
+4. Remove the variable when you have what you need.
+
+Page times are measured in the browser, from choosing a tab until the server goes quiet, so they include time
+spent queueing. The log holds no user names, SQL or query arguments. Sessions are numbered, not named. `timing.R`
+describes each field.
 
 ## Demo mode
 

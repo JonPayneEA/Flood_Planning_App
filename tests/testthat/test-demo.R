@@ -8,7 +8,7 @@ demo_env <- local({
   assign("DEMO_MODE", TRUE, envir = env)
   assign("CACHE_TTL_SECONDS", 0, envir = env)
   old <- setwd(app_root); on.exit(setwd(old))
-  source("data.R", local = env)
+  source("timing.R", local = env); source("data.R", local = env)
   env
 })
 scn <- c("quiet", "developing", "severe")
