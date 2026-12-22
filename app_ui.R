@@ -1784,6 +1784,8 @@ ui <- function(request) {
     if (DEMO_MODE) make_demo_controls(),
     # Shown only when the pipeline is failing, stale or unreadable.
     uiOutput("stale_banner"),
+    # Shown only while a feed the pages rest on could not be read.
+    uiOutput("feeds_banner"),
     # Shown only when a pipeline table has not been built yet.
     uiOutput("data_gaps_banner"),
 
