@@ -2205,3 +2205,53 @@ test_that("the shading between a running total and the mean changes colour where
   expect_equal(nrow(rain_cross_fill(integer(), numeric(), numeric())), 0L)
   expect_equal(nrow(rain_cross_fill(1:2, c(1, NA), c(1, 1))), 1L)                     # a missing value is dropped, not drawn
 })
+
+test_that("what could not be read shows as not available, never as nothing in force", {
+  w <- data.frame(kind = "area", id = c("A1", "A2"), name = c("One", "Two"), stringsAsFactors = FALSE)
+  r <- watch_area_rows(w, NULL, NULL, NULL)
+  expect_equal(unique(c(r$now, r$forecast, r$change)), "Not available")
+  none <- data.frame(flood_area_id = character(), severity_level = integer(), time_raised = character(), time_severity_changed = character())
+  r <- watch_area_rows(w, none, watch_forecast_worst(NULL), data.frame(ea_area_code = character(), ended_at = character()))
+  expect_equal(r$now, rep("Nothing in force", 2L)); expect_equal(r$change, rep("No change", 2L)); expect_equal(r$forecast, rep("None flagged", 2L))
+  expect_equal(watch_area_rows(w, none, watch_forecast_worst(NULL), NULL)$change, rep("Not available", 2L))        # the withdrawals could not be read
+  expect_equal(watch_constituency_rows(data.frame(id = "C1", name = "A"), NULL)$now, "Not available")
+  expect_equal(watch_site_rows(data.frame(id = "S1", name = "A"), NULL)$now, "Not available")
+
+  links <- data.frame(ea_area_code = c("A1", "A2"), lrf_id = "L1", intersection_pct = 1); lrfs <- data.frame(lrf_id = "L1", name = "Alpha")
+  pot <- data.frame(ea_area_code = "A1", ea_area_name = "One", ea_area_type = "flood_alert", worst_rank = 2L, first_day = 1L)
+  x <- lrf_rollup(NULL, pot, links, lrfs)
+  expect_true(is.na(x$severe) && is.na(x$alerts)); expect_equal(x$worst, "Not available"); expect_equal(x$potential, 1L)
+  y <- lrf_rollup(none, NULL, links, lrfs)
+  expect_equal(y$worst, "Nothing in force"); expect_true(is.na(y$potential))
+  expect_equal(kpi_total(x$severe), "-"); expect_equal(places_affected(x$worst), "-"); expect_equal(places_affected(y$worst), 0L)
+  expect_match(rollup_popup(x), "Warnings in force: not available; 1 potential"); expect_match(rollup_popup(y), "0 alerts in force; potential not available")
+  expect_match(level_cell("Not available"), ">Not available<"); expect_false(grepl(">None<", level_cell("Not available")))
+  expect_equal(inforce_words(c(NA, 1L), c(NA, 0L), c(NA, 0L)), c("Not available", "1 severe")); expect_equal(potential_words(c(NA, 0L, 2L)), c("Not available", "", "2 areas"))
+
+  cl <- data.frame(ea_area_code = "A1", constituency_id = "C1", share_of_area_in_constituency = 1)
+  expect_false(constituency_flags(NULL, pot, cl, "C1")$in_force_known); expect_false(constituency_flags(none, pot, NULL, "C1")$in_force_known)
+  ok <- constituency_flags(none, pot, cl, "C1"); expect_true(ok$in_force_known && ok$potential_known)
+  expect_true(is.na(compare_profile("C1", "A", flags = constituency_flags(none, NULL, cl, "C1"))$now$potential))
+})
+
+test_that("the failed feeds message puts the warnings first and says how old the data is", {
+  at <- as.POSIXct("2026-12-22 14:05:00", tz = "UTC")
+  expect_equal(feeds_message(list()), "")
+  m <- feeds_message(list(situation = list(name = "situation", read_at = at), inforce = list(name = "inforce", read_at = at)))
+  expect_match(m, "^The warnings in force could not be refreshed. Those shown were read at 22 Dec 14:05 UTC")
+  expect_match(m, "Also not read: constituency situation (showing 22 Dec 14:05 UTC).", fixed = TRUE)
+  expect_match(feeds_message(list(list(name = "inforce", read_at = as.POSIXct(NA)))), "^The warnings in force could not be read. Something may be in force")
+  expect_match(feeds_message(list(list(name = "history", read_at = as.POSIXct(NA)))), "^Some data could not be read: warning history\\.")
+})
+
+test_that("the constituency brief says when the warnings could not be read, or are old", {
+  cc <- data.frame(constituency_code = "C1", constituency_name = "Alpha", people = 100, people_rs_high_medium = 10, people_high_medium_not_in_warning_area = 5,
+                   people_high_medium_not_in_alert_area = 5, people_fz3 = 8, sites = 2)
+  said <- function(k) { got <- NULL; f <- constituency_brief_pdf; e <- new.env(parent = environment(f)); e$brief_pdf <- function(file, ..., blocks) got <<- unlist(lapply(blocks, `[[`, "text")); environment(f) <- e; f("x", k); paste(got, collapse = " ") }
+  fl <- constituency_flags(NULL, NULL, NULL, "C1")
+  t1 <- said(constituency_brief_content(cc, flags = fl))
+  expect_match(t1, "warnings in force could not be read"); expect_false(grepl("No flood alert or flood warning", t1)); expect_match(t1, "areas under the forecast could not be read")
+  t2 <- said(constituency_brief_content(cc, flags = constituency_flags(data.frame(flood_area_id = "Z", severity_level = 3L), NULL, data.frame(ea_area_code = "A", constituency_id = "C1", share_of_area_in_constituency = 1), "C1"),
+                                        inforce_read_at = as.POSIXct("2026-12-22 14:05:00", tz = "UTC")))
+  expect_match(t2, "No flood alert or flood warning is in force"); expect_match(t2, "read at 22 Dec 14:05 UTC and may have changed")
+})

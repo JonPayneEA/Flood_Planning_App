@@ -61,14 +61,85 @@ server <- function(input, output, session) {
   # Off with auto-refresh: FGS_AUTO_REFRESH_SECONDS=0 means no signature queries at all, and the cache lifetime alone bounds its age.
   if (!DEMO_MODE && AUTO_REFRESH_SECONDS > 0) cache_validate()
 
-  recent_rv <- reactiveVal(data.table())
+  # Tables the pipeline has not built yet (name -> notebook number). Filled by
+  # safe_fetch() when the warehouse says a table does not exist, cleared on
+  # Refresh, and shown on screen so a missing table is never a silent gap.
+  # One reactiveVal holding a named list, not reactiveValues: a reactiveValues
+  # entry cannot be deleted (assigning NULL leaves the key listed), so a cleared
+  # gap would still show.
+  data_gaps <- reactiveVal(list())
+  reset_gaps <- function() data_gaps(list())
+  has_gap <- function(table) table %in% names(isolate(data_gaps()))
+
+  logged_failures <- new.env()    # one console line per distinct failure, not one per click
+
+  # Runs one fetch. Never throws: returns NULL on failure, after saying why in
+  # the console (naming the fetch) and, for the two failures we can explain, on
+  # screen: a table that does not exist yet, and a warehouse that cannot be reached.
+  # `.on_error` is told of every failure, with the condition, before the NULL comes back.
+  safe_fetch <- function(fn, ..., .label = NULL, .on_error = NULL) {
+    label <- .label %||% deparse(substitute(fn))
+    tryCatch(fn(...), error = function(e) {
+      msg <- conditionMessage(e)
+      key <- paste(label, substr(msg, 1L, 80L))
+      # A dropped connection is logged by the database layer (db_query), which knows how
+      # long it has lasted. Logging it here too would repeat it.
+      if (!is_connection_error(msg) && is.null(logged_failures[[key]])) {
+        assign(key, TRUE, envir = logged_failures)
+        message("[", format(Sys.time(), "%H:%M:%S"), "] ", label, " failed: ", msg)
+      }
+      gap <- missing_table_info(msg)
+      if (!is.null(gap)) {
+        g <- isolate(data_gaps())
+        if (!(gap$table %in% names(g))) { g[[gap$table]] <- gap$job; data_gaps(g) }
+      } else if (is_connection_error(msg)) {
+        showNotification("Could not reach the Databricks warehouse. Anything already on screen may be out of date.",
+                         type = "warning", id = "warehouse_unreachable", duration = 12)
+      }
+      if (!is.null(.on_error)) .on_error(e)
+      NULL
+    })
+  }
+
+  # ---------------------------------------------------------------------------
+  # Feeds: the tables every page reads, loaded at session start, on Refresh and when the pipeline publishes.
+  #
+  # A feed that fails keeps the last data it had, and is listed in feeds_failed() with the time that data was read. A feed that has never loaded stays
+  # NULL, and every page must read NULL as "not known", never as "nothing". While any feed is failing, a banner names it above every tab and the
+  # session tries it again every FEED_RETRY_SECONDS. A table that does not exist yet is not a failure: data_gaps() covers it.
+  # ---------------------------------------------------------------------------
+  FEED_RETRY_SECONDS <- 60
+  feeds_failed  <- reactiveVal(list())       # feed name -> list(name, read_at); read_at is NA when the feed has never loaded
+  feeds_failing <- reactiveVal(FALSE)        # changes only when the first feed fails or the last one recovers
+  feeds_read_at <- new.env()
+
+  set_feed_failed <- function(name, failed) {
+    x <- isolate(feeds_failed())
+    if (failed && is.null(x[[name]])) x[[name]] <- list(name = name, read_at = feeds_read_at[[name]] %||% as.POSIXct(NA)) else if (!failed) x[[name]] <- NULL
+    feeds_failed(x); feeds_failing(length(x) > 0L)
+  }
+
+  # Reads one feed into its reactive value. TRUE when it was read. On a failure the value is left as it was. `quiet` is for a table that need not
+  # exist: its absence is neither a gap nor a failure.
+  load_feed <- function(name, rv, fn, ..., .label = name, quiet = FALSE) {
+    err <- NULL
+    x <- if (quiet) tryCatch(fn(...), error = function(e) { err <<- e; NULL })
+         else safe_fetch(fn, ..., .label = .label, .on_error = function(e) err <<- e)
+    if (is.null(err)) { rv(x); assign(name, Sys.time(), envir = feeds_read_at) }
+    absent <- !is.null(err) && !is.null(missing_table_info(conditionMessage(err))) && is.null(feeds_read_at[[name]])
+    set_feed_failed(name, !is.null(err) && !absent)
+    is.null(err)
+  }
+
+  # Empty but with its columns: the pages look a statement up in it by id, even before a list has loaded.
+  recent_rv <- reactiveVal(data.table(statement_id = integer(), issued_at = character()))
 
   # The Met Office named storms, read once per session. A failure leaves the page working without the picker.
   storm_events <- local({ ev <- NULL; got <- FALSE; function() { if (!got) { ev <<- tryCatch(as.data.table(fetch_named_events()), error = function(e) NULL); got <<- TRUE }; ev } })
 
   load_statements <- function(keep_selected = FALSE) {
-    dt <- fetch_recent_statements(100L)
-    recent_rv(dt)
+    if (!load_feed("statements", recent_rv, fetch_recent_statements, 100L, .label = "fetch_recent_statements")) return()
+    dt <- isolate(recent_rv())
     if (nrow(dt) == 0L) return()
     ev <- storm_events()
     updateSelectInput(session, "arch_storm", choices = storm_choices(ev), selected = isolate(input$arch_storm) %||% "")
@@ -114,18 +185,22 @@ server <- function(input, output, session) {
   #
   # ea_area_constituency_lookup and mp_contact_details are static reference
   # tables, not statement-specific, so they're fetched once per session here
+  # (again only while a read has failed)
   # rather than re-queried on every filter change. Used by the CSV export and
   # by the area-list search box (constituency name as a search key).
   # ---------------------------------------------------------------------------
 
-  ea_constituency_lookup <- fetch_ea_constituency_mp()
+  lookup_rv <- reactiveVal(data.table(ea_area_code = character(), constituency_id = character(), constituency_name = character(), constituency_overlap_pct = numeric(),
+                                      mp_name = character(), mp_party = character(), mp_email = character(), mp_phone = character()))
+  load_lookup <- function() load_feed("lookup", lookup_rv, fetch_ea_constituency_mp, .label = "fetch_ea_constituency_mp")
+  load_lookup()
 
   # The nations chosen at the top of the page (see the Nations filter). NULL means all four.
   nation_codes <- reactive(input$nations)
 
   # The lookup limited to the chosen nations. An older lookup with no constituency_id is used as it is.
   scoped_lookup <- reactive({
-    lk <- ea_constituency_lookup
+    lk <- lookup_rv()
     if (!("constituency_id" %in% names(lk))) return(lk)
     lk[in_nations(constituency_id, nation_codes())]
   })
@@ -622,7 +697,7 @@ server <- function(input, output, session) {
   # Affected-areas CSV export.
   #
   # Joins the currently filtered ea_areas() against the constituency/MP
-  # lookup (fetched once per session, see ea_constituency_lookup above) so
+  # lookup (fetched once per session, see lookup_rv above) so
   # forecasters can hand the affected-area list to colleagues with MP
   # contact details attached.
   #
@@ -762,7 +837,8 @@ server <- function(input, output, session) {
 
   output$map_key <- renderUI({
     f <- inforce_rv()
-    if (!isTRUE(input$layer_inforce) || is.null(f)) return(NULL)
+    if (!isTRUE(input$layer_inforce)) return(NULL)
+    if (is.null(f)) return(tags$div(class = "map-key text-muted small mt-1", "The warnings in force could not be read, so none are drawn. Some may be in force."))
     m <- tryCatch(inforce_marker_data(), error = function(e) NULL)
     unplaced <- if (is.null(m)) 0L else as.integer(attr(m, "unplaced") %||% 0L)
     outside <- if (is.null(m) || nrow(m) == 0L) 0L else sum(!m$centroid_inside, na.rm = TRUE)
@@ -877,49 +953,18 @@ server <- function(input, output, session) {
   # does not depend on any of these.
   # ===========================================================================
 
-  # Tables the pipeline has not built yet (name -> notebook number). Filled by
-  # safe_fetch() when the warehouse says a table does not exist, cleared on
-  # Refresh, and shown on screen so a missing table is never a silent gap.
-  # One reactiveVal holding a named list, not reactiveValues: a reactiveValues
-  # entry cannot be deleted (assigning NULL leaves the key listed), so a cleared
-  # gap would still show.
-  data_gaps <- reactiveVal(list())
-  reset_gaps <- function() data_gaps(list())
-  has_gap <- function(table) table %in% names(isolate(data_gaps()))
-
-  logged_failures <- new.env()    # one console line per distinct failure, not one per click
-
-  # Runs one fetch. Never throws: returns NULL on failure, after saying why in
-  # the console (naming the fetch) and, for the two failures we can explain, on
-  # screen: a table that does not exist yet, and a warehouse that cannot be reached.
-  safe_fetch <- function(fn, ...) {
-    label <- deparse(substitute(fn))
-    tryCatch(fn(...), error = function(e) {
-      msg <- conditionMessage(e)
-      key <- paste(label, substr(msg, 1L, 80L))
-      # A dropped connection is logged by the database layer (db_query), which knows how
-      # long it has lasted. Logging it here too would repeat it.
-      if (!is_connection_error(msg) && is.null(logged_failures[[key]])) {
-        assign(key, TRUE, envir = logged_failures)
-        message("[", format(Sys.time(), "%H:%M:%S"), "] ", label, " failed: ", msg)
-      }
-      gap <- missing_table_info(msg)
-      if (!is.null(gap)) {
-        g <- isolate(data_gaps())
-        if (!(gap$table %in% names(g))) { g[[gap$table]] <- gap$job; data_gaps(g) }
-      } else if (is_connection_error(msg)) {
-        showNotification("Could not reach the Databricks warehouse. The app is showing the last data it has and will keep trying.",
-                         type = "warning", id = "warehouse_unreachable", duration = 12)
-      }
-      NULL
-    })
-  }
-
   # Shown above every tab when a pipeline table is missing.
   output$data_gaps_banner <- renderUI({
     g <- data_gaps()
     if (length(g) == 0L) return(NULL)
     tags$div(class = "gaps-banner", role = "status", gaps_message(g, location = paste0(CAT, ".", SCH)))
+  })
+
+  # Shown above every tab while a feed is failing: which, and how old the data on screen is.
+  output$feeds_banner <- renderUI({
+    x <- feeds_failed()
+    if (length(x) == 0L) return(NULL)
+    tags$div(class = paste("stale-banner", if ("inforce" %in% names(x)) "stale-bad" else "stale-warn"), role = "alert", tags$span(feeds_message(x)))
   })
 
   gap_text <- function(table, what) {
@@ -939,7 +984,7 @@ server <- function(input, output, session) {
   short_ts <- function(x) sub("T", " ", substr(as.character(x), 1L, 16L), fixed = TRUE)
 
   # Loaded at session start and again on each Refresh click, alongside the
-  # statement list. NULL means "could not load".
+  # statement list. NULL means "never loaded": see Feeds, above.
   health_rv    <- reactiveVal(NULL)
   situation_rv <- reactiveVal(NULL)
   inforce_rv   <- reactiveVal(NULL)
@@ -952,18 +997,38 @@ server <- function(input, output, session) {
     if (is.null(e)) NULL else e[in_nations(constituency_id, nation_codes())]
   })
 
-  load_products <- function() {
-    health_rv(safe_fetch(fetch_pipeline_health))
-    situation_rv(safe_fetch(fetch_situation))
-    inforce_rv(safe_fetch(fetch_warnings_in_force))
-    briefing_rv(safe_fetch(fetch_briefing_drafts))
-    exposure_rv(safe_fetch(fetch_exposure, 12L))
-    history_rv(safe_fetch(fetch_warning_history))
-    sources_rv(tryCatch(fetch_data_sources(), error = function(e) NULL))
-  }
+  # How to load each feed, by name, so that one that failed can be tried again on its own.
+  feed_loaders <- list(
+    inforce    = function() load_feed("inforce",   inforce_rv,   fetch_warnings_in_force, .label = "fetch_warnings_in_force"),
+    situation  = function() load_feed("situation", situation_rv, fetch_situation,         .label = "fetch_situation"),
+    health     = function() load_feed("health",    health_rv,    fetch_pipeline_health,   .label = "fetch_pipeline_health"),
+    briefing   = function() load_feed("briefing",  briefing_rv,  fetch_briefing_drafts,   .label = "fetch_briefing_drafts"),
+    exposure   = function() load_feed("exposure",  exposure_rv,  fetch_exposure, 12L,     .label = "fetch_exposure"),
+    history    = function() load_feed("history",   history_rv,   fetch_warning_history,   .label = "fetch_warning_history"),
+    sources    = function() load_feed("sources",   sources_rv,   fetch_data_sources,      quiet = TRUE))
+  load_products <- function() for (f in feed_loaders) f()
 
   load_products()
-  observeEvent(input$refresh_data, load_products(), ignoreInit = TRUE)
+  observeEvent(input$refresh_data, { load_products(); if ("lookup" %in% names(feeds_failed())) load_lookup() }, ignoreInit = TRUE)
+
+  # Try the failed feeds again until they load. The signature query goes first, so that while the warehouse is down each try costs one failed query and not
+  # one for every feed. This runs with auto-refresh off too: it does nothing unless a feed has failed.
+  retry_feeds <- function() {
+    down <- tryCatch({ fetch_data_signature(); FALSE }, error = function(e) is_connection_error(conditionMessage(e)))
+    if (down) return(invisible())
+    before <- names(feeds_failed())
+    for (n in before) switch(n, statements = load_statements(keep_selected = TRUE), lookup = load_lookup(), feed_loaders[[n]]())
+    after <- names(feeds_failed())
+    if (length(setdiff(before, after)) == 0L) return(invisible())
+    data_version(data_version() + 1L)
+    if (length(after) == 0L) showNotification("The data that could not be read has now loaded.", type = "message", duration = 6, id = "feeds_recovered")
+  }
+  feed_retry <- new.env(); feed_retry$waiting <- FALSE
+  observe({
+    if (!feeds_failing()) { feed_retry$waiting <- FALSE; return() }
+    invalidateLater(FEED_RETRY_SECONDS * 1000, session)
+    if (feed_retry$waiting) isolate(retry_feeds()) else feed_retry$waiting <- TRUE     # the first run follows the failure at once: wait, then try
+  })
 
 
   # ---------------------------------------------------------------------------
@@ -1032,7 +1097,7 @@ server <- function(input, output, session) {
 
     observeEvent(input$demo_problem, {
       session$userData$demo_problem <- isTRUE(input$demo_problem)
-      health_rv(safe_fetch(fetch_pipeline_health))
+      feed_loaders$health()
     }, ignoreInit = TRUE)
 
     output$audit_table <- DT::renderDataTable({
@@ -1417,7 +1482,9 @@ server <- function(input, output, session) {
         load_statements(keep_selected = TRUE)
         load_products()
         data_version(isolate(data_version()) + 1L)
-        showNotification("New pipeline data loaded.", type = "message", duration = 6, id = "new_data")
+        # A feed that failed is tried again on its own (see retry_feeds), since this signature will not look new a second time.
+        if (length(isolate(feeds_failed())) == 0L) showNotification("New pipeline data loaded.", type = "message", duration = 6, id = "new_data")
+        else showNotification("The pipeline has published new data, but some of it could not be read. The app will keep trying.", type = "warning", duration = 12, id = "new_data")
       }
     })
   }
@@ -1561,13 +1628,14 @@ server <- function(input, output, session) {
     if (!is.null(known)) { k <- match(ids, known$area_id); nm <- ifelse(is.na(k), nm, known$area_name[k]) }
     nm[is.na(nm)] <- ids[is.na(nm)]
     cur <- current_statement()
+    fc_known <- !is.null(cur)
     fc <- if (is.null(cur)) NULL else data.table::rbindlist(lapply(1:5, function(dd) {
-      x <- tryCatch(as.data.table(fetch_ea_areas_for_statement(cur$statement_id, dd)), error = function(e) NULL)
+      x <- tryCatch(as.data.table(fetch_ea_areas_for_statement(cur$statement_id, dd)), error = function(e) { fc_known <<- FALSE; NULL })
       if (is.null(x) || nrow(x) == 0L) return(NULL)
       x <- x[ea_area_code %in% ids, .(ea_area_code, risk_colour, risk_level)]; x[, day_index := dd]; x
     }), use.names = TRUE, fill = TRUE)
     wd <- tryCatch(fetch_recent_withdrawals(ids), error = function(e) NULL)
-    watch_area_rows(data.frame(kind = "area", id = ids, name = nm, stringsAsFactors = FALSE), inforce_rv(), watch_forecast_worst(fc), wd)
+    watch_area_rows(data.frame(kind = "area", id = ids, name = nm, stringsAsFactors = FALSE), inforce_rv(), if (fc_known) watch_forecast_worst(fc), wd)
   })
 
   output$wl_empty <- renderUI({
@@ -1662,8 +1730,8 @@ server <- function(input, output, session) {
       uiOutput("lrf_kpis"))
   })
   output$lrf_kpis <- renderUI({
-    r <- lrf_roll(); n <- function(v) formatC(sum(v), format = "d", big.mark = ",")
-    kpi_cards(list(list(label = "Forums affected", value = sum(r$worst != "Nothing in force"), of = nrow(r)),
+    r <- lrf_roll(); n <- kpi_total
+    kpi_cards(list(list(label = "Forums affected", value = places_affected(r$worst), of = nrow(r)),
                    list(label = "Severe flood warnings", value = n(r$severe), tone = "sev"), list(label = "Flood warnings", value = n(r$warnings), tone = "warn"),
                    list(label = "Flood alerts", value = n(r$alerts), tone = "alert"), list(label = "Potential (forecast)", value = n(r$potential), tone = "fc")))
   })
@@ -1672,9 +1740,8 @@ server <- function(input, output, session) {
     m <- leaflet::setView(leaflet::addProviderTiles(leaflet::leaflet(), leaflet::providers$OpenStreetMap), lng = -1.5, lat = 52.8, zoom = 6)
     sh <- lrf_shapes(); req(!is.null(sh)); r <- lrf_roll(); req(nrow(r) > 0L)
     k <- match(sh$lrf_id, r$lrf_id)
-    col <- ifelse(r$worst[k] == "Nothing in force", "#B1B4B6", unname(ISSUED_COLOURS[r$worst[k]]))
-    pop <- sprintf("<strong>%s</strong><br>%s<br>%d severe, %d warnings, %d alerts in force; %d potential", htmltools::htmlEscape(r$name[k]), r$worst[k], r$severe[k], r$warnings[k], r$alerts[k], r$potential[k])
-    leaflet::addPolygons(m, data = sh, group = "lrf", layerId = ~lrf_id, color = "#0B0C0C", weight = 1.5, fillColor = col, fillOpacity = 0.55, popup = pop,
+    pop <- rollup_popup(r[k, , drop = FALSE])
+    leaflet::addPolygons(m, data = sh, group = "lrf", layerId = ~lrf_id, color = "#0B0C0C", weight = 1.5, fillColor = level_colour(r$worst[k]), fillOpacity = 0.55, popup = pop,
                          highlightOptions = leaflet::highlightOptions(weight = 3, bringToFront = TRUE))
   })
 
@@ -1689,7 +1756,8 @@ server <- function(input, output, session) {
     row <- input$lrf_table_rows_selected; req(row); r <- lrf_roll(); req(row <= nrow(r))
     x <- lrf_in_force_areas(inforce_rv(), lrf_links(), r$lrf_id[row])
     tagList(tags$h2(r$name[row]),
-      if (nrow(x) == 0L) tags$p("Nothing is in force in this forum.")
+      if (is.null(inforce_rv())) tags$p(INFORCE_UNKNOWN)
+      else if (nrow(x) == 0L) tags$p("Nothing is in force in this forum.")
       else tags$table(class = "table table-sm", tags$thead(tags$tr(tags$th("Level"), tags$th("Target area"), tags$th("In force since (UTC)"))),
         tags$tbody(lapply(seq_len(nrow(x)), function(i) tags$tr(tags$td(x$level[i]), tags$td(x$area[i]), tags$td(if (is.na(x$since[i])) "" else format(x$since[i], "%d %b %H:%M")))))))
   })
@@ -1715,8 +1783,9 @@ server <- function(input, output, session) {
       sit <- lrf_rollup(inforce_rv(), pot, lk, sf::st_drop_geometry(sh))
       k <- match(r$lrf_id, sit$lrf_id)
       r$severe <- sit$severe[k]; r$warnings <- sit$warnings[k]; r$alerts <- sit$alerts[k]; r$potential <- sit$potential[k]
-      for (cn in c("severe", "warnings", "alerts", "potential")) r[[cn]][is.na(r[[cn]])] <- 0L
-      r$flagged <- (r$severe + r$warnings + r$alerts + r$potential) > 0L
+      for (cn in c("severe", "warnings", "alerts", "potential")) r[[cn]][is.na(k)] <- 0L
+      # A place whose warnings could not be read is kept by the filter: it may have something in force.
+      r$flagged <- is.na(r$severe) | (r$severe + r$warnings + r$alerts) > 0L | (!is.na(r$potential) & r$potential > 0L)
       if (isTRUE(input[[out("flagged")]])) r <- r[r$flagged, , drop = FALSE]
       r[order(-(r$severe + r$warnings + r$alerts > 0L), -r$severe, -r$warnings, -r$alerts, -r$hm_warning, r$name), , drop = FALSE]
     })
@@ -1761,7 +1830,7 @@ server <- function(input, output, session) {
       DT::datatable(tbl, container = head, rownames = FALSE, selection = "single", escape = FALSE, class = "compact quiet-rows",
                     options = list(pageLength = 40, dom = "t", scrollX = TRUE, order = list())) |>
         DT::formatRound(c("p1", "h1", "p2", "h2"), digits = 0, mark = ",") |>
-        DT::formatStyle("now", fontWeight = "600", color = APP_SEVERE_HEX) |> DT::formatStyle("pot", color = APP_WARNING_HEX)
+        DT::formatStyle("now", fontWeight = "600", color = DT::styleEqual("Not available", "#505A5F", default = APP_SEVERE_HEX)) |> DT::formatStyle("pot", color = APP_WARNING_HEX)
     })
     output[[out("detail")]] <- renderUI({
       row <- input[[out("table_rows_selected")]]; req(row); r <- roll(); req(row <= nrow(r))
@@ -1771,7 +1840,7 @@ server <- function(input, output, session) {
       tagList(tags$h2(ttl),
         if (nrow(x) == 0L) tags$p(sprintf("No flood warning or flood alert area lies in this %s.", place))
         else tags$table(class = "table table-sm", tags$thead(tags$tr(tags$th("Target Area"), tags$th("Kind"), tags$th("In force now"), if (shared) tags$th(sprintf("In this %s", place)), tags$th("People"), tags$th("High or Medium"))),
-          tags$tbody(lapply(seq_len(nrow(x)), function(i) tags$tr(tags$td(x$area[i]), tags$td(x$kind[i]), tags$td(if (nzchar(x$level[i])) x$level[i] else ""), if (shared) tags$td(sprintf("%d%%", round(100 * x$share[i]))), tags$td(n(x$people[i])), tags$td(n(x$hm[i])))))))
+          tags$tbody(lapply(seq_len(nrow(x)), function(i) tags$tr(tags$td(x$area[i]), tags$td(x$kind[i]), tags$td(if (is.null(inforce_rv())) "Not available" else x$level[i]), if (shared) tags$td(sprintf("%d%%", round(100 * x$share[i]))), tags$td(n(x$people[i])), tags$td(n(x$hm[i])))))))
     })
     roll
   }
@@ -1820,8 +1889,8 @@ server <- function(input, output, session) {
       uiOutput("ctyua_kpis"))
   })
   output$ctyua_kpis <- renderUI({
-    r <- ctyua_roll(); n <- function(v) formatC(sum(v), format = "d", big.mark = ",")
-    kpi_cards(list(list(label = "Authorities affected", value = sum(r$worst != "Nothing in force"), of = nrow(r)),
+    r <- ctyua_roll(); n <- kpi_total
+    kpi_cards(list(list(label = "Authorities affected", value = places_affected(r$worst), of = nrow(r)),
                    list(label = "Severe flood warnings", value = n(r$severe), tone = "sev"), list(label = "Flood warnings", value = n(r$warnings), tone = "warn"),
                    list(label = "Flood alerts", value = n(r$alerts), tone = "alert"), list(label = "Potential (forecast)", value = n(r$potential), tone = "fc")))
   })
@@ -1829,9 +1898,8 @@ server <- function(input, output, session) {
     m <- leaflet::setView(leaflet::addProviderTiles(leaflet::leaflet(), leaflet::providers$OpenStreetMap), lng = -1.5, lat = 52.8, zoom = 6)
     sh <- ctyua_shapes(); req(!is.null(sh)); r <- ctyua_roll(); req(nrow(r) > 0L)
     k <- match(sh$lrf_id, r$lrf_id)
-    col <- ifelse(r$worst[k] == "Nothing in force", "#B1B4B6", unname(ISSUED_COLOURS[r$worst[k]]))
-    pop <- sprintf("<strong>%s</strong><br>%s<br>%d severe, %d warnings, %d alerts in force; %d potential", htmltools::htmlEscape(r$name[k]), r$worst[k], r$severe[k], r$warnings[k], r$alerts[k], r$potential[k])
-    leaflet::addPolygons(m, data = sh, group = "ctyua", layerId = ~lrf_id, color = "#0B0C0C", weight = 1, fillColor = col, fillOpacity = 0.55, popup = pop,
+    pop <- rollup_popup(r[k, , drop = FALSE])
+    leaflet::addPolygons(m, data = sh, group = "ctyua", layerId = ~lrf_id, color = "#0B0C0C", weight = 1, fillColor = level_colour(r$worst[k]), fillOpacity = 0.55, popup = pop,
                          highlightOptions = leaflet::highlightOptions(weight = 3, bringToFront = TRUE))
   })
   output$ctyua_table <- DT::renderDataTable({
@@ -1845,7 +1913,8 @@ server <- function(input, output, session) {
     row <- input$ctyua_table_rows_selected; req(row); r <- ctyua_roll(); req(row <= nrow(r))
     x <- lrf_in_force_areas(inforce_rv(), ctyua_links(), r$lrf_id[row])
     tagList(tags$h2(r$name[row]),
-      if (nrow(x) == 0L) tags$p("Nothing is in force in this authority.")
+      if (is.null(inforce_rv())) tags$p(INFORCE_UNKNOWN)
+      else if (nrow(x) == 0L) tags$p("Nothing is in force in this authority.")
       else tags$table(class = "table table-sm", tags$thead(tags$tr(tags$th("Level"), tags$th("Target area"), tags$th("In force since (UTC)"))),
         tags$tbody(lapply(seq_len(nrow(x)), function(i) tags$tr(tags$td(x$level[i]), tags$td(x$area[i]), tags$td(if (is.na(x$since[i])) "" else format(x$since[i], "%d %b %H:%M")))))))
   })
@@ -1905,20 +1974,21 @@ server <- function(input, output, session) {
   # a forecast risk polygon of Low or above in the latest statement. Positions come from ea_area_sites (job 35); no new job is needed.
   # ---------------------------------------------------------------------------
   sites_open <- reactive(identical(input$main_tabs, "Sites at risk"))
-  sites_all <- reactive({
+  sites_read <- reactive({
     req(sites_open()); data_version()
     f <- inforce_rv(); cur <- current_statement()
     pot <- if (is.null(cur)) NULL else tryCatch(fetch_potential_area_list(as.integer(cur$statement_id), 2L), error = function(e) NULL)
     codes <- unique(c(if (!is.null(f) && nrow(f) > 0L) as.character(f$flood_area_id[f$severity_level %in% 1:3]), if (!is.null(pot)) as.character(pot$ea_area_code)))
-    sites <- tryCatch(as.data.table(fetch_sites_in_areas(codes)), error = function(e) NULL)
-    if (is.null(sites)) return(NULL)
+    sites <- tryCatch(as.data.table(fetch_sites_in_areas(codes)), error = function(e) e)
+    if (inherits(sites, "error")) return(list(sites = NULL, absent = !is.null(missing_table_info(conditionMessage(sites)))))
     x <- sites_at_risk(f, pot, sites)
     if (nrow(x) > 0L) {
       ll <- sf::st_coordinates(sf::st_transform(sf::st_as_sf(x, coords = c("easting", "northing"), crs = 27700, remove = FALSE), 4326))
       x$lon <- ll[, 1]; x$lat <- ll[, 2]
     } else { x$lon <- numeric(); x$lat <- numeric() }
-    x
+    list(sites = x, potential_known = !is.null(pot))
   })
+  sites_all <- reactive(sites_read()$sites)
   sites_shown <- reactive({
     x <- sites_all(); req(!is.null(x))
     lv <- input$sites_level %||% "all"
@@ -1935,9 +2005,13 @@ server <- function(input, output, session) {
   output$sites_note <- renderUI({
     req(sites_open())
     x <- sites_all()
+    if (is.null(x) && !sites_read()$absent)
+      return(tags$div(class = "alert alert-secondary", role = "status", tags$strong("Could not be read. "), "The critical sites inside each target area could not be read just now, so this page cannot say which are at risk. Press Check for a new statement to try again."))
     if (is.null(x)) return(tags$div(class = "alert alert-secondary", role = "status", tags$strong("Not available yet. "), "The critical sites inside each target area are not in the warehouse. Run job 35 with the critical sites table built; this page fills in when it has."))
-    n <- function(k) sum(x$severity == k)
-    tagList(kpi_cards(list(list(label = "Sites in severe flood warnings", value = n(1L), tone = "sev"), list(label = "Sites in flood warnings", value = n(2L), tone = "warn"),
+    known <- !is.null(inforce_rv())
+    n <- function(k) if (if (k == 4L) sites_read()$potential_known else known) sum(x$severity == k) else "-"
+    tagList(if (!known) tags$div(class = "alert alert-secondary", role = "status", INFORCE_UNKNOWN, " Only the sites under the forecast are listed, and some of them may have a warning in force."),
+            kpi_cards(list(list(label = "Sites in severe flood warnings", value = n(1L), tone = "sev"), list(label = "Sites in flood warnings", value = n(2L), tone = "warn"),
                            list(label = "Sites in flood alerts", value = n(3L), tone = "alert"), list(label = "Sites under the forecast", value = n(4L), tone = "fc"))),
             tags$p(class = "app-caption", "A site in several target areas counts once, at its highest level. Forecast means its target area is not in force but lies under a forecast risk polygon of Low or above."))
   })
@@ -1954,6 +2028,7 @@ server <- function(input, output, session) {
 
   output$sites_counts <- DT::renderDataTable({
     x <- sites_all(); req(!is.null(x)); r <- sites_risk_counts(x)
+    if (is.null(inforce_rv())) r[c("severe", "warnings", "alerts")] <- NA_integer_
     tbl <- data.table(`Site group` = tools::toTitleCase(r$group), `Severe flood warning` = r$severe, `Flood warning` = r$warnings, `Flood alert` = r$alerts, `Forecast only` = r$forecast, Total = r$total)
     DT::datatable(tbl, rownames = FALSE, selection = "none", options = list(pageLength = 20, dom = "t", scrollX = TRUE, order = list()))
   })
@@ -1968,7 +2043,7 @@ server <- function(input, output, session) {
     content = function(file) {
       x <- sites_shown()
       data.table::fwrite(data.table(site_id = x$site_id, site = x$name, site_group = x$site_group, site_type = x$site_type, target_area_code = x$area_code, target_area = x$area,
-                                    level = x$level, in_force_since_utc = ifelse(is.na(x$since), "", format(x$since, "%Y-%m-%d %H:%M")), rivers_and_sea_band = x$band, easting = x$easting, northing = x$northing), file)
+                                    level = if (is.null(inforce_rv())) rep("Forecast (warnings in force not available)", nrow(x)) else x$level, in_force_since_utc = ifelse(is.na(x$since), "", format(x$since, "%Y-%m-%d %H:%M")), rivers_and_sea_band = x$band, easting = x$easting, northing = x$northing), file)
     })
 
   # ---------------------------------------------------------------------------
@@ -1976,7 +2051,7 @@ server <- function(input, output, session) {
   # ---------------------------------------------------------------------------
   hs_open <- reactive(identical(input$main_tabs, "Frequently warned"))
   hs_from <- reactive({ d <- as.integer(input$hs_period %||% "365"); if (is.na(d) || d == 0L) NULL else Sys.Date() - d })
-  hs_in_force <- reactive({ f <- inforce_rv(); if (is.null(f) || nrow(f) == 0L) character() else unique(as.character(f$flood_area_id[f$severity_level %in% 1:3])) })
+  hs_in_force <- reactive({ f <- inforce_rv(); if (is.null(f)) NULL else if (nrow(f) == 0L) character() else unique(as.character(f$flood_area_id[f$severity_level %in% 1:3])) })
   hs_rank <- reactive({
     req(hs_open()); h <- ah_rv(); req(!is.null(h))
     hotspot_rank(h, hs_from(), NULL, input$hs_kind %||% "flood_warning", hs_in_force(), n = 20L)
@@ -1999,7 +2074,7 @@ server <- function(input, output, session) {
     kpi_cards(list(list(label = "Areas issued at least once", value = n(nrow(x))),
                    list(label = "Issues in the period", value = n(sum(x$issued)), tone = "warn"),
                    list(label = "Most issued", value = if (nrow(top) == 0L) "-" else n(top$issued[1L]), tone = "sev"),
-                   list(label = "Top 20 in force now", value = sum(top$in_force), tone = "alert", of = nrow(top))))
+                   list(label = "Top 20 in force now", value = if (anyNA(top$in_force)) "-" else sum(top$in_force), tone = "alert", of = nrow(top))))
   })
   output$hs_map <- leaflet::renderLeaflet({
     m <- leaflet::setView(leaflet::addProviderTiles(leaflet::leaflet(), leaflet::providers$OpenStreetMap), lng = -1.5, lat = 52.8, zoom = 6)
@@ -2007,7 +2082,7 @@ server <- function(input, output, session) {
     sh <- tryCatch(fetch_area_shapes(x$ea_area_code), error = function(e) NULL); req(!is.null(sh))
     k <- match(sh$ea_area_code, x$ea_area_code); iss <- x$issued[k]
     pal <- leaflet::colorBin("YlOrRd", domain = range(x$issued), bins = min(5L, max(2L, length(unique(x$issued)))), pretty = TRUE)
-    now <- x$in_force[k]
+    now <- x$in_force[k] %in% TRUE
     pop <- sprintf("<strong>%s</strong><br>%d issued; %d reached severe<br>Last issued %s%s", htmltools::htmlEscape(x$ea_area_name[k]), iss, x$severe[k], format(x$last_issued[k], "%d %b %Y"),
                    ifelse(now, "<br><strong>In force now</strong>", ""))
     leaflet::addLegend(leaflet::addPolygons(m, data = sh, layerId = ~ea_area_code, color = ifelse(now, "#0B0C0C", "#505A5F"), weight = ifelse(now, 3, 1), fillColor = pal(iss), fillOpacity = 0.7, popup = pop),
@@ -2018,7 +2093,7 @@ server <- function(input, output, session) {
     if (nrow(x) == 0L) return(DT::datatable(data.frame(Note = "No area was issued in this period."), rownames = FALSE, selection = "none", options = list(dom = "t")))
     d <- data.table(`#` = x$rank, `Target area` = vapply(seq_len(nrow(x)), function(i) area_open_link(x$ea_area_code[i], x$ea_area_name[i]), character(1)),
                     Issued = x$issued, Severe = x$severe, Last = format(x$last_issued, "%d %b %Y"),
-                    Now = ifelse(x$in_force, "<span class=\"lv\"><i style=\"background:#B00020\"></i>In force</span>", ""))
+                    Now = ifelse(is.na(x$in_force), "Not available", ifelse(x$in_force, "<span class=\"lv\"><i style=\"background:#B00020\"></i>In force</span>", "")))
     DT::datatable(d, rownames = FALSE, selection = "none", escape = FALSE, class = "compact quiet-rows",
                   options = list(pageLength = 20, dom = "t", scrollX = TRUE, ordering = FALSE))
   })
@@ -4192,7 +4267,7 @@ server <- function(input, output, session) {
              tile(sum(x$status == "At or above"), "at or above a threshold"),
              tile(sum(x$status == "Close and rising"), "close and rising"),
              tile(sum(x$status == "Close"), "close, not rising"),
-             tile(sum(nzchar(x$in_force)), "with an alert or warning in force now"),
+             tile(if (is.null(inforce_rv())) "-" else sum(nzchar(x$in_force)), "with an alert or warning in force now"),
              tile(sprintf("%d of %d", nrow(x), nrow(g)), "gauges shown, with a recent reading"))
   })
 
@@ -4211,7 +4286,7 @@ server <- function(input, output, session) {
       `Last 24 hours` = vapply(seq_len(nrow(x)), function(i) level_sparkline(tr[[x$measure_uri[i]]], x$threshold[i]), character(1)),
       `Highest in 24 h (m)` = round(x$max_24h, 2),
       `Target Area` = vapply(seq_len(nrow(x)), function(i) paste0(area_open_link(x$area_id[i], x$area_name[i]), if (x$n_areas[i] > 1L) sprintf(" +%d", x$n_areas[i] - 1L) else ""), character(1)),
-      `In force now` = x$in_force)
+      `In force now` = if (is.null(inforce_rv())) rep("Not available", nrow(x)) else x$in_force)
   }
 
   output$tb_table <- DT::renderDataTable({
@@ -4219,7 +4294,7 @@ server <- function(input, output, session) {
     if (is.null(x) || nrow(x) == 0L) return(DT::datatable(data.frame(Note = "No gauge matches. Try All gauges with a threshold, or a wider distance."), rownames = FALSE, selection = "none", options = list(dom = "t")))
     DT::datatable(tb_display(x), rownames = FALSE, selection = "none", escape = FALSE,
                   options = list(pageLength = 20, dom = "ftip", scrollX = TRUE, order = list(), columnDefs = list(list(orderable = FALSE, targets = c(2L, 9L, 11L))))) |>
-      DT::formatStyle("In force now", fontWeight = "600", color = APP_SEVERE_HEX) |>
+      DT::formatStyle("In force now", fontWeight = "600", color = DT::styleEqual("Not available", "#505A5F", default = APP_SEVERE_HEX)) |>
       DT::formatStyle("Status", fontWeight = DT::styleEqual(c("At or above", "Close and rising"), c("700", "600")),
                       color = DT::styleEqual(c("At or above", "Close and rising", "Close"), c(APP_SEVERE_HEX, APP_WARNING_HEX, APP_PALETTE$ink)))
   })
@@ -4233,7 +4308,7 @@ server <- function(input, output, session) {
         Status = x$status, River = x$river, Gauge = x$gauge, Kind = ifelse(x$tidal, "Tidal", "River"), `Measure id` = x$measure_uri,
         `Level (m)` = round(x$last_value, 3), `Observed at (UTC)` = format(x$last_time, "%Y-%m-%d %H:%M:%S", tz = "UTC"), `Trend (m per hour)` = round(x$rate, 3),
         `Threshold` = x$label, `Threshold (m)` = round(x$threshold, 3), `Headroom (m)` = round(x$headroom, 3), `Highest in 24 h (m)` = round(x$max_24h, 3),
-        `Target Area id` = x$area_id, `Target Area` = x$area_name, `Target Areas for this gauge` = x$n_areas, `In force now` = x$in_force)
+        `Target Area id` = x$area_id, `Target Area` = x$area_name, `Target Areas for this gauge` = x$n_areas, `In force now` = if (is.null(inforce_rv())) rep("Not available", nrow(x)) else x$in_force)
       data.table::fwrite(d, file, bom = TRUE)
     })
 
@@ -4563,6 +4638,9 @@ server <- function(input, output, session) {
     tryCatch(as.data.table(fetch_potential_areas(sid, as.integer(input$const_pot_rank %||% 2L))), error = function(e) NULL)
   })
 
+  # Whether the counts in force, and those under the forecast, were read at all. When not, the page says so and the filter hides nothing.
+  const_exp_known <- reactive(list(in_force = !is.null(situation_rv()), potential = !is.null(const_pot_counts())))
+
   const_exp_full <- reactive({
     x <- const_exp_all(); req(x, input$const_exp_cover)
     x <- as.data.table(x)
@@ -4577,16 +4655,17 @@ server <- function(input, output, session) {
     for (cn in c("severe_n", "warning_n", "alert_n", "pot_warning", "pot_alert")) set(x, which(is.na(x[[cn]])), cn, 0L)
     x[, gap := if (input$const_exp_cover == "warning") people_high_medium_not_in_warning_area else people_high_medium_not_in_alert_area]
     x[, flagged := (severe_n + warning_n + alert_n + pot_warning + pot_alert) > 0L]
-    if (isTRUE(input$const_flagged)) x <- x[flagged == TRUE]
+    if (isTRUE(input$const_flagged) && all(unlist(const_exp_known()))) x <- x[flagged == TRUE]
     x[order(-(severe_n + warning_n + alert_n > 0L), -gap)]
   })
 
   const_exp_data <- reactive({
-    x <- const_exp_full()
+    x <- const_exp_full(); kn <- const_exp_known()
     inforce_txt <- function(s, w, a) { p <- c(if (s > 0L) sprintf("%d severe", s), if (w > 0L) sprintf("%d warning%s", w, if (w == 1L) "" else "s"), if (a > 0L) sprintf("%d alert%s", a, if (a == 1L) "" else "s")); paste(p, collapse = ", ") }
     pot_txt <- function(w, a) { p <- c(if (w > 0L) sprintf("%d warning area%s", w, if (w == 1L) "" else "s"), if (a > 0L) sprintf("%d alert area%s", a, if (a == 1L) "" else "s")); paste(p, collapse = ", ") }
     x[, .(Constituency = fifelse(is.na(constituency_name), constituency_code, constituency_name), Code = constituency_code,
-          `In force now` = mapply(inforce_txt, severe_n, warning_n, alert_n), `Potential (latest forecast)` = mapply(pot_txt, pot_warning, pot_alert),
+          `In force now` = if (kn$in_force) mapply(inforce_txt, severe_n, warning_n, alert_n) else rep("Not available", .N),
+          `Potential (latest forecast)` = if (kn$potential) mapply(pot_txt, pot_warning, pot_alert) else rep("Not available", .N),
           People = round(people), `At risk (High or Medium)` = round(people_rs_high_medium),
           `Share at risk` = sprintf("%.1f%%", 100 * people_rs_high_medium / pmax(people, 1)),
           `Not in a warning or alert area` = round(gap), `Share of at risk not covered` = sprintf("%.0f%%", 100 * gap / pmax(people_rs_high_medium, 1)))]
@@ -4610,7 +4689,7 @@ server <- function(input, output, session) {
                   options = list(pageLength = 15, scrollX = TRUE, dom = "ftip", order = list(),
                                  language = list(info = "Showing _START_ to _END_ of _TOTAL_ constituencies"))) |>
       DT::formatRound(c("People", "At risk (High or Medium)", gapcol), digits = 0, mark = ",") |>
-      DT::formatStyle("In force now", fontWeight = "600", color = APP_SEVERE_HEX) |>
+      DT::formatStyle("In force now", fontWeight = "600", color = DT::styleEqual("Not available", "#505A5F", default = APP_SEVERE_HEX)) |>
       DT::formatStyle("Potential (latest forecast)", color = APP_WARNING_HEX)
   })
 
@@ -4653,9 +4732,9 @@ server <- function(input, output, session) {
       tags$ul(
         tags$li(sprintf("%s people; %s (%.0f%%) are in a High or Medium band for rivers and the sea, and %s of those are in no flood warning area.", n(c$people), n(c$people_rs_high_medium),
                         100 * c$people_rs_high_medium / max(c$people, 1), n(c$people_high_medium_not_in_warning_area))),
-        tags$li(if (nrow(inf) == 0L) "Nothing is in force now." else tags$span(tags$strong("In force now: "), paste(sprintf("%s (%s)", inf$area, inf$level), collapse = "; "), ".")),
+        tags$li(if (!fl$flags$in_force_known) INFORCE_UNKNOWN else if (nrow(inf) == 0L) "Nothing is in force now." else tags$span(tags$strong("In force now: "), paste(sprintf("%s (%s)", inf$area, inf$level), collapse = "; "), ".")),
         if (!is.null(const_rfg_text())) tags$li(tags$strong(const_rfg_text())),
-        tags$li(if (nrow(pot) == 0L) sprintf("No other area lies under a forecast risk polygon of %s or above.", RANK_LABELS[as.integer(input$const_pot_rank %||% 2L) + 1L])
+        tags$li(if (!fl$flags$potential_known) "The target areas under the forecast could not be read." else if (nrow(pot) == 0L) sprintf("No other area lies under a forecast risk polygon of %s or above.", RANK_LABELS[as.integer(input$const_pot_rank %||% 2L) + 1L])
                 else tags$span(tags$strong("Potential, under the latest forecast: "), paste(sprintf("%s (%s, from day %d)", pot$area, tolower(pot$risk), pot$first_day), collapse = "; "), ".")),
         tags$li(if (is.na(c$sites)) "Critical sites are not available yet (pipeline notebook 35)." else sprintf("%s critical sites: %s health, %s education, %s emergency, %s utilities; %s in a High or Medium band.",
                                                                                                          n(c$sites), n(c$sites_health), n(c$sites_education), n(c$sites_emergency), n(c$sites_utilities), n(c$sites_rs_high_medium)))))
@@ -4668,7 +4747,8 @@ server <- function(input, output, session) {
       sites <- tryCatch(fetch_constituency_sites(c$constituency_code), error = function(e) NULL)
       ep <- tryCatch(fetch_warning_episodes(c$constituency_code), error = function(e) NULL)
       hist <- if (is.null(ep)) NULL else area_issue_summary(ep)
-      constituency_brief_pdf(file, constituency_brief_content(c, fl$sit, sites, fl$flags, hist, fl$statement, RANK_LABELS[as.integer(input$const_pot_rank %||% 2L) + 1L]))
+      constituency_brief_pdf(file, constituency_brief_content(c, fl$sit, sites, fl$flags, hist, fl$statement, RANK_LABELS[as.integer(input$const_pot_rank %||% 2L) + 1L],
+                                                              inforce_read_at = feeds_failed()$inforce$read_at))
     }, contentType = "application/pdf")
   output$download_const_exp <- downloadHandler(
     filename = function() sprintf("constituency_exposure_%s.csv", format(Sys.Date(), "%Y%m%d")),

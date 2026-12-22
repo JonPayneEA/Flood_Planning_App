@@ -1337,6 +1337,26 @@ is_connection_error <- function(msg) {
         paste(as.character(msg), collapse = " "))
 }
 
+# What a page says in place of "nothing in force" when the warnings feed has not been read.
+INFORCE_UNKNOWN <- "The warnings in force could not be read, so this page cannot say what is in force."
+
+FEED_LABELS <- c(inforce = "warnings in force", statements = "list of statements", situation = "constituency situation", health = "pipeline health", briefing = "briefing drafts",
+                 exposure = "exposure history", history = "warning history", sources = "data sources", lookup = "constituency and MP list")
+
+# feeds_message(): what to tell the reader while feeds are failing. `failed` is a list of list(name, read_at); read_at is NA when the feed has never loaded.
+# The warnings in force come first and in full, because an empty page there could be taken for a quiet day.
+feeds_message <- function(failed) {
+  if (length(failed) == 0L) return("")
+  nm <- vapply(failed, function(x) x$name, character(1)); lab <- unname(FEED_LABELS[nm])
+  at <- vapply(failed, function(x) if (is.na(x$read_at)) NA_character_ else format(x$read_at, "%d %b %H:%M", tz = "UTC"), character(1))
+  i <- nm == "inforce"
+  first <- if (!any(i)) NULL else if (is.na(at[i])) "The warnings in force could not be read. Something may be in force that this app is not showing." else
+    sprintf("The warnings in force could not be refreshed. Those shown were read at %s UTC and may have changed.", at[i])
+  rest <- if (all(i)) NULL else sprintf("%s: %s.", if (any(i)) "Also not read" else "Some data could not be read",
+                                        paste0(lab[!i], ifelse(is.na(at[!i]), "", sprintf(" (showing %s UTC)", at[!i])), collapse = ", "))
+  paste(c(first, rest, "The app is trying again every minute."), collapse = " ")
+}
+
 # gaps_message(): one sentence naming the missing tables and the notebook to run.
 gaps_message <- function(gaps, location = NULL) {
   if (length(gaps) == 0L) return("")
@@ -2494,13 +2514,14 @@ constituency_flags <- function(f, pot, links, constituency_id, min_pct = get0("T
       potd <- potd[order(-potd$rank, potd$first_day, potd$area), , drop = FALSE]
     }
   }
-  list(in_force = inf, potential = potd)
+  # Without the feed, or the links that place an area in a constituency, an empty table means "not known" and not "none".
+  list(in_force = inf, potential = potd, in_force_known = !is.null(f) && !is.null(links), potential_known = !is.null(pot) && !is.null(links))
 }
 
 # Plain text for one constituency's brief. `c` is its row of the constituency exposure table, `sit` its row of the situation table (MP, five day
-# forecast, counts in force), `sites` its sites, `flags` from constituency_flags(), `hist` from area_issue_summary() over its episodes.
+# forecast, counts in force), `inforce_read_at` when the warnings were last read if they can no longer be refreshed, `sites` its sites, `flags` from constituency_flags(), `hist` from area_issue_summary() over its episodes.
 constituency_brief_content <- function(c, sit = NULL, sites = NULL, flags = NULL, hist = NULL, statement_label = NA_character_, pot_label = "Low",
-                                       generated = Sys.time()) {
+                                       generated = Sys.time(), inforce_read_at = NULL) {
   n <- function(v) ifelse(is.na(v), "none", formatC(round(as.numeric(v)), format = "d", big.mark = ","))
   pct <- function(v) sprintf("%.0f%%", 100 * as.numeric(v))
   has <- function(x, col) !is.null(x) && length(x[[col]]) == 1L && !is.na(x[[col]])
@@ -2531,7 +2552,10 @@ constituency_brief_content <- function(c, sit = NULL, sites = NULL, flags = NULL
                                 "of those in no flood warning area", "critical sites", "alerts or warnings issued in the last 12 months"), stringsAsFactors = FALSE),
     summary = paste0(n(c$people_rs_high_medium), " people are in a High or Medium band, and ", n(gap_w), " of them (", pct(gap_w / max(c$people_rs_high_medium, 1)),
                      ") are in no flood warning area; ", n(gap_a), " are in no flood alert area. ", n(c$people_fz3), " people are in Flood Zone 3."),
-    in_force = flags$in_force, potential = flags$potential, pot_label = pot_label, statement_label = statement_label, forecast = forecast,
+    in_force = flags$in_force, potential = flags$potential, in_force_known = !isFALSE(flags$in_force_known), potential_known = !isFALSE(flags$potential_known),
+    in_force_note = if (is.null(inforce_read_at) || is.na(inforce_read_at)) NULL else
+      sprintf("The warnings in force could not be refreshed when this was prepared. These were read at %s UTC and may have changed.", format(inforce_read_at, "%d %b %H:%M", tz = "UTC")),
+    pot_label = pot_label, statement_label = statement_label, forecast = forecast,
     sites = site_rows, sites_note = sites_note,
     history = if (is.null(hist)) "The warning history is not available." else
       sprintf("%d alerts or warnings were issued for the areas in this constituency in the last 12 months and %d in all; %d reached a severe flood warning.", hist$last12, hist$total, hist$severe),
@@ -2547,10 +2571,13 @@ constituency_brief_pdf <- function(file, content) {
     list(type = "heading", text = "In force now"),
     if (nrow(inf) > 0L) list(type = "table", head = c("Area", "Level", "Since"), rows = cbind(inf$area, inf$level, format(inf$since, "%d %b %H:%M", tz = "UTC")),
                              xs = c(0, 4.0, 5.6), aligns = rep("left", 3))
-    else list(type = "note", text = "No flood alert or flood warning is in force in this constituency."),
+    else list(type = "note", text = if (isFALSE(content$in_force_known)) "The warnings in force could not be read when this was prepared, so some may be in force. Check before relying on this page."
+                                    else "No flood alert or flood warning is in force in this constituency."),
+    if (!is.null(content$in_force_note)) list(type = "note", text = content$in_force_note),
     list(type = "heading", text = "Potential: under the latest forecast"),
     if (nrow(pot) > 0L) list(type = "table", head = c("Area", "Type", "Highest risk", "From day"), rows = cbind(pot$area, pot$type, pot$risk, pot$first_day),
                              xs = c(0, 3.4, 4.9, 6.3), aligns = rep("left", 4))
+    else if (isFALSE(content$potential_known)) list(type = "note", text = "The areas under the forecast could not be read when this was prepared.")
     else list(type = "note", text = sprintf("No flood alert or flood warning area lies under a risk polygon of %s or above.", content$pot_label)),
     list(type = "note", text = sprintf("Areas in this constituency under a forecast risk polygon of %s or above%s, not already in force.", content$pot_label,
                                        if (!is.na(content$statement_label)) paste0(" (", content$statement_label, ")") else "")),
@@ -3014,17 +3041,18 @@ watch_forecast_worst <- function(fc) {
 
 # One row per watched target area: the level in force now, the worst forecast over the next five days, and what changed in 24 hours (a withdrawal too).
 # `inforce` is fetch_warnings_in_force(), `forecast` is watch_forecast_worst(), `withdrawn` has ea_area_code and ended_at.
+# Any of the three is NULL when it could not be read, and the cells that rest on it then say "Not available".
 watch_area_rows <- function(w, inforce = NULL, forecast = NULL, withdrawn = NULL, now = Sys.time()) {
   if (nrow(w) == 0L) return(NULL)
   inf <- if (is.null(inforce)) data.frame() else as.data.frame(inforce, stringsAsFactors = FALSE)
   k <- match(w$id, inf$flood_area_id)
-  level <- ifelse(is.na(k), "Nothing in force", unname(WATCH_LEVELS[as.character(inf$severity_level[k])]))
-  chg <- ifelse(is.na(k), "No change", warning_change_text(inf$time_raised[k], inf$time_severity_changed[k], now))
-  if (!is.null(withdrawn) && nrow(withdrawn) > 0L) {
+  level <- ifelse(is.na(k), if (is.null(inforce)) "Not available" else "Nothing in force", unname(WATCH_LEVELS[as.character(inf$severity_level[k])]))
+  chg <- ifelse(is.na(k), if (is.null(inforce) || is.null(withdrawn)) "Not available" else "No change", warning_change_text(inf$time_raised[k], inf$time_severity_changed[k], now))
+  if (!is.null(inforce) && !is.null(withdrawn) && nrow(withdrawn) > 0L) {
     wd <- as.data.frame(withdrawn, stringsAsFactors = FALSE); j <- match(w$id, wd$ea_area_code)
     chg <- ifelse(is.na(k) & !is.na(j), paste0("Withdrawn ", format(parse_utc(wd$ended_at[j]), "%d %b %H:%M"), " UTC"), chg)
   }
-  fc <- rep("None flagged", nrow(w))
+  fc <- rep(if (is.null(forecast)) "Not available" else "None flagged", nrow(w))
   if (!is.null(forecast) && nrow(forecast) > 0L) { m <- match(w$id, forecast$ea_area_code); fc[!is.na(m)] <- forecast$forecast[m[!is.na(m)]] }
   data.frame(kind = "area", id = w$id, name = w$name, now = level, forecast = fc, change = chg, stringsAsFactors = FALSE)
 }
@@ -3032,7 +3060,8 @@ watch_area_rows <- function(w, inforce = NULL, forecast = NULL, withdrawn = NULL
 # One row per watched constituency from the situation table: the worst forecast risk and its day, the warnings in force, and whether the forecast moved against the previous statement.
 watch_constituency_rows <- function(w, situation = NULL) {
   if (nrow(w) == 0L) return(NULL)
-  s <- if (is.null(situation)) data.frame() else as.data.frame(situation, stringsAsFactors = FALSE)
+  if (is.null(situation)) return(data.frame(kind = "constituency", id = w$id, name = w$name, now = "Not available", forecast = "Not available", change = "Not available", stringsAsFactors = FALSE))
+  s <- as.data.frame(situation, stringsAsFactors = FALSE)
   k <- match(w$id, s$constituency_id)
   has <- !is.na(k)
   count <- function(col) if (col %in% names(s)) as.integer(s[[col]][k]) else rep(NA_integer_, length(k))
@@ -3064,7 +3093,7 @@ watch_site_rows <- function(w, site_areas = NULL, area_rows = NULL) {
   lv <- c("Severe flood warning", "Flood warning", "Flood alert", "Nothing in force")
   one <- lapply(w$id, function(id) {
     r <- sa[sa$site_id == id, , drop = FALSE]
-    if (nrow(r) == 0L) return(list(name = NA, now = "Not found", forecast = "", change = "", band = ""))
+    if (nrow(r) == 0L) return(list(name = NA, now = if (is.null(site_areas)) "Not available" else "Not found", forecast = "", change = "", band = ""))
     a <- ar[ar$id %in% r$area_id, , drop = FALSE]
     if (nrow(a) == 0L) return(list(name = r$name[1L], now = "Target area status not available", forecast = "", change = "", band = r$band[1L]))
     a <- a[order(match(a$now, lv)), , drop = FALSE][1L, ]
@@ -3102,7 +3131,7 @@ compare_profile <- function(id, name, sit = NULL, ex = NULL, flags = NULL, hist 
                   issued = if (is.na(issued)) NA_character_ else substr(sub("T", " ", as.character(issued)), 1L, 16L),
                   severe = suppressWarnings(as.integer(one(sit, "severe_warnings", NA_integer_))), warnings = suppressWarnings(as.integer(one(sit, "warnings", NA_integer_))),
                   alerts = suppressWarnings(as.integer(one(sit, "alerts", NA_integer_))),
-                  potential = if (is.null(flags)) NA_integer_ else nrow(flags$potential)),
+                  potential = if (is.null(flags) || isFALSE(flags$potential_known)) NA_integer_ else nrow(flags$potential)),
        baseline = list(people = suppressWarnings(as.numeric(one(ex, "people", NA_real_))), hm = suppressWarnings(as.numeric(one(ex, "people_rs_high_medium", NA_real_))),
                        gap = suppressWarnings(as.numeric(one(ex, "people_high_medium_not_in_warning_area", NA_real_))),
                        sites = suppressWarnings(as.numeric(one(ex, "sites", NA_real_))), sites_hm = suppressWarnings(as.numeric(one(ex, "sites_rs_high_medium", NA_real_)))),
@@ -3382,6 +3411,7 @@ clean_view_name <- function(name, view = "View", max_chars = 60L) {
 # ---- Local Resilience Forums ---------------------------------------------------------------------------------------------------
 # `links` is fetch_lrf_links() (ea_area_code, lrf_id, lrf_name, intersection_pct): an area belongs to a forum when at least min_pct of it lies inside. `f` is
 # fetch_warnings_in_force() (flood_area_id, severity_level, description, time_raised) and `pot` fetch_potential_area_list() (ea_area_code, worst_rank, first_day).
+# With `f` NULL (the feed could not be read) the counts in force are NA and `worst` is "Not available"; with `pot` NULL `potential` is NA.
 # One row per forum: the target areas in it, what is in force by level, and how many more lie under a forecast risk polygon.
 lrf_areas <- function(links, min_pct = get0("TARGET_AREA_MIN_PCT", ifnotfound = 0.01)) {
   if (is.null(links) || nrow(links) == 0L) return(data.frame(ea_area_code = character(), lrf_id = character(), stringsAsFactors = FALSE))
@@ -3406,6 +3436,8 @@ lrf_rollup <- function(f, pot, links, lrfs, min_pct = get0("TARGET_AREA_MIN_PCT"
     out$potential[i] <- length(setdiff(intersect(codes, pt), in_force_codes))
   }
   out$worst <- ifelse(out$severe > 0L, "Severe flood warning", ifelse(out$warnings > 0L, "Flood warning", ifelse(out$alerts > 0L, "Flood alert", "Nothing in force")))
+  if (is.null(f)) { out[c("severe", "warnings", "alerts")] <- NA_integer_; out$worst <- "Not available" }
+  if (is.null(pot)) out$potential <- NA_integer_
   out[order(-out$severe, -out$warnings, -out$alerts, -out$potential, out$name), , drop = FALSE]
 }
 
@@ -3418,7 +3450,8 @@ hotspot_rank <- function(h, from = NULL, to = NULL, kind = "flood_warning", in_f
   if (!identical(want, "both")) x <- x[x$kind == want]
   x <- x[order(-issued, -severe, ea_area_name)]
   x[, rank := data.table::frank(-issued, ties.method = "min")]
-  x[, in_force := ea_area_code %in% in_force]
+  now <- if (is.null(in_force)) rep(NA, nrow(x)) else x$ea_area_code %in% in_force     # NULL: the feed could not be read
+  x[, in_force := now]
   head(x, n)
 }
 
@@ -3479,10 +3512,19 @@ kpi_cards <- function(items) {
   }))
 }
 
+# The pieces the forum and authority pages share. A count that could not be read shows as a dash, never as a nought.
+kpi_total <- function(v) if (anyNA(v)) "-" else formatC(sum(v), format = "d", big.mark = ",")
+places_affected <- function(worst) if (any(worst == "Not available")) "-" else sum(worst != "Nothing in force")
+level_colour <- function(worst) ifelse(worst == "Nothing in force", "#B1B4B6", ifelse(worst == "Not available", "#FFFFFF", unname(ISSUED_COLOURS[worst])))
+rollup_popup <- function(r) {
+  now <- ifelse(is.na(r$severe), "Warnings in force: not available", sprintf("%s<br>%d severe, %d warnings, %d alerts in force", r$worst, r$severe, r$warnings, r$alerts))
+  sprintf("<strong>%s</strong><br>%s; %s", htmltools::htmlEscape(r$name), now, ifelse(is.na(r$potential), "potential not available", paste(r$potential, "potential")))
+}
+
 # The "highest in force" cell of the forum and authority tables: a coloured dot and the words. HTML, built from fixed labels only.
 level_cell <- function(worst) {
-  col <- ifelse(worst == "Nothing in force", "#B1B4B6", unname(ISSUED_COLOURS[worst]))
-  short <- c(`Severe flood warning` = "Severe", `Flood warning` = "Warning", `Flood alert` = "Alert", `Nothing in force` = "None")
+  col <- level_colour(worst)
+  short <- c(`Severe flood warning` = "Severe", `Flood warning` = "Warning", `Flood alert` = "Alert", `Nothing in force` = "None", `Not available` = "Not available")
   sprintf("<span class=\"lv\" title=\"%s\"><i style=\"background:%s\"></i>%s</span>", worst, col, unname(short[worst]))
 }
 
@@ -3612,10 +3654,10 @@ lrf_exposure_areas <- function(expo, links, lrf_id, min_pct = get0("TARGET_AREA_
 # The words for what is in force in a place, and what is only forecast, as in the constituency tables: "1 severe, 2 warnings, 3 alerts" and "4 areas".
 inforce_words <- function(severe, warnings, alerts) {
   one <- function(n, w, pl = paste0(w, "s")) ifelse(n > 0L, paste(n, ifelse(n == 1L, w, pl)), NA_character_)
-  p <- cbind(one(severe, "severe", "severe"), one(warnings, "warning"), one(alerts, "alert"))
+  p <- cbind(ifelse(is.na(severe), "Not available", NA_character_), one(severe, "severe", "severe"), one(warnings, "warning"), one(alerts, "alert"))
   apply(p, 1L, function(r) paste(r[!is.na(r)], collapse = ", "))
 }
-potential_words <- function(n) ifelse(n > 0L, paste(n, ifelse(n == 1L, "area", "areas")), "")
+potential_words <- function(n) ifelse(is.na(n), "Not available", ifelse(n > 0L, paste(n, ifelse(n == 1L, "area", "areas")), ""))
 
 # ---- warning history by Local Resilience Forum and by county or unitary authority --------------------------------------------------------
 # `h` is fetch_area_history() and `links` the area-to-place link (ea_area_code, lrf_id, lrf_name, intersection_pct; the authority link is renamed to the same columns).

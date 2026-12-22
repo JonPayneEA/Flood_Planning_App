@@ -823,3 +823,121 @@ test_that("the Previous forecast statements page says it is history, and the cur
   expect_false(grepl('"statement_id"', between("make_sidebar <- function", "make_centre <- function"), fixed = TRUE))     # the current map has no statement picker
   expect_true(grepl('"statement_id"', between("make_archive_tab <- function", "make_warning_history_tab <- function"), fixed = TRUE))
 })
+
+# ---- feeds that fail ------------------------------------------------------------------------------------------------------------------
+# A feed that fails keeps its last data, says so above every tab, and is tried again. A feed never read shows as not available, never as nothing in force.
+
+feed_down <- function() stop("Failed to connect to warehouse")
+one_warning <- function() data.table(flood_area_id = "A1", severity_level = 2L, description = "River Wey at Alton", time_raised = "2026-12-08 08:00:00",
+                                     time_severity_changed = "2026-12-08 08:00:00")
+
+test_that("a feed that fails on a refresh keeps its last data, is named in the banner and recovers by itself", {
+  st <- new.env(); st$down <- FALSE; st$sig <- "one"
+  env <- make_server_env(list(fetch_warnings_in_force = function() if (st$down) feed_down() else one_warning(), fetch_data_signature = function() st$sig))
+  testServer(env$server, {
+    do.call(session$setInputs, base_inputs)
+    session$flushReact()
+    expect_null(output$feeds_banner)
+    expect_equal(nrow(inforce_rv()), 1L)
+
+    st$down <- TRUE; st$sig <- "two"                   # new data is published while the feed is down
+    session$elapse(31000)
+    expect_equal(inforce_rv()$flood_area_id, "A1")     # the last data stays
+    h <- html_of(output$feeds_banner)
+    expect_match(h, "could not be refreshed. Those shown were read at .* UTC and may have changed")
+    expect_match(h, "stale-bad")
+
+    session$elapse(130000)                             # still down: still listed
+    expect_equal(names(feeds_failed()), "inforce")
+
+    st$down <- FALSE; v <- data_version()              # the signature does not change again
+    session$elapse(61000)
+    expect_length(feeds_failed(), 0L)
+    expect_null(output$feeds_banner)
+    expect_gt(data_version(), v)
+    s0 <- env$calls$statements
+    session$elapse(300000)                             # and the retry stops
+    expect_equal(env$calls$statements, s0)
+  })
+})
+
+test_that("failed feeds are tried again with auto-refresh off, but not one by one while the warehouse is down", {
+  st <- new.env(); st$down <- TRUE; st$tries <- 0L
+  env <- make_server_env(list(fetch_warnings_in_force = function() { st$tries <- st$tries + 1L; if (st$down) feed_down() else one_warning() },
+                              fetch_data_signature = function() if (st$down) feed_down() else "s"), auto_refresh = 0)
+  testServer(env$server, {
+    do.call(session$setInputs, base_inputs)
+    session$flushReact()
+    expect_equal(st$tries, 1L)
+    expect_match(html_of(output$feeds_banner), "Something may be in force that this app is not showing")
+    session$elapse(185000)
+    expect_equal(st$tries, 1L)
+    st$down <- FALSE
+    session$elapse(61000)
+    expect_equal(nrow(inforce_rv()), 1L)
+    expect_null(output$feeds_banner)
+  })
+})
+
+test_that("a failed statement list or constituency list does not close the session, and both recover", {
+  st <- new.env(); st$down <- TRUE
+  env <- make_server_env(list(fetch_recent_statements = function(n) if (st$down) feed_down() else fake$statements(n),
+                              fetch_ea_constituency_mp = function() if (st$down) feed_down() else data.table(ea_area_code = "a", constituency_name = "X", constituency_overlap_pct = 1,
+                                                                                                             mp_name = "m", mp_party = "p", mp_email = "e", mp_phone = "t")))
+  testServer(env$server, {
+    do.call(session$setInputs, base_inputs)
+    session$flushReact()
+    expect_setequal(names(feeds_failed()), c("statements", "lookup"))
+    expect_equal(nrow(area_constituency_map()), 0L)
+    expect_match(html_of(output$feeds_banner), "list of statements, constituency and MP list")
+    st$down <- FALSE
+    session$elapse(61000)
+    expect_length(feeds_failed(), 0L)
+    expect_false(is.null(current_statement()))
+    expect_equal(area_constituency_map()$constituency_names, "X")
+
+    st$down <- TRUE                                    # and a failure in mid-session keeps the list
+    session$setInputs(refresh_data = 1)
+    expect_equal(names(feeds_failed()), "statements")
+    expect_false(is.null(current_statement()))
+  })
+})
+
+test_that("a table that does not exist yet is a gap, not a failing feed", {
+  env <- make_server_env(list(fetch_warnings_in_force = function() stop("[TABLE_OR_VIEW_NOT_FOUND] The table or view `c`.`s`.`flood_warnings_current` cannot be found")))
+  testServer(env$server, {
+    do.call(session$setInputs, base_inputs)
+    session$flushReact()
+    expect_length(feeds_failed(), 0L)
+    expect_true("flood_warnings_current" %in% names(data_gaps()))
+  })
+})
+
+test_that("with the warnings never read, the pages say not available and never nothing in force", {
+  sh <- square("L1", "Alpha Forum"); names(sh)[1:2] <- c("lrf_id", "name")
+  links <- function() data.table(ea_area_code = "A1", lrf_id = "L1", lrf_name = "Alpha Forum", intersection_pct = 1)
+  ex <- function() data.table(kind = "flood_warning", area_id = "A1", area_name = "Wey", people = 100, households = 40, people_rs_high_medium = 10,
+                              households_rs_high_medium = 4, sites_rs_high_medium = 0)
+  env <- make_server_env(list(fetch_warnings_in_force = feed_down, fetch_lrf_shapes = function() sh, fetch_lrf_links = links, fetch_area_exposure = ex,
+                              fetch_potential_area_list = function(...) data.table(ea_area_code = "A1", ea_area_name = "Wey", ea_area_type = "flood_warning", worst_rank = 3L, first_day = 1L),
+                              fetch_sites_in_areas = function(...) feed_down()))
+  testServer(env$server, {
+    do.call(session$setInputs, base_inputs)
+    session$setInputs(main_tabs = "LRF Situation", lrf_table_rows_selected = 1L)
+    expect_equal(lrf_roll()$worst, "Not available")
+    k <- html_of(output$lrf_kpis); expect_match(k, "Forums affected.*>\\s*-"); expect_false(grepl("NA", k))
+    expect_match(html_of(output$lrf_detail), "cannot say what is in force")
+    expect_no_error(output$lrf_table); expect_no_error(output$lrf_map)
+
+    session$setInputs(main_tabs = "LRF exposure", lrfx_flagged = TRUE, lrfx_table_rows_selected = 1L)
+    expect_equal(inforce_words(lrfx_roll()$severe, lrfx_roll()$warnings, lrfx_roll()$alerts), "Not available")   # and the filter keeps the place
+    expect_match(html_of(output$lrfx_detail), "Not available")
+
+    session$setInputs(main_tabs = "Sites at risk")
+    n <- html_of(output$sites_note)
+    expect_match(n, "Could not be read"); expect_false(grepl("job 35", n))
+
+    session$setInputs(layer_inforce = TRUE)
+    expect_match(html_of(output$map_key), "none are drawn")
+  })
+})

@@ -493,6 +493,12 @@ is saved in the shareable link like the other filters.
 - **Warehouse outages.** A network failure drops the shared connection and is
   retried. The console logs the first failure, at most one reminder a minute
   while it persists, and one line when the warehouse is reachable again.
+- **Failed feeds.** When a main table cannot be read, the session keeps the
+  last data it had, a banner says what failed and when the data on screen was
+  read, and the app tries that table again every minute until it loads. A page
+  that has never had the warnings in force says "Not available", never "Nothing
+  in force". See `load_feed()` in `app_server.R` and `feeds_message()` in
+  `helpers.R`.
 - **Stale-data banner.** A banner shows above every tab when the pipeline is
   failing, needs attention, cannot be read, or has stopped updating its own
   health table (the quiet failure: nothing ran, so nothing failed). The
