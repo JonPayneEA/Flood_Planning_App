@@ -250,6 +250,9 @@ env_number <- function(name, default, min = 0) {
 # remove when the app goes live. Default on, because this is a proof of concept.
 POC_FEATURES <- tolower(Sys.getenv("FGS_POC_FEATURES", unset = "1")) %in% c("1", "true", "yes", "on")
 
+# FGS_TIMING_LOG=1 writes how long each query and page takes to the console (timing.R). Default off.
+TIMING_LOG <- tolower(Sys.getenv("FGS_TIMING_LOG", unset = "")) %in% c("1", "true", "yes", "on")
+
 # The four nations, by the first three characters of a constituency's ONS code. The data holds
 # every nation, because the Environment Agency's flood areas run up to the borders, and a
 # "Nations" filter at the top of the app chooses which constituencies are shown.

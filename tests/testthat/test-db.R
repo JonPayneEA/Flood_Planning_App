@@ -113,7 +113,7 @@ test_that("demo mode still refuses to touch a connection at all", {
   e <- new.env(parent = globalenv())
   for (n in ls(consts, all.names = TRUE)) assign(n, get(n, consts), envir = e)
   assign("DEMO_MODE", TRUE, envir = e); assign("CACHE_TTL_SECONDS", 0, envir = e)
-  old <- setwd(app_root); on.exit(setwd(old)); source("data.R", local = e)
+  old <- setwd(app_root); on.exit(setwd(old)); source("timing.R", local = e); source("data.R", local = e)
   built <- FALSE; e$db_connector <- function() { built <<- TRUE; list() }
   expect_error(e$db_query("SELECT 1"), "Demo mode"); expect_error(e$db_connection(), "Demo mode")
   expect_false(built)

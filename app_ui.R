@@ -1775,6 +1775,7 @@ ui <- function(request) {
     tags$head(tags$title(if (DEMO_MODE) "Flood Intelligence Tool (demonstration)" else "Flood Intelligence Tool"),
               tags$style(HTML(paste(app_css_variables(), custom_css, design_css(), areas_css(), table_css(), dark_css(), data_health_css(), saved_views_css(), watchlist_css()))),
               tags$script(HTML(theme_js())), tags$script(HTML(watchlist_js())), tags$script(HTML(saved_views_js())),
+              if (TIMING_LOG) tags$script(HTML(timing_js())),
               tags$script(HTML(app_nav_js()))),
     if (DEMO_MODE) tags$div(class = "demo-ribbon", "Demonstration: synthetic data. Nothing is connected, saved or sent."),
     tags$a(class = "skip-link", href = "#main-content", "Skip to main content"),

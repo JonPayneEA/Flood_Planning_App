@@ -28,12 +28,14 @@
 
 # data.R holds the fetch_* functions. local = TRUE keeps the source isolated
 # from the global namespace where possible.
+source("timing.R", local = TRUE)   # before data.R, which calls it
 source("data.R", local = TRUE)
 
 
 server <- function(input, output, session) {
   shiny::shinyOptions(bookmarkStore = "server")
-  
+  timing_session(session, input)     # does nothing unless FGS_TIMING_LOG=1
+
   # ---------------------------------------------------------------------------
   # Statement list: fetched on session start and on each Refresh click.
   #
@@ -1430,6 +1432,7 @@ server <- function(input, output, session) {
   # ---------------------------------------------------------------------------
 
   bookmark_static <- c(
+    "timing_page",
     "refresh_data", "show_health", "goto_constituency", "exp_pick", "nav_to",
     "rv_reviewed", "rv_sent", "rv_rejected", "demo_reset",
     "area_row_click", "download_ea_areas", "download_situation",
