@@ -671,6 +671,31 @@ fetch_level_traces <- function(measure_uris) {
   d[]
 }
 
+# fetch_gauge_position() and fetch_rain_hours(): for the river page of the new look (newlook.R). Where one measure's station is, and the rain at one gauge in each of
+#   the last 24 hours, in mm. Readings outside 0 to `cap` are left out, as in the gauge totals. An hour with no reading is absent, never nought.
+fetch_gauge_position <- function(measure_uri) {
+  u <- gsub("[^A-Za-z0-9:/._#-]", "", as.character(measure_uri)[1L])
+  db_query(sprintf("SELECT lat, long FROM %s WHERE measure_uri = '%s' LIMIT 1", TBL_RT_REGISTER, u))
+}
+fetch_rain_hours <- function(measure_uri, cap = 100) {
+  u <- gsub("[^A-Za-z0-9:/._#-]", "", as.character(measure_uri)[1L])
+  cap <- suppressWarnings(as.numeric(cap)[1L]); cap <- if (is.na(cap) || !is.finite(cap)) 100 else min(max(cap, 1), 1000)
+  d <- as.data.table(db_query(sprintf("
+    SELECT timestamp_seconds(CAST(FLOOR(unix_timestamp(date_time) / 3600) * 3600 AS BIGINT)) AS hour,
+           SUM(value) AS mm
+    FROM %s
+    WHERE measure_uri = '%s'
+      AND reading_date >= date_sub(current_date(), 1)
+      AND date_time >= current_timestamp() - INTERVAL 24 HOURS
+      AND value BETWEEN 0 AND %s
+    GROUP BY CAST(FLOOR(unix_timestamp(date_time) / 3600) * 3600 AS BIGINT)
+    ORDER BY hour
+  ", TBL_RT_ALL, u, cap)))
+  if (nrow(d) == 0L) return(data.table(hour = as.POSIXct(character(), tz = "UTC"), mm = numeric()))
+  d[, `:=`(hour = as.POSIXct(hour, tz = "UTC"), mm = as.numeric(mm))]
+  d[]
+}
+
 # fetch_area_gauges(): every Observed flood warning threshold linked to a gauge for ONE warning area (job 28's target_area), with each gauge's newest level
 #   and its level two to four hours ago, as fetch_threshold_board() but for the area detail page. All of the area's thresholds come back, not only the lowest.
 fetch_area_gauges <- function(area_id) {
@@ -2065,6 +2090,8 @@ fetch_area_owners                  <- with_cache(fetch_area_owners,             
 fetch_ea_area_episodes             <- with_cache(fetch_ea_area_episodes,             "ea_area_episodes", ttl = min(CACHE_TTL_SECONDS, 300))
 fetch_area_gauges                  <- with_cache(fetch_area_gauges,                  "area_gauges", ttl = min(CACHE_TTL_SECONDS, 60))
 fetch_level_traces                 <- with_cache(fetch_level_traces,                 "level_traces", ttl = min(CACHE_TTL_SECONDS, 300))
+fetch_gauge_position               <- with_cache(fetch_gauge_position,               "gauge_position", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
+fetch_rain_hours                   <- with_cache(fetch_rain_hours,                   "rain_hours", ttl = min(CACHE_TTL_SECONDS, 300))
 fetch_area_shapes                  <- with_cache(fetch_area_shapes,                  "area_shapes", ttl = max(CACHE_TTL_SECONDS, 1800))
 fetch_threshold_board              <- with_cache(fetch_threshold_board,              "threshold_board", ttl = min(CACHE_TTL_SECONDS, 60))
 fetch_area_overlaps                <- with_cache(fetch_area_overlaps,                "area_overlaps", ttl = max(CACHE_TTL_SECONDS, 0) * 6)

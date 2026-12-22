@@ -5698,6 +5698,6 @@ server <- function(input, output, session) {
   })
 
   # The draft of the new look (newlook.R), on what this session already holds.
-  if (NEW_LOOK) new_look_server(input, output, session, list(current_statement = current_statement, inforce = inforce_rv, data_version = data_version,
+  if (NEW_LOOK) new_look_server(input, output, session, list(current_statement = current_statement, recent = recent_rv, inforce = inforce_rv, data_version = data_version,
                                                               read_at = function(feed) feeds_read_at[[feed]]))
 }

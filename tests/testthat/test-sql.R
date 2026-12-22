@@ -229,3 +229,10 @@ test_that("the watchlist queries quote and cap the ids that come from the browse
   expect_match(d$watch_sql_ids(character()), "''", fixed = TRUE)
   expect_equal(length(strsplit(d$watch_sql_ids(paste0("A", 1:500)), ",")[[1L]]), 200L)
 })
+
+test_that("hourly rain and a gauge's position strip the measure id and hold the cap to a number", {
+  d <- load_data_layer()
+  d$fetch_rain_hours("m/1'; DROP TABLE t; --", "1) OR (1=1"); d$fetch_gauge_position("m/1' OR '1'='1")
+  expect_match(d$captured[1L], "BETWEEN 0 AND 100", fixed = TRUE); expect_match(d$captured[1L], "SUM(value) AS mm", fixed = TRUE); expect_match(d$captured[1L], "INTERVAL 24 HOURS", fixed = TRUE)
+  expect_false(grepl(";", d$captured[1L], fixed = TRUE)); expect_match(d$captured[2L], "ea_rt_measure_register", fixed = TRUE); expect_false(grepl("' OR '", d$captured[2L], fixed = TRUE))
+})

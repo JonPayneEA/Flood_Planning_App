@@ -1298,11 +1298,23 @@ fetch_level_traces <- function(measure_uris) {
   if (nrow(b) == 0L) return(data.table(measure_uri = character(), hour = as.POSIXct(character(), tz = "UTC"), value = numeric()))
   now <- as.POSIXct(format(Sys.time(), "%Y-%m-%d %H:00:00", tz = "UTC"), tz = "UTC")
   rbindlist(lapply(seq_len(nrow(b)), function(i) {
-    set.seed(sum(utf8ToInt(b$measure_uri[i])))
-    h <- 0:23
-    v <- b$last_value[i] - (23 - h) * (b$last_value[i] - b$value_3h_ago[i]) / 3 / 4 + rnorm(24L, 0, 0.02)
+    h <- 0:23; k <- 23 - h                                          # a river rises and falls smoothly: the slope is the gauge's own rate, easing off further back
+    v <- b$last_value[i] - (b$last_value[i] - b$value_3h_ago[i]) / 3 * 12 * (1 - exp(-k / 12)) + 0.012 * sin(k / 3 + i) - 0.012 * sin(i)
     data.table(measure_uri = b$measure_uri[i], hour = now - (23 - h) * 3600, value = round(v, 2))
   }))
+}
+
+# A place for each demo river gauge, near the demo rain gauges, and a burst of rain that eased off through the day, adding up to the gauge's own total.
+fetch_gauge_position <- function(measure_uri) {
+  i <- suppressWarnings(as.integer(sub("^demo:measure:", "", as.character(measure_uri)[1L]))); if (is.na(i)) return(data.table(lat = numeric(), long = numeric()))
+  g <- demo_rain_gauges()[!is.na(lat) & !is.na(mm_24h) & mm_24h > 5 & mm_24h < 100][order(-mm_24h)]; j <- (i - 1L) %% nrow(g) + 1L
+  data.table(lat = g$lat[j] + 0.05, long = g$long[j] + 0.04)
+}
+fetch_rain_hours <- function(measure_uri, cap = 100) {
+  g <- demo_rain_gauges(); mm <- g$mm_24h[match(as.character(measure_uri)[1L], g$measure_uri)]
+  if (is.na(mm)) return(data.table(hour = as.POSIXct(character(), tz = "UTC"), mm = numeric()))
+  now <- as.POSIXct(format(Sys.time(), "%Y-%m-%d %H:00:00", tz = "UTC"), tz = "UTC"); w <- c(0, 0, 0.2, 0.4, 0.8, 1.2, 1.6, 2.2, 2.8, 3.4, 3.8, 3.6, 3, 2.4, 1.8, 1.2, 0.8, 0.8, 0.6, 0.6, 0.4, 0.2, 0.2, 0.2)
+  data.table(hour = now - (23:0) * 3600, mm = round(mm * w / sum(w), 1))
 }
 
 # Demo boundaries for the areas in force, for the icons on the Overview map.
