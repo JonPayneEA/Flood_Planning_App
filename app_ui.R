@@ -1773,12 +1773,14 @@ ui <- function(request) {
   bslib::page_fluid(
     theme = app_theme(),
     tags$head(tags$title(if (DEMO_MODE) "Flood Intelligence Tool (demonstration)" else "Flood Intelligence Tool"),
-              tags$style(HTML(paste(app_css_variables(), custom_css, design_css(), areas_css(), table_css(), dark_css(), data_health_css(), saved_views_css(), watchlist_css()))),
+              tags$style(HTML(paste(app_css_variables(), custom_css, design_css(), areas_css(), table_css(), dark_css(), data_health_css(), saved_views_css(), watchlist_css(), if (NEW_LOOK) new_look_css()))),
               tags$script(HTML(theme_js())), tags$script(HTML(watchlist_js())), tags$script(HTML(saved_views_js())),
               if (TIMING_LOG) tags$script(HTML(timing_js())),
-              tags$script(HTML(app_nav_js()))),
+              tags$script(HTML(app_nav_js())),
+              if (NEW_LOOK) tags$script(HTML(new_look_js()))),
     if (DEMO_MODE) tags$div(class = "demo-ribbon", "Demonstration: synthetic data. Nothing is connected, saved or sent."),
     tags$a(class = "skip-link", href = "#main-content", "Skip to main content"),
+    if (NEW_LOOK) new_look_header(),
     app_masthead(),
     app_navigation(DEMO_MODE, POC_FEATURES),
     if (DEMO_MODE) make_demo_controls(),
@@ -1791,10 +1793,11 @@ ui <- function(request) {
 
     tags$main(
       id = "main-content", class = "app-container app-main",
-      do.call(tabsetPanel, c(list(id = "main_tabs"), Filter(Negate(is.null), tabs))),
+      do.call(tabsetPanel, c(list(id = "main_tabs"), if (NEW_LOOK) new_look_tabs(), Filter(Negate(is.null), tabs))),
       # Which data the open view is built from, and how old it is, at the foot of the page. Empty for a view with no recorded source.
       uiOutput("data_as_of")
     ),
+    if (NEW_LOOK) new_look_footer(),
     app_footer()
   )
 }

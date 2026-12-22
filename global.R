@@ -250,6 +250,9 @@ env_number <- function(name, default, min = 0) {
 # remove when the app goes live. Default on, because this is a proof of concept.
 POC_FEATURES <- tolower(Sys.getenv("FGS_POC_FEATURES", unset = "1")) %in% c("1", "true", "yes", "on")
 
+# FGS_NEW_LOOK=1 opens the app on the draft of the new look (newlook.R). The pages people have today stay behind "All pages". Default off.
+NEW_LOOK <- tolower(Sys.getenv("FGS_NEW_LOOK", unset = "")) %in% c("1", "true", "yes", "on")
+
 # FGS_TIMING_LOG=1 writes how long each query and page takes to the console (timing.R). Default off.
 TIMING_LOG <- tolower(Sys.getenv("FGS_TIMING_LOG", unset = "")) %in% c("1", "true", "yes", "on")
 

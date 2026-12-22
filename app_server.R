@@ -1499,7 +1499,7 @@ server <- function(input, output, session) {
   # ---------------------------------------------------------------------------
 
   bookmark_static <- c(
-    "timing_page",
+    "timing_page", "nl_go", "nl_find", "nl_place",
     "refresh_data", "show_health", "goto_constituency", "exp_pick", "nav_to",
     "rv_reviewed", "rv_sent", "rv_rejected", "demo_reset",
     "area_row_click", "download_ea_areas", "download_situation",
@@ -5696,4 +5696,8 @@ server <- function(input, output, session) {
                     onclick = goto_js(input$exp_pick), "Show on map"),
         modalButton("Close"))))
   })
+
+  # The draft of the new look (newlook.R), on what this session already holds.
+  if (NEW_LOOK) new_look_server(input, output, session, list(current_statement = current_statement, inforce = inforce_rv, data_version = data_version,
+                                                              read_at = function(feed) feeds_read_at[[feed]]))
 }
