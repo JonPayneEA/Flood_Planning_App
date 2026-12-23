@@ -33,6 +33,7 @@ source("newlook_sites.R", local = TRUE)
 source("newlook_explore.R", local = TRUE)
 source("newlook_rain.R", local = TRUE)
 source("newlook_radar.R", local = TRUE)
+source("newlook_catch.R", local = TRUE)
 source("app_ui.R",     local = TRUE)
 source("app_server.R", local = TRUE)
 

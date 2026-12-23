@@ -277,3 +277,11 @@ test_that("the radar reads take only times, never read the large column, and loo
   expect_length(q, 5L); expect_false(any(grepl("\\brates\\b|SELECT \\*", q))); expect_match(q[1L], "SELECT MAX(picture_time)", fixed = TRUE); expect_match(q[2L], "BETWEEN timestamp_seconds(1780414200) AND timestamp_seconds(1780415100)", fixed = TRUE); expect_match(q[5L], "radar_cluster_areas", fixed = TRUE)
   expect_error(d$fetch_radar_pictures("1) OR (1=1", 2), "must be a number"); expect_error(d$fetch_radar_areas(NA), "must be a number")
 })
+
+test_that("the catchment reads take only times, numbers and gauge references", {
+  d <- load_data_layer(); d$fetch_catchments(); d$fetch_catchment_rain(); d$fetch_catchment_gauge_rain(c(-3.7, 54.2, -2, 55.2), c(290, 479, 106), 1792929600); d$fetch_forecast_runs(1792000000, 1792929600); d$fetch_run_hours(c(1792821600, 1792908000)); d$fetch_catchment_runs("762007", 1792000000, 1792929600); d$fetch_catchment_record("762007"); d$fetch_catchment_record_counts(); q <- d$captured
+  expect_length(q, 8L); expect_match(q[2L], "WHERE rain_mm IS NOT NULL) - INTERVAL 75 HOURS", fixed = TRUE); expect_match(q[3L], "BETWEEN 290000 AND 396000", fixed = TRUE); expect_match(q[3L], "HAVING COUNT(*) >= 4", fixed = TRUE); expect_match(q[5L], "IN (timestamp_seconds(1792821600), timestamp_seconds(1792908000))", fixed = TRUE)
+  expect_equal(lengths(regmatches(q[7L], gregexpr("station_reference = '762007'", q[7L], fixed = TRUE))), 2L); expect_false(grepl("station_reference = ", q[8L], fixed = TRUE)); expect_match(q[8L], "hour(run_time) = 3", fixed = TRUE)
+  for (bad in list("1' OR '1'='1", NA, "", "a b")) { expect_error(d$fetch_catchment_runs(bad, 1, 2), "not a gauge reference"); expect_error(d$fetch_catchment_record(bad), "not a gauge reference") }
+  expect_error(d$fetch_run_hours("1) OR (1=1"), "must be a number"); expect_error(d$fetch_catchment_gauge_rain(c("x", 1, 2, 3), 1:3, 1), "four numbers"); expect_error(d$fetch_catchment_gauge_rain(1:4, c(1, NA, 3), 1), "three numbers")
+})

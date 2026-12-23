@@ -772,6 +772,68 @@ fetch_radar_clusters <- function(from, to) db_query(sprintf("
 fetch_radar_spots <- function(t) db_query(sprintf("SELECT cluster_id, spot_rates FROM %s WHERE picture_time = %s", TBL_RADAR_CLUSTERS, radar_time(t)))
 fetch_radar_areas <- function(t) db_query(sprintf("SELECT cluster_id, kind, code, name, max_mm_3h FROM %s WHERE picture_time = %s", TBL_RADAR_AREAS, radar_time(t)))
 
+# Forecast and observed (notebook jobs 46, 47 and 48, newlook_catch.R). Times are whole seconds since 1970, UTC, and an hour is named by its end. Catchments go by the
+# reference of the gauge they drain to.
+# fetch_catchments(): the outlines. fetch_catchment_rain(): what fell on each in every hour of the 75 up to the newest stored: the 48 the page looks back, and the 24 before
+#   them for the totals. fetch_catchment_gauge_rain(): the rain gauges in a box, given in longitude and latitude and in kilometres of National Grid because some gauges have only one of the two, over the same 75 hours, as "hours before the end:mm". An hour counts only with its four readings.
+# fetch_forecast_runs(): the forecast runs of a period. fetch_run_hours(): the first 40 hours of the runs given, "hours ahead:mm" in one string for each run and catchment.
+# fetch_catchment_runs(): everything the runs said about one catchment in a period, as "hours ahead:length of the step:mm".
+# fetch_catchment_record(), fetch_catchment_record_counts(): the days (09:00 to 09:00) of the last year with 24 hours of rain and a forecast, for one catchment, and counted for all.
+#   A day ahead is the 03:00 run of that day, which has arrived by 09:00; two days ahead is the one before.
+catch_code <- function(k) { k <- as.character(k)[1L]; if (is.na(k) || !grepl("^[A-Za-z0-9_.-]{1,30}$", k)) stop("not a gauge reference"); k }
+fetch_catchments <- function() db_query(sprintf("
+    SELECT station_reference AS code, station_name AS name, river_name AS river, km2, published_km2, quality, reason, downstream_reference AS downstream, geometry
+    FROM %s WHERE geometry IS NOT NULL
+  ", TBL_CATCHMENTS))
+fetch_catchment_rain <- function() db_query(sprintf("
+    SELECT unix_timestamp(hour_end) AS t, station_reference AS code, rain_mm AS mm, radar_mm AS radar, CASE WHEN method = 'gauges' THEN 0 ELSE 1 END AS by_radar, nearest_gauge_km AS km
+    FROM %s WHERE hour_end > (SELECT MAX(hour_end) FROM %s WHERE rain_mm IS NOT NULL) - INTERVAL 75 HOURS
+  ", TBL_CATCHMENT_RAIN, TBL_CATCHMENT_RAIN))
+fetch_catchment_gauge_rain <- function(box, frame, end, cap = 100) {
+  km <- 1000 * suppressWarnings(as.numeric(frame)); if (length(km) != 3L || any(!is.finite(km))) stop("a frame is three numbers"); box <- suppressWarnings(as.numeric(box)); cap <- suppressWarnings(as.numeric(cap)[1L]); if (length(box) != 4L || any(!is.finite(box))) stop("a box is four numbers"); cap <- if (is.na(cap)) 100 else min(max(cap, 1), 1000)
+  end <- floor(as.numeric(end)[1L]); at <- radar_time(end)
+  db_query(sprintf("
+    WITH h AS (
+      SELECT g.measure_uri, MAX(try_cast(g.lat AS DOUBLE)) AS lat, MAX(try_cast(g.long AS DOUBLE)) AS long, MAX(try_cast(g.easting AS DOUBLE)) AS easting, MAX(try_cast(g.northing AS DOUBLE)) AS northing, CAST(floor((%.0f - unix_timestamp(r.date_time)) / 3600) AS INT) AS back, SUM(try_cast(r.value AS DOUBLE)) AS mm
+      FROM %s r JOIN %s g ON g.measure_uri = r.measure_uri
+      WHERE g.parameter = 'rainfall' AND ((try_cast(g.long AS DOUBLE) BETWEEN %.4f AND %.4f AND try_cast(g.lat AS DOUBLE) BETWEEN %.4f AND %.4f) OR (try_cast(g.easting AS DOUBLE) BETWEEN %.0f AND %.0f AND try_cast(g.northing AS DOUBLE) BETWEEN %.0f AND %.0f))
+        AND r.reading_date BETWEEN CAST(%s AS DATE) - INTERVAL 4 DAYS AND CAST(%s AS DATE) + INTERVAL 1 DAY
+        AND r.date_time > %s - INTERVAL 75 HOURS AND r.date_time <= %s AND minute(r.date_time) %% 15 = 0 AND second(r.date_time) = 0 AND try_cast(r.value AS DOUBLE) BETWEEN 0 AND %s
+      GROUP BY g.measure_uri, CAST(floor((%.0f - unix_timestamp(r.date_time)) / 3600) AS INT) HAVING COUNT(*) >= 4
+    )
+    SELECT measure_uri, MAX(lat) AS lat, MAX(long) AS long, MAX(easting) AS easting, MAX(northing) AS northing, array_join(collect_list(concat(CAST(back AS STRING), ':', CAST(ROUND(mm, 1) AS STRING))), ',') AS steps FROM h GROUP BY measure_uri
+  ", end, TBL_RT_ALL, TBL_RT_REGISTER, box[1L], box[3L], box[2L], box[4L], km[1L], km[1L] + km[3L], km[2L], km[2L] + km[3L], at, at, at, at, cap, end))
+}
+fetch_forecast_runs <- function(from, to) db_query(sprintf("
+    SELECT unix_timestamp(run_time) AS r, unix_timestamp(arrived_at) AS a, reach_hours AS reach, missing_steps AS missing
+    FROM %s WHERE model = 'ukv' AND run_time BETWEEN %s AND %s ORDER BY r
+  ", TBL_FORECAST_RUNS, radar_time(from), radar_time(to)))
+fetch_run_hours <- function(runs) db_query(sprintf("
+    SELECT unix_timestamp(run_time) AS r, station_reference AS code, array_join(collect_list(concat(CAST(CAST((unix_timestamp(period_end) - unix_timestamp(run_time)) / 3600 AS INT) AS STRING), ':', CAST(ROUND(rain_mm, 2) AS STRING))), ',') AS steps
+    FROM %s WHERE model = 'ukv' AND step_hours = 1 AND run_time IN (%s) AND period_end <= run_time + INTERVAL 40 HOURS GROUP BY run_time, station_reference
+  ", TBL_CATCHMENT_FORECAST, paste(vapply(runs, radar_time, ""), collapse = ", ")))
+fetch_catchment_runs <- function(code, from, to) db_query(sprintf("
+    SELECT unix_timestamp(f.run_time) AS r, array_join(collect_list(concat(CAST(CAST((unix_timestamp(f.period_end) - unix_timestamp(f.run_time)) / 3600 AS INT) AS STRING), ':', CAST(f.step_hours AS STRING), ':', CAST(ROUND(f.rain_mm, 2) AS STRING))), ',') AS steps
+    FROM %s f WHERE f.model = 'ukv' AND f.station_reference = '%s' AND f.run_time >= %s - INTERVAL 120 HOURS AND f.period_end > %s AND f.period_start < %s GROUP BY f.run_time
+  ", TBL_CATCHMENT_FORECAST, catch_code(code), radar_time(from), radar_time(from), radar_time(to)))
+catchment_days_sql <- function(code = NULL) {
+  one <- if (is.null(code)) "" else sprintf(" AND station_reference = '%s'", catch_code(code))
+  sprintf("
+    WITH f AS (
+      SELECT station_reference AS code, CAST(run_time AS DATE) AS day,
+             SUM(CASE WHEN period_start >= run_time + INTERVAL 6 HOURS AND period_end <= run_time + INTERVAL 30 HOURS THEN rain_mm END) AS a, SUM(CASE WHEN period_start >= run_time + INTERVAL 6 HOURS AND period_end <= run_time + INTERVAL 30 HOURS THEN step_hours END) AS na,
+             SUM(CASE WHEN period_start >= run_time + INTERVAL 30 HOURS THEN rain_mm END) AS b, SUM(CASE WHEN period_start >= run_time + INTERVAL 30 HOURS THEN step_hours END) AS nb
+      FROM %s WHERE model = 'ukv' AND hour(run_time) = 3 AND run_time >= current_timestamp() - INTERVAL 368 DAYS AND period_end <= run_time + INTERVAL 54 HOURS%s GROUP BY station_reference, CAST(run_time AS DATE)
+    ), o AS (
+      SELECT station_reference AS code, CAST(hour_end - INTERVAL 9 HOURS - INTERVAL 1 SECOND AS DATE) AS day, SUM(rain_mm) AS mm
+      FROM %s WHERE hour_end >= current_timestamp() - INTERVAL 367 DAYS%s GROUP BY station_reference, CAST(hour_end - INTERVAL 9 HOURS - INTERVAL 1 SECOND AS DATE) HAVING COUNT(rain_mm) = 24
+    ), d AS (
+      SELECT o.code, o.day, o.mm, x.a, y.b FROM o JOIN f x ON x.code = o.code AND x.day = o.day AND x.na = 24 LEFT JOIN f y ON y.code = o.code AND y.day = date_sub(o.day, 1) AND y.nb = 24
+    )", TBL_CATCHMENT_FORECAST, one, TBL_CATCHMENT_RAIN, one)
+}
+fetch_catchment_record <- function(code) db_query(paste(catchment_days_sql(catch_code(code)), "SELECT date_format(day, 'yyyy-MM-dd') AS day, ROUND(mm, 1) AS mm, ROUND(a, 1) AS a, ROUND(b, 1) AS b FROM d ORDER BY day"))
+fetch_catchment_record_counts <- function() db_query(paste(catchment_days_sql(), "SELECT code, COUNT(*) AS days, SUM(CASE WHEN mm >= 20 THEN 1 ELSE 0 END) AS wet, SUM(CASE WHEN mm >= 20 AND a >= 20 THEN 1 ELSE 0 END) AS hit FROM d GROUP BY code"))
+
 # fetch_area_gauges(): every Observed flood warning threshold linked to a gauge for ONE warning area (job 28's target_area), with each gauge's newest level
 #   and its level two to four hours ago, as fetch_threshold_board() but for the area detail page. All of the area's thresholds come back, not only the lowest.
 fetch_area_gauges <- function(area_id) {
@@ -2327,6 +2389,14 @@ fetch_radar_index                  <- with_cache(fetch_radar_index,             
 fetch_radar_pictures               <- with_cache(fetch_radar_pictures,               "radar_pictures", ttl = min(CACHE_TTL_SECONDS, 600), group = "radar")
 fetch_radar_clusters               <- with_cache(fetch_radar_clusters,               "radar_clusters", ttl = min(CACHE_TTL_SECONDS, 600), group = "radar")
 fetch_radar_spots                  <- with_cache(fetch_radar_spots,                  "radar_spots", ttl = min(CACHE_TTL_SECONDS, 600), group = "radar")
+fetch_catchments                   <- with_cache(fetch_catchments,                   "catchments", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
+fetch_catchment_rain               <- with_cache(fetch_catchment_rain,               "catchment_rain", ttl = min(CACHE_TTL_SECONDS, 300))
+fetch_catchment_gauge_rain         <- with_cache(fetch_catchment_gauge_rain,         "catchment_gauge_rain", ttl = min(CACHE_TTL_SECONDS, 300))
+fetch_forecast_runs                <- with_cache(fetch_forecast_runs,                "forecast_runs", ttl = min(CACHE_TTL_SECONDS, 300))
+fetch_run_hours                    <- with_cache(fetch_run_hours,                    "run_hours", ttl = min(CACHE_TTL_SECONDS, 3600))
+fetch_catchment_runs               <- with_cache(fetch_catchment_runs,               "catchment_runs", ttl = min(CACHE_TTL_SECONDS, 300))
+fetch_catchment_record             <- with_cache(fetch_catchment_record,             "catchment_record", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
+fetch_catchment_record_counts      <- with_cache(fetch_catchment_record_counts,      "catchment_record_counts", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_radar_areas                  <- with_cache(fetch_radar_areas,                  "radar_areas", ttl = min(CACHE_TTL_SECONDS, 600), group = "radar")
 fetch_area_shapes                  <- with_cache(fetch_area_shapes,                  "area_shapes", ttl = max(CACHE_TTL_SECONDS, 1800))
 fetch_threshold_board              <- with_cache(fetch_threshold_board,              "threshold_board", ttl = min(CACHE_TTL_SECONDS, 60))

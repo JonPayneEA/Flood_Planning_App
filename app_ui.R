@@ -1715,7 +1715,7 @@ make_demo_controls <- function() {
     checkboxInput("demo_problem", "Simulate a pipeline problem", FALSE),
     actionButton("demo_reset", "Reset demo actions", class = "btn-sm btn-outline-secondary"),
     tags$span(class = "demo-note",
-              "People, places and rivers are fictional. The map is an illustrative hexagon layout, not real boundaries.")
+              "People, places and rivers are fictional. The map is an illustrative hexagon layout, not real boundaries.", if (NEW_LOOK) " The catchment outlines on Forecast and observed are real, under invented names.")
   )
 }
 
@@ -1777,7 +1777,7 @@ ui <- function(request) {
               tags$script(HTML(theme_js())), tags$script(HTML(watchlist_js())), tags$script(HTML(saved_views_js())),
               if (TIMING_LOG) tags$script(HTML(timing_js())),
               tags$script(HTML(app_nav_js())),
-              if (NEW_LOOK) tags$script(HTML(new_look_js())), if (NEW_LOOK) tags$script(HTML(nl_rain_js()))),
+              if (NEW_LOOK) tags$script(HTML(new_look_js())), if (NEW_LOOK) tags$script(HTML(paste0(nl_rain_js(), nl_catch_js())))),
     if (DEMO_MODE) tags$div(class = "demo-ribbon", "Demonstration: synthetic data. Nothing is connected, saved or sent."),
     tags$a(class = "skip-link", href = "#main-content", "Skip to main content"),
     if (NEW_LOOK) new_look_header(),

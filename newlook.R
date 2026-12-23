@@ -1,6 +1,6 @@
 # =============================================================================
 # newlook.R -- the draft of the new look: Now, Local, Rivers and rain, and a page for each target area.
-# Rivers and rain is in newlook_rain.R and its radar in newlook_radar.R, Rapid guidance in newlook_rapid.R, and Explore in newlook_explore.R, newlook_messages.R and newlook_sites.R.
+# Rivers and rain is in newlook_rain.R its radar in newlook_radar.R and its forecast against observed rain in newlook_catch.R, Rapid guidance in newlook_rapid.R, and Explore in newlook_explore.R, newlook_messages.R and newlook_sites.R.
 #
 # Off unless FGS_NEW_LOOK=1. When it is on the app opens on Now, and the pages people have today stay behind "Record", unchanged. Nothing here
 # writes, and nothing here has a query of its own: every figure comes from the fetch functions in data.R.
@@ -656,7 +656,7 @@ body.nl-rivers-on .nl-day-pick { display: none; }
   .nl .nl-big { font-size: 60px; } .nl-two > * { flex-basis: 100% !important; } .nl-bar { font-size: 15px; } .nl-months { gap: 3px; font-size: 13px; }
   .nl-read span:last-child { text-align: left; }
 }
-)---", nl_rapid_css(), nl_explore_css(), nl_rain_css(), nl_radar_css())
+)---", nl_rapid_css(), nl_explore_css(), nl_rain_css(), nl_radar_css(), nl_catch_css())
 
 # ---- The server --------------------------------------------------------------------------------------------------------------------------
 

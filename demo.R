@@ -1664,3 +1664,29 @@ fetch_sites_no_warning <- function() {
   s <- demo_critical_sites()[rofrs_rank >= 3L]; s <- s[!site_id %in% s$site_id[s$kind == "flood_warning"]]; s[, areas := paste(area_id, collapse = "|"), by = site_id]; s <- s[!duplicated(site_id)]
   s[seq_len(.N) %% 4L == 0L, areas := NA_character_][, c("area_id", "kind") := NULL][]
 }
+
+# Invented rain and forecasts for Forecast and observed, shaped as jobs 46, 47 and 48 store them. The outlines are real ones from job 46 (demo_catchments.tsv, Environment Agency, Open Government Licence) under invented names; every millimetre is made up.
+# A wet spell passed yesterday and another is due tomorrow. Early runs had too little of it, and each run is a little different.
+DEMO_CATCHMENTS <- if (file.exists("demo_catchments.tsv")) fread("demo_catchments.tsv", sep = "\t", quote = "", colClasses = c(code = "character", downstream = "character"), na.strings = "") else NULL
+demo_catch_hour <- function() floor(as.numeric(Sys.time()) / 3600) * 3600
+demo_catch_size <- function() switch(demo_current()$scenario, quiet = 0.08, severe = 1.5, 1)
+demo_wobble <- function(a, b) { v <- sin(a * 12.9898 + b * 78.233) * 43758.5453; v - floor(v) }      # the same number between 0 and 1 for the same two numbers, every time
+# Rain at hour `h` before now (negative for hours to come) over catchment `i`, or over gauge `i`.
+demo_catch_mm <- function(i, h) { k <- 0.55 + 0.9 * demo_wobble(i, 1); hill <- function(at, w, mm) mm * exp(-((h - at - i %% 5) / w)^2); round(demo_catch_size() * k * (hill(60, 4, 1.6) + hill(19, 5, 4.2) + hill(-22, 6, 2.6)) * (0.75 + 0.5 * demo_wobble(i, round(h))), 2) }
+demo_catch_said <- function(i, h, lead, run) { late <- pmin(1, 1.15 - lead / 130); demo_catch_mm(i, h + 1) * late * (0.8 + 0.35 * demo_wobble(run / 3600 %% 997, 3)) * (0.7 + 0.5 * demo_wobble(i, 7)) }
+demo_catch_reach <- function(r) { h <- (r / 3600) %% 24; ifelse(h %in% c(3, 15), 120, ifelse(h %% 3 == 0, 54, 12)) }
+fetch_catchments <- function() copy(DEMO_CATCHMENTS)
+fetch_catchment_rain <- function() { e <- demo_catch_hour(); rbindlist(lapply(seq_len(nrow(DEMO_CATCHMENTS)), function(i) { mm <- demo_catch_mm(i, 74:0); data.table(t = e - (74:0) * 3600, code = DEMO_CATCHMENTS$code[i], mm = mm, radar = round(mm * (0.55 + 0.5 * demo_wobble(i, 5)), 2), by_radar = as.integer(i %% 6L == 0L & 74:0 < 2), km = round(2 + 6 * demo_wobble(i, 9), 1)) })) }
+fetch_catchment_gauge_rain <- function(box, frame, end, cap = 100) { n <- 40L; k <- 200L + seq_len(n); data.table(measure_uri = sprintf("http://demo.invalid/id/measures/CR%02d-rainfall-t-900", seq_len(n)), lat = 54.2 + 0.85 * demo_wobble(k, 1), long = -3.45 + 1.15 * demo_wobble(k, 2), steps = vapply(k, function(i) paste(sprintf("%d:%.1f", 74:0, demo_catch_mm(i, 74:0)), collapse = ","), "")) }
+fetch_forecast_runs <- function(from, to) { r <- seq(ceiling(from / 3600) * 3600, min(to, demo_catch_hour() - 4 * 3600), by = 3600); data.table(r = r, a = r + 3.6 * 3600, reach = demo_catch_reach(r), missing = 0L) }
+fetch_run_hours <- function(runs) { e <- demo_catch_hour(); rbindlist(lapply(runs, function(r) data.table(r = r, code = DEMO_CATCHMENTS$code, steps = vapply(seq_len(nrow(DEMO_CATCHMENTS)), function(i) paste(sprintf("%d:%.2f", 1:40, demo_catch_said(i, (e - r) / 3600 - 1:40, 1:40, r)), collapse = ","), "")))) }
+fetch_catchment_runs <- function(code, from, to) {
+  e <- demo_catch_hour(); i <- match(code, DEMO_CATCHMENTS$code); if (is.na(i)) return(data.table(r = numeric(), steps = character())); r <- fetch_forecast_runs(from - 120 * 3600, e)$r
+  s <- vapply(r, function(q) { n <- demo_catch_reach(q); l <- seq_len(n); v <- demo_catch_said(i, (e - q) / 3600 - l, l, q); d <- data.frame(l = l[l <= 54], s = 1L, v = v[l <= 54]); if (n > 54) d <- rbind(d, data.frame(l = seq(57, n, 3), s = 3L, v = colSums(matrix(v[55:n], nrow = 3L)))); d <- d[q + d$l * 3600 > from & q + (d$l - d$s) * 3600 < to, ]; paste(sprintf("%d:%d:%.2f", as.integer(d$l), d$s, d$v), collapse = ",") }, "")
+  data.table(r = r, steps = s)[nzchar(steps)]
+}
+fetch_catchment_record <- function(code) {
+  i <- match(code, DEMO_CATCHMENTS$code); if (is.na(i)) return(data.table(day = character(), mm = numeric(), a = numeric(), b = numeric())); n <- 364L; d <- as.Date(as.POSIXct(demo_catch_hour(), origin = "1970-01-01", tz = "UTC")) - (n:1) - 1L; j <- as.numeric(d) %% 991
+  mm <- round(pmax(0, 27 * demo_wobble(j, 4)^5 * (0.6 + 0.8 * demo_wobble(i, 1)) + 3 * demo_wobble(j, i) - 1), 1); data.table(day = format(d), mm = mm, a = round(mm * (0.6 + 0.6 * demo_wobble(j, i + 50)) + 1.5 * demo_wobble(j, 8), 1), b = round(mm * (0.35 + demo_wobble(j, i + 90)) + 2.5 * demo_wobble(j, 9), 1))
+}
+fetch_catchment_record_counts <- function() rbindlist(lapply(DEMO_CATCHMENTS$code, function(k) { d <- fetch_catchment_record(k); data.table(code = k, days = nrow(d), wet = sum(d$mm >= 20), hit = sum(d$mm >= 20 & d$a >= 20)) }))
