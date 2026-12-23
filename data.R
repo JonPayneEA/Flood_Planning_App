@@ -2061,6 +2061,15 @@ cache_clear <- function() {
   invisible(NULL)
 }
 
+# The name an entry is stored under: the query and its arguments. R refuses a name over 10,000 bytes, which about 1,000 target area codes exceed, so a
+# long one is replaced by the query's name, its length and a hash of the whole (rlang comes with shiny).
+CACHE_KEY_MAX_BYTES <- 1000L
+cache_key <- function(name, args) {
+  key <- paste(c(name, args), collapse = "|")
+  bytes <- nchar(key, type = "bytes")
+  if (bytes <= CACHE_KEY_MAX_BYTES) key else sprintf("%s|long:%d:%s", name, bytes, rlang::hash(key))
+}
+
 # A missing table stays missing until someone runs a pipeline notebook, so asking
 # again on every statement switch only costs a round trip and fills the console.
 # That one kind of error is remembered for NEG_CACHE_SECONDS, and forgotten on
@@ -2070,7 +2079,7 @@ with_cache <- function(fn, name, ttl = CACHE_TTL_SECONDS, group = NULL) {
   force(fn); force(name); force(ttl); force(group)
   function(...) {
     args <- vapply(list(...), function(a) paste(format(a), collapse = ","), character(1))
-    key  <- paste(c(name, args), collapse = "|")
+    key  <- cache_key(name, args)
     now  <- Sys.time()
 
     bad <- .fgs_neg_cache[[key]]
