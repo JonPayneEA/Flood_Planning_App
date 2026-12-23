@@ -271,3 +271,9 @@ test_that("the rain map's readings are one compact row a gauge, and take only nu
   expect_match(q, "TIMESTAMP '2026-12-01 09:00:00'", fixed = TRUE); expect_match(q, "< TIMESTAMP '2026-12-23 09:00:00'", fixed = TRUE); expect_match(q, "n >= 92", fixed = TRUE); expect_error(d$fetch_rain_month_totals("'; DROP", "x"))
   d$fetch_rain_month_means(12L, 22L); expect_match(d$captured[3L], "start_month = 12 AND n_months = 1 AND day = 22", fixed = TRUE); expect_error(d$fetch_rain_month_means(13L, 1L), "no such day"); expect_error(d$fetch_rain_month_means("1 OR 1=1", 1L))
 })
+
+test_that("the radar reads take only times, never read the large column, and look back from the newest picture", {
+  d <- load_data_layer(); d$fetch_radar_index(); d$fetch_radar_pictures(1780414200, "1780415100"); d$fetch_radar_clusters(1780414200, 1780415100); d$fetch_radar_spots(1780414200); d$fetch_radar_areas(1780414200); q <- d$captured
+  expect_length(q, 5L); expect_false(any(grepl("\\brates\\b|SELECT \\*", q))); expect_match(q[1L], "SELECT MAX(picture_time)", fixed = TRUE); expect_match(q[2L], "BETWEEN timestamp_seconds(1780414200) AND timestamp_seconds(1780415100)", fixed = TRUE); expect_match(q[5L], "radar_cluster_areas", fixed = TRUE)
+  expect_error(d$fetch_radar_pictures("1) OR (1=1", 2), "must be a number"); expect_error(d$fetch_radar_areas(NA), "must be a number")
+})

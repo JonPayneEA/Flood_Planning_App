@@ -5,7 +5,7 @@
 # new_look_server() calls.
 #
 # The map and the two finders are drawn in the browser from three small feeds (JSON), so that searching, sorting and playing back the day never wait for the server. The page
-# for one gauge is drawn on the server. Rain is known at gauges only. A quarter of an hour with no reading is not known, and is never shown as dry.
+# for one gauge is drawn on the server. The radar under the map is in newlook_radar.R. A quarter of an hour with no reading is not known, and is never shown as dry.
 # =============================================================================
 
 NL_STEPS <- 96L; NL_LEAD <- 3L        # a day of quarters, and the three before it, so that the first hour drawn is a whole hour
@@ -128,18 +128,19 @@ nl_rain_tab <- function() {
     tags$section(id = "nl_r_now",
       tags$div(class = "nl-r-hero", tags$canvas(id = "nl_r_cv", role = "img", `aria-label` = "Map of England with rain falling at each gauge that is recording it. The heaviest are listed beside it."),
         tags$div(class = "say", tags$h1(id = "nl_r_h1", "Reading the rain gauges"), tags$p(id = "nl_r_sub"), tags$div(class = "top5", id = "nl_r_topbox", hidden = NA, tags$h2(id = "nl_r_toph", "Heaviest at this moment"), tags$ol(id = "nl_r_top"))),
-        tags$div(class = "look", tags$label(`for` = "nl_r_zoom", "Look at"), tags$select(id = "nl_r_zoom", tags$option(value = "all", "All of England"))),
-        tags$div(class = "key", tags$span(tags$i(class = "b0"), "Light, under 2 mm an hour"), tags$span(tags$i(class = "b1"), "Moderate, 2 to 10"), tags$span(tags$i(class = "b2"), "Heavy, over 10"), tags$span(tags$i(class = "dry"), "Dry gauge"), tags$span(tags$i(class = "gone"), "No reading for this time"),
-          tags$button(type = "button", id = "nl_r_still", `aria-pressed` = "false", "Stop the movement")),
+        tags$div(class = "side", tags$div(class = "look", tags$label(`for` = "nl_r_zoom", "Look at"), tags$select(id = "nl_r_zoom", tags$option(value = "all", "All of England"))), nl_radar_controls(),
+        tags$div(class = "key", tags$div(class = "kg", tags$span(tags$i(class = "b0"), "Light, under 2 mm an hour"), tags$span(tags$i(class = "b1"), "Moderate, 2 to 10"), tags$span(tags$i(class = "b2"), "Heavy, over 10"), tags$span(tags$i(class = "dry"), "Dry gauge"), tags$span(tags$i(class = "gone"), "No reading for this time")),
+          tags$button(type = "button", id = "nl_r_still", `aria-pressed` = "false", "Stop the movement"))),
         tags$div(class = "card", id = "nl_r_card", hidden = NA),
         tags$div(class = "time", style = "visibility:hidden", tags$button(type = "button", id = "nl_r_play", "Play the last 24 hours"),
           tags$div(class = "tl", HTML("<svg id=\"nl_r_bars\" viewBox=\"0 0 960 60\" preserveAspectRatio=\"none\" aria-hidden=\"true\"></svg>"), HTML("<input type=\"range\" id=\"nl_r_t\" min=\"0\" max=\"95\" step=\"1\" value=\"95\" aria-label=\"Time shown on the map, UTC\">"), tags$div(class = "ax", id = "nl_r_ax")),
           tags$b(id = "nl_r_clock"))),
+      nl_radar_section(),
       tags$div(class = "nl-r-pad", tags$h2("Rain by forum"), tags$p(class = "nl-soft", id = "nl_r_ft"), tags$div(class = "nl-scroll", tags$table(id = "nl_r_forum")),
-        tags$p(class = "nl-note", style = "margin-top:22px;max-width:56em", "The bars under the map show the share of gauges with a reading that recorded rain. Rain is measured at gauges only. Between them the map is blank because nothing measures it, not because it is dry. Gauges send their readings at different times, so the display stops at the newest quarter of an hour that at least half of them have sent. Readings are not quality controlled."))),
+        tags$p(class = "nl-note", style = "margin-top:22px;max-width:56em", tags$span(id = "nl_r_barnote", "The bars under the map show the share of gauges with a reading that recorded rain. With the gauges alone, the map between them is blank because nothing measures it, not because it is dry."), " Gauges send their readings at different times, so the display stops at the newest quarter of an hour that at least half of them have sent. Readings are not quality controlled."), nl_radar_note())),
     tags$section(id = "nl_r_river", hidden = NA, tags$div(class = "split", finder("river", "river gauge"), tags$article(uiOutput("nl_gauge"), uiOutput("nl_river_long")))),
     tags$section(id = "nl_r_rain", hidden = NA, tags$div(class = "split", finder("rain", "rain gauge"), tags$article(uiOutput("nl_rain_gauge"), uiOutput("nl_rain_long"), uiOutput("nl_rain_day")))),
-    tags$div(hidden = NA, textOutput("nl_rr_rain"), textOutput("nl_rr_river"), textOutput("nl_rr_month"))))
+    tags$div(hidden = NA, textOutput("nl_rr_rain"), textOutput("nl_rr_river"), textOutput("nl_rr_month"), textOutput("nl_rr_radar"), textOutput("nl_rr_det"))))
 }
 
 nl_rain_css <- function() r"---(
@@ -155,7 +156,7 @@ nl_rain_css <- function() r"---(
 .nl-r .top5 button { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; width: 100%; text-align: left; border: 0; border-top: 1px solid #34506F; background: none; color: #FFFFFF; padding: 8px 0; min-height: 52px; line-height: 1.35; } .nl-r .top5 button:hover { background: #FFFFFF1A; }
 .nl-r .top5 small { color: #B4C6D9 !important; font-size: 14px; } .nl-r .top5 b { font-size: 22px; grid-row: 1 / 3; grid-column: 2; align-self: center; font-variant-numeric: tabular-nums; } .nl-r .top5 b span { font-size: 14px; font-weight: 400; }
 .nl-r .look { right: var(--nl-side); top: 32px; width: 210px; } .nl-r .look label { font-size: 14px; color: #C5D4E4; margin: 0; font-weight: 400; } .nl.nl-r .look select { display: block; width: 100%; background: #0B2545 !important; color: #FFFFFF !important; border: 0; border-bottom: 2px solid #FFFFFF; border-radius: 0; height: 44px; padding: 0 6px; font: inherit; font-size: 16px; }
-.nl-r .key { right: var(--nl-side); top: 128px; width: 210px; display: grid; gap: 6px; font-size: 14px; color: #D5E2F0; } .nl-r .key span { display: grid; grid-template-columns: 22px auto; align-items: center; } .nl-r .key i { border-radius: 50%; justify-self: center; margin-right: 6px; } .nl-r .key .b0 { width: 7px; height: 7px; background: #5FA8F5; } .nl-r .key .b1 { width: 10px; height: 10px; background: #7FE9FF; } .nl-r .key .b2 { width: 14px; height: 14px; background: #FFFFFF; } .nl-r .key .dry { width: 4px; height: 4px; background: #9DB1C8; } .nl-r .key .gone { width: 8px; height: 8px; border: 1px solid #8296AE; }
+.nl-r .key { right: var(--nl-side); top: 128px; width: 210px; } .nl-r .key .kg { display: grid; gap: 6px; font-size: 14px; color: #D5E2F0; } .nl-r .key span { display: grid; grid-template-columns: 22px auto; align-items: center; } .nl-r .key i { border-radius: 50%; justify-self: center; margin-right: 6px; } .nl-r .key .b0 { width: 7px; height: 7px; background: #5FA8F5; } .nl-r .key .b1 { width: 10px; height: 10px; background: #7FE9FF; } .nl-r .key .b2 { width: 14px; height: 14px; background: #FFFFFF; } .nl-r .key .dry { width: 4px; height: 4px; background: #9DB1C8; } .nl-r .key .gone { width: 8px; height: 8px; border: 1px solid #8296AE; }
 .nl-r .key button { justify-self: start; background: none; color: #FFFFFF; border: 0; padding: 8px 0; font-size: 14px; text-decoration: underline; min-height: 40px; }
 .nl-r .card { position: absolute; background: #FFFFFF; color: #0B2545; padding: 14px 16px; width: 256px; z-index: 3; border: 0; border-radius: 0; font-size: 16px; display: block; } .nl-r .card b { display: block; font-size: 18px; line-height: 1.2; padding-right: 26px; } .nl-r .card dl { display: grid; grid-template-columns: 1fr auto; gap: 3px 10px; margin: 10px 0; } .nl-r .card dt { font-weight: 400; } .nl-r .card dd { margin: 0; font-weight: 700; text-align: right; }
 .nl-r .card button { border: 0; background: #0B2545; color: #FFFFFF; padding: 10px 12px; width: 100%; min-height: 44px; font-weight: 600; } .nl-r .card button.x { position: absolute; top: 2px; right: 2px; width: 40px; min-height: 40px; padding: 0; background: none; color: #0B2545; font-size: 22px; font-weight: 400; }
@@ -180,11 +181,11 @@ nl_rain_css <- function() r"---(
 @media (max-width: 900px) {
   .nl-r-tabs button { padding: 12px 10px; font-size: 15px; } .nl-r-hero::before, .nl-r-hero::after { display: none; } .nl-r-hero { height: auto; display: grid; grid-template-columns: minmax(0, 1fr); padding: 24px 20px; } .nl-r-hero .say { display: contents; } .nl.nl-r .nl-r-hero h1 { font-size: 36px; order: 1; } .nl.nl-r .say > p { order: 2; font-size: 17px; margin: 10px 0 6px; }
   #nl_r_cv { position: relative; order: 4; height: 430px; margin: 0 -20px; width: calc(100% + 40px); touch-action: pan-y; } .nl-r-hero :is(.look, .key, .time) { position: static; width: auto; } .nl-r .look { order: 3; } .nl-r .time { order: 5; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; } .nl-r .time > button { min-width: 0; } .nl-r .time > b { font-size: 26px; min-width: 0; } .nl-r .tl { grid-column: 1 / 3; grid-row: 2; }
-  .nl-r .key { order: 6; margin-top: 16px; grid-template-columns: 1fr 1fr; } .nl-r .top5 { order: 7; margin-top: 22px; } .nl-r .card { left: 0 !important; top: 0 !important; width: auto; position: relative; order: 5; margin: 0 0 14px; } .nl-r .four { grid-template-columns: 1fr 1fr; } }
+  .nl-r .key { order: 6; margin-top: 16px; } .nl-r .key .kg { grid-template-columns: 1fr 1fr; } .nl-r .top5 { order: 7; margin-top: 22px; } .nl-r .card { left: 0 !important; top: 0 !important; width: auto; position: relative; order: 5; margin: 0 0 14px; } .nl-r .four { grid-template-columns: 1fr 1fr; } }
 )---"
 
 # The script: the moving map, the playback and the two finders. Every name from the feeds is escaped before it becomes markup.
-nl_rain_js <- function(outline = NL_OUTLINE) sub("__OUTLINE__", if (is.null(outline)) "null" else as.character(jsonlite::toJSON(as.list(outline), auto_unbox = TRUE)), fixed = TRUE, r"---(
+nl_rain_js <- function(outline = NL_OUTLINE) sub("__RADAR__", nl_radar_js(), fixed = TRUE, sub("__OUTLINE__", if (is.null(outline)) "null" else as.character(jsonlite::toJSON(as.list(outline), auto_unbox = TRUE)), fixed = TRUE, r"---(
 (function () {
   const OUT = __OUTLINE__, $ = s => document.querySelector(s), esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   const f1 = v => v.toFixed(1), N = 96, tell = v => { if (window.Shiny && Shiny.setInputValue) Shiny.setInputValue('nl_rr', v, {priority: 'event'}); };
@@ -197,7 +198,7 @@ nl_rain_js <- function(outline = NL_OUTLINE) sub("__OUTLINE__", if (is.null(outl
   const CITY = [['Newcastle', 425, 565], ['Leeds', 430, 433], ['Manchester', 384, 398], ['Birmingham', 407, 287], ['Norwich', 623, 308], ['Bristol', 359, 173], ['London', 530, 180], ['Exeter', 292, 92], ['Carlisle', 340, 556], ['Lincoln', 498, 371], ['Southampton', 442, 112]];
   let cv, c, W = 0, H = 0, view = {...HOME}, goal = {...HOME}, base = null, dirty = true, running = false, last = 0, SP = null, still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const small = () => innerWidth <= 900, dpr = () => Math.min(2, devicePixelRatio || 1);
-  const pr = (x, n) => { const k0 = (small() ? Math.min(H / 600, W / 600) : Math.min(H / 690, W / 1000)) * view.s, v = n - view.n, k = 1 - .13 * Math.max(-1.3, Math.min(1.3, v * view.s / 330)); return [(small() ? W * .5 : W * .64) + (x - view.x) * k0 * k, (small() ? H * .52 : H * .455) - v * k0 * .8 * k]; };
+  const pr = (x, n) => { const k0 = (small() ? Math.min(H / 600, W / 600) : Math.min(H / 690, W / 1000)) * view.s, v = n - view.n, k = 1 - .13 * Math.max(-1.3, Math.min(1.3, v * view.s / 330)); return [(small() ? W * .5 : W * (W < 1300 ? .49 : .54)) + (x - view.x) * k0 * k, (small() ? H * .52 : H * .455) - v * k0 * .8 * k]; };
   const trace = (g, ps, dy) => { g.beginPath(); for (const p of ps) { p.forEach((q, i) => { const [a, b] = pr(q[0], q[1]); i ? g.lineTo(a, b + dy) : g.moveTo(a, b + dy); }); g.closePath(); } };
   function drawBase() {
     const d = dpr(); base = base || document.createElement('canvas'); base.width = W * d; base.height = H * d; const g = base.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, W, H);
@@ -208,12 +209,12 @@ nl_rain_js <- function(outline = NL_OUTLINE) sub("__OUTLINE__", if (is.null(outl
   const sprite = (col, r) => { const s = document.createElement('canvas'); s.width = s.height = r * 2; const g = s.getContext('2d'), q = g.createRadialGradient(r, r, 0, r, r, r); q.addColorStop(0, col + '70'); q.addColorStop(.35, col + '26'); q.addColorStop(1, col + '00'); g.fillStyle = q; g.fillRect(0, 0, r * 2, r * 2); return s; };
   const COL = ['#4F9BF0', '#6FE3FF', '#FFFFFF'], band = r => r > 10 ? 2 : r >= 2 ? 1 : 0;
   const run = () => { if (!running && W > 0) { running = true; last = performance.now(); requestAnimationFrame(frame); } };
-  function frame(ts) { if (W === 0) { running = false; return; } const moved = step(ts); if (!still || moved || dirty || playing) { dirty = false; paint(ts / 1000); } requestAnimationFrame(frame); }
+  function frame(ts) { if (W === 0) { running = false; return; } const moved = step(ts); if (!still || moved || dirty || playing) { dirty = false; (isR() ? paintRadar : paint)(ts / 1000); } requestAnimationFrame(frame); }
   function step(ts) {
     const dt = Math.min(60, ts - last) / 1000; last = ts; let mv = false;
     for (const k of ['x', 'n', 's']) { const d = goal[k] - view[k]; if (Math.abs(d) > .002) { view[k] += still ? d : d * Math.min(1, dt * 4.5); mv = true; } }
-    if (mv) { drawBase(); if (sel) card(); }
-    if (playing) { Tf += dt * 7; if (Tf >= N - 1) { Tf = N - 1; stop(); } const t = Math.round(Tf); if (t !== T || !playing) setT(t); }
+    if (mv) { drawBase(); proj.clear(); if (sel) card(); }
+    if (playing) { Tf += dt * (isR() ? 3 : 7); if (Tf >= N - 1) { Tf = N - 1; stop(); } const t = isR() ? Math.floor(Tf) : Math.round(Tf); if (t !== T || !playing) setT(t); }
     return mv;
   }
   function labels(g) {
@@ -245,11 +246,16 @@ nl_rain_js <- function(outline = NL_OUTLINE) sub("__OUTLINE__", if (is.null(outl
   }
 
   // ---- the figures at one quarter of an hour. A quarter with no reading is null, never nought
-  const at = (g, t) => g.mm[t + rain.lead], sum = (g, t, k) => { let s = 0, m = 0; for (let i = t + rain.lead - k + 1; i <= t + rain.lead; i++) { const v = g.mm[i]; if (v == null) m++; else s += v; } return {mm: s, miss: m, all: k}; };
-  const amount = q => q.miss === q.all ? 'No reading' : (q.miss ? 'at least ' : '') + f1(q.mm) + ' mm', when = t => new Date((rain.end - (N - 1 - t) * 900) * 1000), clock = t => when(t).toISOString().slice(11, 16), known = () => rain && rain.end != null;
+  // OFF is how many quarters the newest gauge readings are behind the end of the time line: the radar arrives first. lastQ() is the newest quarter the gauges have, up to t
+  const gaugeOK = () => !!rain && rain.end != null, OFF = () => isR() && gaugeOK() ? Math.round((rad.end - rain.end) / 900) : 0, lastQ = t => Math.min(t, N - 1 - OFF());
+  const at = (g, t) => { const v = g.mm[t + rain.lead + OFF()]; return v === undefined ? null : v; }, sum = (g, t, k) => { let s = 0, m = 0; for (let i = t - k + 1; i <= t; i++) { const v = at(g, i); if (v == null) m++; else s += v; } return {mm: s, miss: m, all: k}; };
+  const amount = q => q.miss === q.all ? 'No reading' : (q.miss ? 'at least ' : '') + f1(q.mm) + ' mm', when = t => new Date(((isR() ? rad.end : rain.end) - (N - 1 - t) * 900) * 1000), clock = t => when(t).toISOString().slice(11, 16), known = () => isR() ? !!rad : gaugeOK();
   function say(h, p) { $('#nl_r_h1').textContent = h; $('#nl_r_sub').textContent = p; $('#nl_r_topbox').hidden = true; $('.nl-r .time').style.visibility = 'hidden'; $('#nl_r_ft').textContent = 'There is nothing to list.'; $('#nl_r_forum').innerHTML = ''; }
+  const sayGone = () => { if (rain) say(rain.read === false ? 'The rain gauges could not be read' : 'No rain gauge has sent a reading in three hours', 'So ' + (rad ? 'only the radar shows where it is raining.' : 'where it is raining now is not known.')); };
+__RADAR__
   function setT(t) {
-    T = t; if (!playing) Tf = t; dirty = true; if (!known()) return; $('.nl-r .time').style.visibility = ''; $('#nl_r_t').value = t; $('#nl_r_t').setAttribute('aria-valuetext', DAYS[when(t).getUTCDay()] + ' ' + clock(t) + ' UTC');
+    T = t; if (!playing) Tf = t; dirty = true; if (!known()) return; $('.nl-r .time').style.visibility = ''; $('#nl_r_t').value = t; $('#nl_r_t').setAttribute('aria-valuetext', DAYS[when(t).getUTCDay()] + ' ' + clock(t) + ' UTC'); if (isR()) { sayRadar(t); tick(t); return; }
+    $('#nl_r_intense').hidden = true;
     const ok = G.filter(g => !g.s && at(g, t) != null), wet = ok.filter(g => at(g, t) > 0).map(g => [g, sum(g, t, 4)]).sort((a, b) => at(b[0], t) - at(a[0], t) || b[1].mm - a[1].mm), live = t === N - 1 && rain.now - rain.end <= 4500, top = [];
     for (const [g] of wet) if (g.f && !top.includes(g.f) && top.length < 2) top.push(g.f);
     const lead = live ? 'It is raining' : (t === N - 1 ? 'At ' + clock(t) + ' it was raining' : 'It was raining');
@@ -257,34 +263,46 @@ nl_rain_js <- function(outline = NL_OUTLINE) sub("__OUTLINE__", if (is.null(outl
     $('#nl_r_sub').textContent = wet.length + ' of the ' + ok.length + ' gauges with a reading ' + (live ? 'recorded' : 'had recorded') + ' rain in the 15 minutes to ' + clock(t) + ' UTC' + (wet.length ? ', ' + (heavy[t] || 'none') + ' of them heavily.' : '.');
     $('#nl_r_topbox').hidden = !wet.length; $('#nl_r_toph').textContent = live ? 'Heaviest at this moment' : 'Heaviest at ' + clock(t);
     $('#nl_r_top').innerHTML = wet.slice(0, 5).map(([g, h]) => `<li><button type="button" data-rg="${g.id}"><span>${esc(g.name)}</span><small>${g.f ? esc(g.f) + ', ' : ''}${amount(h)} in the hour</small><b>${f1(at(g, t) * 4)} <span>mm/h</span></b></button></li>`).join('');
-    $('#nl_r_clock').innerHTML = clock(t) + '<span>' + (t === N - 1 ? 'Latest, ' : '') + DAYS[when(t).getUTCDay()] + '</span>'; document.querySelectorAll('#nl_r_bars .b').forEach((b, i) => b.setAttribute('opacity', i <= t ? 1 : .35)); const h = $('#nl_r_hand'); if (h) h.setAttribute('x', t * 10 + 3.4);
+    tick(t);
+  }
+  function tick(t) {
+    $('#nl_r_clock').innerHTML = clock(t) + '<span>' + (t === N - 1 ? 'Latest, ' : '') + (isR() && rad.old ? when(t).toLocaleDateString('en-GB', {day: 'numeric', month: 'short', timeZone: 'UTC'}) : DAYS[when(t).getUTCDay()]) + '</span>'; document.querySelectorAll('#nl_r_bars .b').forEach(b => b.setAttribute('opacity', +b.getAttribute('data-t') <= t ? 1 : .35)); const h = $('#nl_r_hand'); if (h) h.setAttribute('x', t * 10 + 3.4);
     if (!playing) table(); if (sel) card();
   }
+  const now1 = () => T;
   function table() {
-    const end = T === N - 1, r = FO.map(f => { const g = G.filter(g => g.f === f && !g.s), ok = g.filter(q => at(q, T) != null), w = ok.filter(q => at(q, T) > 0), h = g.map(q => [q, sum(q, T, 4)]).filter(q => q[1].miss < 4).sort((a, b) => b[1].mm - a[1].mm)[0], d = g.map(q => q.h24).filter(v => v != null); return {f, n: ok.length, w: w.length, h, d: d.length ? d.reduce((a, b) => a + b, 0) / d.length : null}; })
+    if (!gaugeOK()) { $('#nl_r_ft').textContent = 'The rain gauges could not be read, so rain by forum is not known.'; $('#nl_r_forum').innerHTML = ''; return; }
+    const T = lastQ(now1()), end = T + OFF() === N - 1, r = FO.map(f => { const g = G.filter(g => g.f === f && !g.s), ok = g.filter(q => at(q, T) != null), w = ok.filter(q => at(q, T) > 0), h = g.map(q => [q, sum(q, T, 4)]).filter(q => q[1].miss < 4).sort((a, b) => b[1].mm - a[1].mm)[0], d = g.map(q => q.h24).filter(v => v != null); return {f, n: ok.length, w: w.length, h, d: d.length ? d.reduce((a, b) => a + b, 0) / d.length : null}; })
       .filter(r => r.w > 0).sort((a, b) => (b.h ? b.h[1].mm : 0) - (a.h ? a.h[1].mm : 0));
     $('#nl_r_ft').textContent = r.length ? 'At ' + clock(T) + ' UTC. A forum is listed when any of its gauges recorded rain in the last 15 minutes, the wettest hour first.' : 'At ' + clock(T) + ' UTC no gauge in a forum had recorded rain in the last 15 minutes.';
     $('#nl_r_forum').innerHTML = !r.length ? '' : '<thead><tr><th scope="col">Forum</th><th scope="col">Gauges recording rain</th><th scope="col">Wettest gauge in the last hour</th><th scope="col" class="n">Last hour</th>' + (end ? '<th scope="col" class="n">24 hours, average</th>' : '') + '</tr></thead><tbody>' +
       r.map(r => `<tr><th scope="row">${esc(r.f)}</th><td><span class="bar" style="width:${Math.round(110 * r.w / r.n)}px"></span><span style="white-space:nowrap">${r.w} of ${r.n}</span></td><td>${r.h ? `<button type="button" class="lk" data-rg="${r.h[0].id}">${esc(r.h[0].name)}</button>` : ''}</td><td class="n">${r.h ? amount(r.h[1]) : ''}</td>${end ? `<td class="n">${r.d == null ? 'Not known' : f1(r.d) + ' mm'}</td>` : ''}</tr>`).join('') + '</tbody>';
   }
   function card() {
-    const e = $('#nl_r_card'); if (!sel || !known()) { e.hidden = true; return; } const [x, y] = pr(sel.x, sel.n), v = at(sel, T); e.hidden = false; e.style.left = Math.max(500, Math.min(W - 280, x + 24)) + 'px'; e.style.top = Math.max(10, Math.min(H - 330, y - 60)) + 'px';
-    const h = `<button type="button" class="x" aria-label="Close">&times;</button><b>${esc(sel.name)}</b>${esc(sel.f)}<dl><dt>At ${clock(T)}</dt><dd>${sel.s ? 'Suspect' : v == null ? 'No reading' : f1(v * 4) + ' mm/h'}</dd><dt>The hour to then</dt><dd>${amount(sum(sel, T, 4))}</dd>${T === N - 1 ? `<dt>24 hours</dt><dd>${sel.h24 == null ? 'Not known' : f1(sel.h24) + ' mm'}</dd>` : ''}</dl><button type="button" data-ropen="${esc(sel.u)}">Open this rain gauge</button>`;
+    const e = $('#nl_r_card'); if (!sel || !known() || !gaugeOK()) { e.hidden = true; return; } const T = lastQ(now1()), [x, y] = pr(sel.x, sel.n), v = at(sel, T); e.hidden = false; e.style.left = Math.max(500, Math.min(W - 280, x + 24)) + 'px'; e.style.top = Math.max(10, Math.min(H - 330, y - 60)) + 'px';
+    const h = `<button type="button" class="x" aria-label="Close">&times;</button><b>${esc(sel.name)}</b>${esc(sel.f)}<dl><dt>At ${clock(T)}</dt><dd>${sel.s ? 'Suspect' : v == null ? 'No reading' : f1(v * 4) + ' mm/h'}</dd><dt>The hour to then</dt><dd>${amount(sum(sel, T, 4))}</dd>${T + OFF() === N - 1 ? `<dt>24 hours</dt><dd>${sel.h24 == null ? 'Not known' : f1(sel.h24) + ' mm'}</dd>` : ''}</dl><button type="button" data-ropen="${esc(sel.u)}">Open this rain gauge</button>`;
     if (e._h !== h) { e.innerHTML = h; e._h = h; }
   }
   const zoomTo = f => { const g = G.filter(g => g.f === f && g.x != null); if (!g.length) return {...HOME}; const xs = g.map(g => g.x), ns = g.map(g => g.n), a = Math.min(...xs), b = Math.max(...xs), m = Math.min(...ns), n = Math.max(...ns); return {x: (a + b) / 2, n: (m + n) / 2, s: Math.max(1.4, Math.min(5, 420 / Math.max(b - a, n - m, 60)))}; };
-  function pick(g, fly) { sel = g; dirty = true; if (fly && g.x != null) { goal = {x: g.x, n: g.n, s: 3}; $('#nl_r_zoom').value = ''; } card(); run(); }
-  function clear(home) { sel = null; dirty = true; $('#nl_r_card').hidden = true; if (home) { goal = {...HOME}; $('#nl_r_zoom').value = 'all'; } }
-  function stop() { playing = false; $('#nl_r_play').textContent = 'Play the last 24 hours'; }
+  function pick(g, fly) { sel = g; sc = null; dirty = true; if (fly && g.x != null) { goal = {x: g.x, n: g.n, s: 3}; $('#nl_r_zoom').value = ''; } card(); run(); }
+  function clear(home) { sel = null; if (home) sc = null; dirty = true; $('#nl_r_card').hidden = true; if (home) { goal = {...HOME}; $('#nl_r_zoom').value = 'all'; } }
+  function stop() { playing = false; waiting = false; $('#nl_r_play').textContent = playWord(); }
+  function playWord() { return isR() ? (rad && rad.old ? 'Play those 6 hours' : 'Play the last 6 hours') : 'Play the last 24 hours'; }
+  function start() { playing = true; if (Tf >= N - 1 || Tf < LOW()) Tf = LOW(); $('#nl_r_play').textContent = 'Pause'; setT(Math.floor(Tf)); run(); }
+  // the bars: the share of gauges with rain (of those heard from, so that late readings do not look like rain easing off), or the intense cells in each radar picture
+  function bars() {
+    const lo = LOW(), ix = [...Array(N - lo).keys()].map(i => i + lo), cellsN = isR() && [...rad.at.values()].some(q => q.t >= rT(lo) && q.n > 0), v = !isR() ? count : Array.from({length: N}, (_, t) => { const q = t >= lo && has(t); return q ? (cellsN ? q.n : q.wet) : 0; }), mx = Math.max(cellsN ? 1 : .02, ...ix.map(t => v[t])), w = isR() ? 8.6 : 8;
+    $('#nl_r_bars').setAttribute('viewBox', `${lo * 10} 0 ${(N - lo) * 10} 60`); $('#nl_r_bars').innerHTML = ix.map(t => `<rect class="b" data-t="${t}" x="${t * 10 + 1}" y="${60 - 54 * v[t] / mx}" width="${w}" height="${54 * v[t] / mx}" fill="${cellsN ? '#FF8A2A' : '#5FA8F5'}"/>`).join('') + `<rect id="nl_r_hand" y="0" width="${isR() ? 1.6 : 3.2}" height="60" fill="#FFD400"/>`;
+    $('#nl_r_t').min = lo; $('#nl_r_ax').innerHTML = [0, .25, .5, .75, 1].map(f => `<span>${clock(Math.round(lo + (N - 1 - lo) * f))}</span>`).join('');
+    $('#nl_r_barnote').textContent = !isR() ? 'The bars under the map show the share of gauges with a reading that recorded rain. With the gauges alone, the map between them is blank because nothing measures it, not because it is dry.' : cellsN ? 'The bars under the map show the number of intense rain cells in each radar picture.' : 'The bars under the map show how much of England had rain in each radar picture.';
+  }
   function loadRain(d) {
-    const had = known(), was = T, name = sel && sel.u; rain = d; const enc = v => v === '' ? 0 : v === '-' ? null : v / 10;
-    G = (d.gauges || []).map((g, i) => ({...g, id: i, ph: (i * .618034) % 1, mm: g.mm ? g.mm.split(',').map(enc) : []})); FO = [...new Set(G.map(g => g.f).filter(Boolean))].sort(); cfg.rain.all = G; cfg.rain.got = true; cfg.rain.read = G.length > 0; if (known() === false) { stop(); clear(true); say(d.read === false ? 'The rain gauges could not be read' : 'No rain gauge has sent a reading in three hours', 'So where it is raining now is not known.'); G.forEach(g => { g.mm = Array(N + d.lead).fill(null); }); dirty = true; if (view1 === 'rain') open('rain'); return; }
-    count = []; heavy = []; for (let t = 0; t < N; t++) { const ok = G.filter(g => !g.s && at(g, t) != null), w = ok.filter(g => at(g, t) > 0); count.push(ok.length ? w.length / ok.length : 0); heavy.push(w.filter(g => at(g, t) * 4 > 10).length); }
-    const mx = Math.max(.02, ...count);      // the share of the gauges heard from, so that late readings do not look like rain easing off
-     $('#nl_r_bars').innerHTML = count.map((n, i) => `<rect class="b" x="${i * 10 + 1}" y="${60 - 56 * n / mx}" width="8" height="${56 * n / mx}" fill="#5FA8F5"/>`).join('') + '<rect id="nl_r_hand" y="0" width="3.2" height="60" fill="#FFD400"/>';
-    $('#nl_r_ax').innerHTML = [0, 24, 48, 72, 95].map(t => `<span>${clock(t)}</span>`).join(''); const z = $('#nl_r_zoom'), zv = z.value;
-    z.innerHTML = '<option value="all">All of England</option><option value="" hidden>One gauge</option>' + FO.map(f => `<option value="${esc(f)}">${esc(f)}</option>`).join(''); z.value = zv; if (z.selectedIndex < 0) z.value = 'all';
-    sel = name ? G.find(g => g.u === name) || null : null; if (!playing) setT(had && was < N - 1 ? was : N - 1); card(); if (view1 === 'rain') open('rain'); run();
+    const had = gaugeOK(), was = T, name = sel && sel.u; rain = d; const enc = v => v === '' ? 0 : v === '-' ? null : v / 10;
+    G = (d.gauges || []).map((g, i) => ({...g, id: i, ph: (i * .618034) % 1, mm: g.mm ? g.mm.split(',').map(enc) : []})); FO = [...new Set(G.map(g => g.f).filter(Boolean))].sort(); cfg.rain.all = G; cfg.rain.got = true; cfg.rain.read = G.length > 0; if (!gaugeOK()) { G.forEach(g => { g.mm = Array(N + d.lead).fill(null); }); if (isR()) setT(T); else if (rad) setLayer('both', true); else { stop(); clear(true); sayGone(); } dirty = true; if (view1 === 'rain') open('rain'); return; }
+    count = []; heavy = []; for (let t = 0; t < N; t++) { const v = g => { const q = g.mm[t + rain.lead]; return q === undefined ? null : q; }, ok = G.filter(g => !g.s && v(g) != null), w = ok.filter(g => v(g) > 0); count.push(ok.length ? w.length / ok.length : 0); heavy.push(w.filter(g => v(g) * 4 > 10).length); }
+    if (!isR()) bars(); const z = $('#nl_r_zoom'), zv = z.value;
+    z.innerHTML = '<option value="all">All of England</option><option value="" hidden>Close up</option>' + FO.map(f => `<option value="${esc(f)}">${esc(f)}</option>`).join(''); z.value = zv; if (z.selectedIndex < 0) z.value = 'all';
+    sel = name ? G.find(g => g.u === name) || null : null; if (!playing) setT(isR() || had && was < N - 1 ? was : N - 1); card(); if (view1 === 'rain') open('rain'); run();
   }
 
   // ---- the finders, one for rivers and one for rain
@@ -325,27 +343,32 @@ nl_rain_js <- function(outline = NL_OUTLINE) sub("__OUTLINE__", if (is.null(outl
 
   document.addEventListener('DOMContentLoaded', () => {
     cv = $('#nl_r_cv'); if (!cv) return; c = cv.getContext('2d');
-    new ResizeObserver(() => { const b = cv.getBoundingClientRect(); W = b.width; H = b.height; if (!W) return; const d = dpr(); cv.width = W * d; cv.height = H * d; drawBase(); dirty = true; if (sel) card(); run(); }).observe(cv);
+    new ResizeObserver(() => { const b = cv.getBoundingClientRect(); W = b.width; H = b.height; if (!W) return; proj.clear(); const d = dpr(); cv.width = W * d; cv.height = H * d; drawBase(); dirty = true; if (sel) card(); run(); }).observe(cv);
     const wake = $('#nl_r_still'), words = () => { wake.textContent = still ? 'Start the movement' : 'Stop the movement'; wake.setAttribute('aria-pressed', still); dirty = true; }; words(); wake.onclick = () => { still = !still; words(); };
-    cv.onclick = e => { if (!known()) return; const b = cv.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top; let m = null, d = 24 * 24; for (const g of G) { if (g.x == null || g.s) continue; const [a, q] = pr(g.x, g.n), k = (a - x) ** 2 + (q - y) ** 2 - (at(g, T) > 0 ? 120 : 0); if (k < d) { d = k; m = g; } } if (m) pick(m); else clear(); };
-    $('#nl_r_zoom').onchange = e => { goal = e.target.value === 'all' ? {...HOME} : zoomTo(e.target.value); clear(); run(); };
+    cv.onclick = e => { if (!known()) return; const b = cv.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top;
+      if (isR() && cells) { let o = null, d = 2500; for (const q of clusters(T)) { const [a, w] = pr(q.x, q.y), k = (a - x) ** 2 + (w - y) ** 2; if (k < d) { d = k; o = q; } } if (o) { pickC(o.i, true); return; } } if (layer === 'radar' || !gaugeOK()) { clear(); return; } let m = null, d = 24 * 24; for (const g of G) { if (g.x == null || g.s) continue; const [a, q] = pr(g.x, g.n), k = (a - x) ** 2 + (q - y) ** 2 - (at(g, lastQ(T)) > 0 ? 120 : 0); if (k < d) { d = k; m = g; } } if (m) pick(m); else clear(); };
+    $('#nl_r_zoom').onchange = e => { goal = e.target.value === 'all' ? {...HOME} : zoomTo(e.target.value); clear(); if (sc) { sc = null; if (isR()) setT(T); } run(); };
+    legend(); $('#nl_r_cells').onchange = e => { cells = e.target.checked; dirty = true; };
+    document.querySelectorAll('[data-layer]').forEach(b => { b.onclick = () => setLayer(b.getAttribute('data-layer')); if (b.getAttribute('data-layer') !== 'gauge') b.disabled = true; });
+    document.querySelectorAll('[data-tot]').forEach(b => { b.onclick = () => { if (playing) stop(); tot = +b.getAttribute('data-tot'); proj.clear(); document.querySelectorAll('[data-tot]').forEach(q => q.setAttribute('aria-pressed', q === b)); legend(); setT(T); }; });
     $('#nl_r_t').oninput = e => { stop(); setT(+e.target.value); };
-    $('#nl_r_play').onclick = () => { if (playing) { stop(); setT(Math.round(Tf)); } else { playing = true; if (Tf >= N - 1) Tf = 0; $('#nl_r_play').textContent = 'Pause'; setT(Math.round(Tf)); run(); } };
+    $('#nl_r_play').onclick = () => { if (playing) { const t = isR() ? Math.floor(Tf) : Math.round(Tf); stop(); setT(t); } else if (waiting) stop(); else if (isR() && [...rad.at.keys()].some(t => !R.has(t))) { waiting = true; $('#nl_r_play').textContent = 'Reading the pictures'; failed = false; want(); } else start(); };
     document.querySelectorAll('.nl-r-find').forEach(e => { const k = e.getAttribute('data-find'), o = cfg[k];
       e.addEventListener('input', x => { const a = x.target.getAttribute('data-k'); if (!a) return; o[a] = x.target.value; if (a === 's' && k === 'rain') wantMonth(); fill(k); });
       e.addEventListener('click', x => { const b = x.target.closest('[data-m]'), r = x.target.closest('[data-r]'); if (b) { o.m = b.getAttribute('data-m'); e.querySelectorAll('[data-m]').forEach(q => q.setAttribute('aria-pressed', q === b)); fill(k); } if (r) { const u = r.getAttribute('data-r'), l = r.tagName === 'BUTTON'; chosen(k, u); if (l) { const n = [...e.querySelectorAll('[data-r]')].find(q => q.getAttribute('data-r') === u); if (n) n.focus({preventScroll: true}); } if (innerWidth <= 1150) e.nextElementSibling.scrollIntoView(); } }); });
-    document.addEventListener('click', e => { if (!e.target.closest) return; const v = e.target.closest('[data-nl-view]'), o = e.target.closest('[data-ropen]'), g = e.target.closest('[data-rg]'), p = e.target.closest('[data-rp]');
+    document.addEventListener('click', e => { if (!e.target.closest) return; const v = e.target.closest('[data-nl-view]'), o = e.target.closest('[data-ropen]'), g = e.target.closest('[data-rg]'), p = e.target.closest('[data-rp]'), k = e.target.closest('[data-rc]');
       if (v) go(v.getAttribute('data-nl-view')); if (o) { chosen('rain', o.getAttribute('data-ropen')); go('rain'); fill('rain'); const on = box('rain').querySelector('[aria-current="true"]'); if (on) on.scrollIntoView({block: 'nearest'}); scrollTo(0, 0); }
+      if (k) { pickC(k.getAttribute('data-rc'), true); if (small() || k.closest('#nl_r_all')) $('.nl-r-hero').scrollIntoView(); }
       if (g) { pick(G[+g.getAttribute('data-rg')], true); if (small() || g.closest('#nl_r_forum')) $('.nl-r-hero').scrollIntoView(); } if (p) tell('per|' + p.getAttribute('data-rp')); if (e.target.closest('.nl-r .card .x')) clear(true); });
     document.addEventListener('change', e => { if (e.target.getAttribute && e.target.getAttribute('data-rshort') != null) tell('short|' + (e.target.checked ? 1 : 0)); });
     if (!window.jQuery) return;
-    const feed = {nl_rr_rain: loadRain, nl_rr_river: d => { cfg.river.all = d.rows || []; cfg.river.got = true; cfg.river.read = d.read; if (view1 === 'river') open('river'); }, nl_rr_month: d => { month = d; const m = {}; (d.rows || []).forEach(r => { m[r.u] = r; }); G.forEach(g => { const r = m[g.u]; g.pc = r ? r.pc : null; g.mo = r ? r.mm : null; }); if (view1 === 'rain') fill('rain'); }};
+    const feed = {nl_rr_rain: loadRain, nl_rr_radar: loadRadar, nl_rr_det: d => { DET[d.t] = d; for (const k of Object.keys(DET)) if (rad && !rad.at.has(+k)) delete DET[k]; if (isR() && !playing) below(); }, nl_rr_river: d => { cfg.river.all = d.rows || []; cfg.river.got = true; cfg.river.read = d.read; if (view1 === 'river') open('river'); }, nl_rr_month: d => { month = d; const m = {}; (d.rows || []).forEach(r => { m[r.u] = r; }); G.forEach(g => { const r = m[g.u]; g.pc = r ? r.pc : null; g.mo = r ? r.mm : null; }); if (view1 === 'rain') fill('rain'); }};
     const put = feed.nl_rr_rain; feed.nl_rr_rain = d => { put(d); if (month) feed.nl_rr_month(month); };
     jQuery(document).on('shiny:value', e => { const f = feed[e.name]; if (!f) return; e.preventDefault(); if (e.value) f(JSON.parse(e.value)); });
-    jQuery(document).on('shiny:connected', () => { Shiny.setInputValue('nl_rr_view', view1); Shiny.addCustomMessageHandler('nl_rr_open', m => { cfg[m.view].cur = m.u; go(m.view); if (box(m.view).firstChild) { fill(m.view); const on = box(m.view).querySelector('[aria-current="true"]'); if (on) on.scrollIntoView({block: 'nearest'}); } }); });
+    jQuery(document).on('shiny:connected', () => { Shiny.setInputValue('nl_rr_view', view1); Shiny.addCustomMessageHandler('nl_rr_pictures', m => loadPictures(m.fail ? m : {pictures: JSON.parse(m.pictures)})); Shiny.addCustomMessageHandler('nl_rr_open', m => { cfg[m.view].cur = m.u; go(m.view); if (box(m.view).firstChild) { fill(m.view); const on = box(m.view).querySelector('[aria-current="true"]'); if (on) on.scrollIntoView({block: 'nearest'}); } }); });
   });
 })();
-)---")
+)---"))
 
 # ---- The server --------------------------------------------------------------------------------------------------------------------------
 
@@ -366,6 +389,8 @@ nl_rain_server <- function(input, output, session, nl) {
     k <- sub("\\|.*$", "", input$nl_rr); v <- sub("^[^|]*\\|", "", input$nl_rr)
     if (k == "river") river(v) else if (k == "rain") rain(v) else if (k == "month") month(TRUE) else if (k == "short") short(identical(v, "1")) else if (k == "per" && v %in% as.character(RAIN_PERIODS)) per(as.integer(v))
   })
+
+  nl_radar_server(input, output, session, nl, here, json)
 
   # The feeds. Each waits until its page is open, and is sent again only when it has changed.
   output$nl_rr_rain <- renderText({

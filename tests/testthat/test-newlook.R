@@ -8,7 +8,7 @@ source(file.path(app_root, "newlook_rapid.R"), local = FALSE)
 source(file.path(app_root, "newlook_messages.R"), local = FALSE)
 source(file.path(app_root, "newlook_sites.R"), local = FALSE)
 source(file.path(app_root, "newlook_explore.R"), local = FALSE)
-source(file.path(app_root, "newlook_rain.R"), local = FALSE)
+source(file.path(app_root, "newlook_rain.R"), local = FALSE); source(file.path(app_root, "newlook_radar.R"), local = FALSE)
 
 nl_now <- as.POSIXct("2026-10-15 12:00:00", tz = "UTC")
 nl_d <- as.Date("2026-10-15") + 0:4

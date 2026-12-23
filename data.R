@@ -754,6 +754,24 @@ fetch_rain_month_means <- function(start_month, day) {
   db_query(sprintf("SELECT id, mean FROM %s WHERE start_month = %d AND n_months = 1 AND day = %d", TBL_RAIN_REFERENCE, m, d))
 }
 
+# The radar on Raining now (notebook job 45, newlook_radar.R). Times are whole seconds since 1970, UTC.
+# fetch_radar_index(): the pictures of the last hours up to the newest stored, without the pictures themselves. 9 hours: the 6 the page plays, and 3 before them for the totals.
+# fetch_radar_pictures(), fetch_radar_clusters(): from one picture to another. The `rates` column is several times the size and is never read here.
+# fetch_radar_spots(), fetch_radar_areas(): the rain on each cluster's wettest spot, and the target areas under each, for one picture.
+radar_time <- function(t) { t <- suppressWarnings(as.numeric(t)[1L]); if (is.na(t) || !is.finite(t)) stop("a radar time must be a number"); sprintf("timestamp_seconds(%.0f)", floor(t)) }
+fetch_radar_index <- function() db_query(sprintf("
+    SELECT unix_timestamp(picture_time) AS t, n_cells, n_clusters, wet_share, no_data_share
+    FROM %s WHERE picture_time > (SELECT MAX(picture_time) FROM %s) - INTERVAL 9 HOURS ORDER BY t
+  ", TBL_RADAR_PICTURES, TBL_RADAR_PICTURES))
+fetch_radar_pictures <- function(from, to) db_query(sprintf("SELECT unix_timestamp(picture_time) AS t, picture FROM %s WHERE picture_time BETWEEN %s AND %s", TBL_RADAR_PICTURES, radar_time(from), radar_time(to)))
+fetch_radar_clusters <- function(from, to) db_query(sprintf("
+    SELECT unix_timestamp(picture_time) AS t, cluster_id, pattern, cells, outline, track, unix_timestamp(first_seen) AS first_seen, speed_kmh, heading, intense_km2, area_ratio_30min, peak_mm_h,
+           spot_x, spot_y, spot_mm_3h, spot_hits_3h, spot_spells_3h, pictures_3h, near_town, near_town_km
+    FROM %s WHERE picture_time BETWEEN %s AND %s
+  ", TBL_RADAR_CLUSTERS, radar_time(from), radar_time(to)))
+fetch_radar_spots <- function(t) db_query(sprintf("SELECT cluster_id, spot_rates FROM %s WHERE picture_time = %s", TBL_RADAR_CLUSTERS, radar_time(t)))
+fetch_radar_areas <- function(t) db_query(sprintf("SELECT cluster_id, kind, code, name, max_mm_3h FROM %s WHERE picture_time = %s", TBL_RADAR_AREAS, radar_time(t)))
+
 # fetch_area_gauges(): every Observed flood warning threshold linked to a gauge for ONE warning area (job 28's target_area), with each gauge's newest level
 #   and its level two to four hours ago, as fetch_threshold_board() but for the area detail page. All of the area's thresholds come back, not only the lowest.
 fetch_area_gauges <- function(area_id) {
@@ -2305,6 +2323,11 @@ fetch_rain_hours                   <- with_cache(fetch_rain_hours,              
 fetch_rain_steps                   <- with_cache(fetch_rain_steps,                   "rain_steps", ttl = min(CACHE_TTL_SECONDS, 120))
 fetch_rain_month_totals            <- with_cache(fetch_rain_month_totals,            "rain_month_totals", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_rain_month_means             <- with_cache(fetch_rain_month_means,             "rain_month_means", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
+fetch_radar_index                  <- with_cache(fetch_radar_index,                  "radar_index", ttl = LIVE_CACHE_SECONDS)
+fetch_radar_pictures               <- with_cache(fetch_radar_pictures,               "radar_pictures", ttl = min(CACHE_TTL_SECONDS, 600), group = "radar")
+fetch_radar_clusters               <- with_cache(fetch_radar_clusters,               "radar_clusters", ttl = min(CACHE_TTL_SECONDS, 600), group = "radar")
+fetch_radar_spots                  <- with_cache(fetch_radar_spots,                  "radar_spots", ttl = min(CACHE_TTL_SECONDS, 600), group = "radar")
+fetch_radar_areas                  <- with_cache(fetch_radar_areas,                  "radar_areas", ttl = min(CACHE_TTL_SECONDS, 600), group = "radar")
 fetch_area_shapes                  <- with_cache(fetch_area_shapes,                  "area_shapes", ttl = max(CACHE_TTL_SECONDS, 1800))
 fetch_threshold_board              <- with_cache(fetch_threshold_board,              "threshold_board", ttl = min(CACHE_TTL_SECONDS, 60))
 fetch_area_overlaps                <- with_cache(fetch_area_overlaps,                "area_overlaps", ttl = max(CACHE_TTL_SECONDS, 0) * 6)

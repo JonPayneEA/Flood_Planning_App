@@ -1357,6 +1357,56 @@ fetch_rain_steps <- function(last_step, cap = 100) {
     paste(sprintf("%d:%.1f", k[keep], mm[keep]), collapse = ",")
   }, character(1)))
 }
+
+# Invented radar, shaped as job 45 stores it: a few storms that move, stay or follow one another over a band of light rain. None on a quiet day. Each cell is a round hill of rain,
+# so its rate at any point, and so every total here, comes from the same sum the picture is drawn from.
+DEMO_STORMS <- list(      # x and n now (km), km a quarter east and north, first and last quarter counted back from now, and cells as (dx, dn, peak mm/h, radius km)
+  list(at = "Demo Crookworth",  x = 402, n = 318, u = 0.4, v = 0.2,  from = 9L,  to = 0L, cells = list(c(0, 0, 38, 2.6), c(-10, 4, 24, 2.2))),
+  list(at = "Demo Halverton",   x = 474, n = 352, u = 9,   v = 1.5,  from = 12L, to = 0L, cells = list(c(0, 0, 58, 3), c(9, -6, 40, 2.6), c(-8, -9, 30, 2.4))),
+  list(at = "Demo Fennock",     x = 372, n = 252, u = 5,   v = -2.5,   from = 2L,  to = 0L, cells = list(c(0, 0, 44, 3.4))),
+  list(at = "Demo Fennock",     x = 402, n = 237, u = 5,   v = -2.5,   from = 11L, to = 3L, cells = list(c(0, 0, 48, 3.4))),
+  list(at = "Demo Garrowby",    x = 440, n = 440, u = 7,   v = 3,    from = 5L,  to = 0L, cells = list(c(0, 0, 24, 2.8))),
+  list(at = "Demo Dunmere",     x = 520, n = 250, u = 10,  v = 2,    from = 20L, to = 6L, cells = list(c(0, 0, 36, 3), c(10, 3, 28, 2.6))))
+demo_radar_end <- function() floor((as.numeric(Sys.time()) - 360) / 900) * 900
+demo_radar_cells <- function(k) if (demo_current()$scenario == "quiet") NULL else demo_memo(paste("radar_cells", k), do.call(rbind, lapply(seq_along(DEMO_STORMS), function(s) { d <- DEMO_STORMS[[s]]; if (k > d$from || k < d$to) return(NULL); q <- do.call(rbind, d$cells); w <- min(1, (d$from - k + 1) / 3); data.frame(s = s, x = d$x - k * d$u + q[, 1L], n = d$n - k * d$v + q[, 2L], peak = round(q[, 3L] * w, 1), r = q[, 4L]) })))
+demo_radar_rate <- function(x, n, k) { q <- demo_radar_cells(k); if (is.null(q)) rep(0, length(x)) else rowSums(vapply(seq_len(nrow(q)), function(i) q$peak[i] * exp(-((x - q$x[i])^2 + (n - q$n[i])^2) / (2 * q$r[i]^2)), numeric(length(x))) |> matrix(nrow = length(x))) }
+demo_radar_clusters <- function(k, end) {
+  q <- demo_radar_cells(k); q <- if (is.null(q)) NULL else q[q$peak >= 12, , drop = FALSE]; if (is.null(q) || nrow(q) == 0L) return(NULL)
+  js <- function(x) as.character(jsonlite::toJSON(x, auto_unbox = TRUE, digits = 1)); iso <- function(j) format(as.POSIXct(end - j * 900, origin = "1970-01-01", tz = "UTC"), "%Y-%m-%dT%H:%M"); hd <- c("north", "north east", "east", "south east", "south", "south west", "west", "north west")
+  rbindlist(lapply(unique(q$s), function(s) {
+    d <- DEMO_STORMS[[s]]; c1 <- q[q$s == s, , drop = FALSE]; km2 <- function(p) round(2 * pi * p$r^2 * log(p$peak / 10)); spots <- expand.grid(x = c1$x, j = 0:11); spots$n <- c1$n; mm <- function(x, n) sum(vapply(0:11, function(j) demo_radar_rate(x, n, k + j), numeric(1))) / 4
+    try <- do.call(rbind, lapply(0:3, function(j) data.frame(x = c1$x - j * d$u, n = c1$n - j * d$v))); tot <- mapply(mm, try$x, try$n); b <- which.max(tot); x <- try$x[b]; n <- try$n[b]; l <- vapply(23:0, function(j) demo_radar_rate(x, n, k + j), numeric(1)); wet <- l[13:24] >= 10
+    hits <- sum(wet); runs <- sum(wet & !c(FALSE, wet[-12L])); age <- d$from - k; sp <- if (age < 2L) NA_real_ else round(4 * sqrt(d$u^2 + d$v^2)); old <- demo_radar_cells(k + 2L); old <- old[old$s == s & old$peak > 10, , drop = FALSE]; a <- sum(km2(c1)); j <- min(age, 8L):0
+    hull <- sf::st_coordinates(sf::st_simplify(sf::st_convex_hull(sf::st_union(sf::st_buffer(sf::st_sfc(lapply(seq_len(nrow(c1)), function(i) sf::st_point(c(c1$x[i], c1$n[i])))), c1$r + 5))), dTolerance = 0.4))[, 1:2]
+    data.table(t = end - k * 900, cluster_id = sprintf("demo-%d", s), pattern = if ((hits >= 4L && runs == 1L) || (!is.na(sp) && sp < 12 && hits >= 3L)) "staying" else if (runs >= 2L && hits >= 3L) "repeating" else "moving", cells = js(unname(as.matrix(data.frame(round(c1$x, 1), round(c1$n, 1), c1$peak, km2(c1))))),
+      outline = js(unname(round(hull, 1))), track = js(lapply(j, function(i) list(iso(k + i), round(d$x - (k + i) * d$u, 1), round(d$n - (k + i) * d$v, 1), a))), first_seen = end - d$from * 900, speed_kmh = sp, heading = if (is.na(sp)) NA_character_ else hd[(atan2(d$u, d$v) * 180 / pi + 382.5) %% 360 %/% 45 + 1],
+      intense_km2 = a, area_ratio_30min = if (is.null(old) || nrow(old) == 0L) NA_real_ else round(a / sum(km2(old)), 2), peak_mm_h = max(c1$peak), spot_x = round(x, 1), spot_y = round(n, 1), spot_mm_3h = round(sum(l[13:24]) / 4, 1), spot_hits_3h = hits, spot_spells_3h = runs, pictures_3h = 12L, near_town = sub("^Demo ", "", d$at), near_town_km = 3.2 + s,
+      spot_rates = js(lapply(23:0, function(i) list(iso(k + i), round(l[24L - i], 1)))))
+  }))
+}
+demo_radar_all <- function() { end <- demo_radar_end(); demo_memo(paste("radar", end, demo_current()$scenario), { x <- rbindlist(lapply(0:35, demo_radar_clusters, end = end)); if (nrow(x) == 0L) data.table(t = numeric(), cluster_id = character(), pattern = character(), cells = character(), outline = character(), track = character(), first_seen = numeric(), speed_kmh = numeric(), heading = character(), intense_km2 = numeric(), area_ratio_30min = numeric(), peak_mm_h = numeric(), spot_x = numeric(), spot_y = numeric(), spot_mm_3h = numeric(), spot_hits_3h = integer(), spot_spells_3h = integer(), pictures_3h = integer(), near_town = character(), near_town_km = numeric(), spot_rates = character()) else x }) }
+# A picture as job 45 makes it: an 8-bit grey PNG of codes, 0 for dry and c for 0.1 * 2 ^ ((c - 1) / 4) mm an hour.
+demo_png <- function(m) {
+  be <- function(v) as.raw(c(v %/% 16777216, v %/% 65536 %% 256, v %/% 256 %% 256, v %% 256)); crc <- function(b) { h <- digest::digest(b, "crc32", serialize = FALSE); h <- paste0(strrep("0", 8L - nchar(h)), h); as.raw(strtoi(substring(h, c(1, 3, 5, 7), c(2, 4, 6, 8)), 16L)) }
+  chunk <- function(type, data) { b <- c(charToRaw(type), data); c(be(length(data)), b, crc(b)) }; rows <- rbind(as.raw(0), matrix(as.raw(t(m)), nrow = ncol(m)))
+  jsonlite::base64_enc(c(as.raw(c(137, 80, 78, 71, 13, 10, 26, 10)), chunk("IHDR", c(be(ncol(m)), be(nrow(m)), as.raw(c(8, 0, 0, 0, 0)))), chunk("IDAT", memCompress(as.vector(rows), "gzip")), chunk("IEND", raw())))
+}
+demo_radar_picture <- function(k) {
+  x <- -149.5 + 0:979; n <- 759.5 - 0:819; q <- demo_radar_cells(k)
+  band <- demo_memo("radar_band", { f <- outer(n, x, function(n, x) sin(x / 13 + n / 29) + sin(n / 11 - x / 37) + sin(x / 7 - n / 17) * .8 + sin((x + n) / 5) * .4); g <- outer(n, x, function(n, x) exp(-(((x - 430) + (n - 330) * .5) / 60)^2 - ((n - 330) / 170)^2)); v <- g * (1.6 + 1.3 * f) - .3; v[v < 0] <- 0; v })
+  s <- (k * 5L) %% 980L; m <- band[, (seq_len(980L) - 1L + s) %% 980L + 1L]
+  for (i in seq_len(NROW(q))) { r <- which(abs(n - q$n[i]) < 4 * q$r[i]); cc <- which(abs(x - q$x[i]) < 4 * q$r[i]); m[r, cc] <- m[r, cc] + outer(n[r], x[cc], function(a, b) q$peak[i] * exp(-((a - q$n[i])^2 + (b - q$x[i])^2) / (2 * q$r[i]^2))) }
+  code <- integer(length(m)); w <- which(m >= .1); code[w] <- as.integer(1 + round(4 * log2(m[w] / .1))); code[code > 60L] <- 60L; dim(code) <- dim(m); demo_png(code)
+}
+fetch_radar_index <- function() { end <- demo_radar_end(); a <- demo_radar_all(); k <- 35:0; n <- vapply(k, function(i) as.integer(sum(lengths(regmatches(a$cells[a$t == end - i * 900], gregexpr("],[", a$cells[a$t == end - i * 900], fixed = TRUE))) + 1L)), integer(1)); data.table(t = end - k * 900, n_cells = n, n_clusters = vapply(k, function(i) sum(a$t == end - i * 900), integer(1)), wet_share = 0.21 - k * 0.002, no_data_share = 0) }
+fetch_radar_pictures <- function(from, to) { end <- demo_radar_end(); k <- (35:0)[end - (35:0) * 900 >= from & end - (35:0) * 900 <= to]; s <- demo_current()$scenario; data.table(t = end - k * 900, picture = vapply(k, function(i) demo_memo(paste("radar_png", end - i * 900, end, s), demo_radar_picture(i)), "")) }
+fetch_radar_clusters <- function(from, to) { a <- demo_radar_all(); a[a$t >= from & a$t <= to] }
+fetch_radar_spots <- function(t) { a <- demo_radar_all(); k <- which(a$t == t); a[k, .(cluster_id, spot_rates)] }      # the rows first: inside a[] `t` would be the column
+fetch_radar_areas <- function(t) {
+  a <- demo_radar_all(); k <- which(a$t == t); a <- a[k]; e <- demo_ea_areas(); none <- data.table(cluster_id = character(), kind = character(), code = character(), name = character(), max_mm_3h = numeric()); if (nrow(a) == 0L) return(none)
+  rbindlist(c(list(none), lapply(seq_len(nrow(a)), function(i) { p <- sf::st_buffer(sf::st_sfc(sf::st_point(1000 * c(a$spot_x[i], a$spot_y[i])), crs = 27700), 9000); k <- which(lengths(sf::st_intersects(sf::st_transform(e$geom_m, 27700), p)) > 0L); k <- k[!duplicated(e$table$ea_area_name[k])]; data.table(cluster_id = a$cluster_id[i], kind = e$table$ea_area_type[k], code = e$table$ea_area_code[k], name = e$table$ea_area_name[k], max_mm_3h = round(a$spot_mm_3h[i] / (1 + seq_along(k) / 3), 1)) })))
+}
+
 fetch_rain_month_totals <- function(from, to, cap = 100) {
   g <- demo_rain_gauges(); g <- g[value_type == "total"]
   rbindlist(lapply(g$measure_uri, function(u) { d <- fetch_rain_period(u, from, cap); d <- d[day < as.Date(to)]; data.table(measure_uri = u, mm = sum(d$mm), days = nrow(d)) }))
