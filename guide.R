@@ -165,7 +165,7 @@ guide_foundations <- function(s) {
       answers = "How do I know the figures are current?",
       paragraphs = c(
         "\"Latest complete statement\" means the newest statement whose overlaps are finished. If a newer statement has arrived but is not finished, the app shows the previous complete one until it is.",
-        "The line in the header gives two times. The first is when the pipeline last checked itself, in UTC. The second is the time of the latest statement, shown as stored with no time zone: the FGS is issued at about 09:30 UK time, and labelling it UTC would be wrong in summer.",
+        "The line in the header gives two times. The first is when the pipeline last checked itself, in UTC. The second is the time of the latest statement, also in UTC. In summer, UTC is an hour behind the clock in the UK.",
         if (s$auto_refresh > 0) sprintf("An open page checks for new data every %s seconds and reloads only if something has changed. Check for a new statement forces the check at once.", s$auto_refresh)
         else "Automatic refresh is switched off in this deployment. Check for a new statement checks for new data.",
         if (s$cache > 0) sprintf("Query results are shared between users for %s seconds. Check for a new statement, and any new pipeline data, clear them.", s$cache)

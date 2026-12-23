@@ -72,9 +72,8 @@ as_utc <- function(x) {
 }
 
 # fmt_statement_time(): "Thu 15 Oct 09:30", or a calm "unknown time" if the
-# value cannot be read. No time zone is printed: the pipeline stores the issue
-# time as the FGS API gave it, and the FGS is issued at 09:30 UK time, so
-# calling it UTC would be wrong in summer.
+# value cannot be read. The time is UTC, like every time in the app, and is
+# never moved to the summer clock.
 fmt_statement_time <- function(x, format = "%a %d %b %H:%M") {
   t <- as_utc(x)
   ifelse(is.na(t), "unknown time", base::format(t, format))

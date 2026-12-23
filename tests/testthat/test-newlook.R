@@ -115,7 +115,7 @@ test_that("the three pages draw on the demo data and agree with each other on wh
     now <- nl_txt(output$nl_now_top); expect_match(now, "flood risk"); expect_match(now, "In force at"); if (as_utc(current_statement()$issued_at) <= nl_utc()) expect_match(now, "rose from|fell from|No forum")      # the demo statement is stamped 09:30 today, so before then it has not been issued
     expect_match(nl_txt(output$nl_now_table), "North West"); expect_match(nl_txt(output$nl_now_rivers), "Rivers closest to a warning threshold")
     f <- as.data.table(inforce_rv())[severity_level %in% 1:3]; expect_gt(nrow(f), 0L)
-    session$setInputs(main_tabs = "Geographies", nl_go = "ctyua|nowhere"); expect_match(nl_txt(output$nl_place_top), "Local authority")
+    session$setInputs(main_tabs = "Local", nl_go = "ctyua|nowhere"); expect_match(nl_txt(output$nl_place_top), "Local authority")
     for (k in c("lrf", "ctyua", "const", "ea")) { session$setInputs(nl_go = paste0(k, "|none")); expect_match(nl_txt(output$nl_place_top), "The forecast"); expect_match(output$nl_place_top$html, "nl-map"); expect_match(nl_txt(output$nl_place_who), "Who is exposed"); expect_match(nl_txt(output$nl_place_months), "twelve months") }
     session$setInputs(nl_go = "lrf|none"); expect_no_match(nl_txt(output$nl_place_time), "No alert or warning has been in force")
     session$setInputs(main_tabs = "Rivers and rain"); expect_match(nl_txt(output$nl_gauge), "its threshold"); expect_match(nl_txt(output$nl_gauge_list), "Closest to a threshold"); expect_match(nl_txt(output$nl_gauge), "mm at"); expect_match(output$nl_gauge$html, "nl-rain")
@@ -165,7 +165,7 @@ test_that("a chosen day shows its own statement and warnings, says it is not tod
     expect_match(now, "Statement 4809"); expect_match(now, "In force at some time on"); expect_match(now, "What changed that day"); expect_no_match(now, "tomorrow|since yesterday")
     expect_match(nl_txt(output$nl_then), "You are looking back at .* not at today\\. .* in force now\\."); expect_match(nl_txt(output$nl_now_table), "In force that day"); expect_no_match(paste(nl_txt(output$nl_now_rivers), collapse = ""), "Rivers")
     f <- nl_inforce_past(nl_env$fetch_in_force_on(day)); n <- length(unique(f$flood_area_id[f$severity_level == 3L])); expect_match(now, sprintf("\\b%d flood alert", n))
-    session$setInputs(main_tabs = "Geographies"); expect_match(nl_txt(output$nl_place_top), "in force that day.*From statement 4809"); expect_match(nl_txt(output$nl_place_time), "What was forecast, and what happened.*Issued, 09:30")
+    session$setInputs(main_tabs = "Local"); expect_match(nl_txt(output$nl_place_top), "in force that day.*From statement 4809"); expect_match(nl_txt(output$nl_place_time), "What was forecast, and what happened.*Issued, 09:30")
     session$setInputs(main_tabs = "Rivers and rain"); expect_match(nl_txt(output$nl_then), "as they are now")
     session$setInputs(main_tabs = "Now", nl_when = "now"); expect_no_match(nl_txt(output$nl_then), "looking back"); expect_match(nl_txt(output$nl_now_top), "What changed since yesterday")
   })
@@ -186,7 +186,7 @@ test_that("a recent day adds the warnings still in force that the history has no
 
 test_that("yesterday's counts and its timeline agree on whether anything was in force", {
   shiny::testServer(nl_env$server, {
-    nl_start(session, "Geographies"); session$setInputs(nl_when = "4811")
+    nl_start(session, "Local"); session$setInputs(nl_when = "4811")
     for (id in unique(as.character(nl_env$fetch_lrf_links()$lrf_id))) {
       session$setInputs(nl_go = paste0("lrf|", id)); none <- grepl("Nothing was in force that day", nl_txt(output$nl_place_top)); codes <- { l <- as.data.frame(nl_env$fetch_lrf_links()); l$ea_area_code[l$lrf_id == id & l$intersection_pct >= 0.01] }
       f <- as.data.frame(inforce_rv()); expect_equal(none, !any(f$flood_area_id %in% codes & as_utc(f$time_raised) < as.POSIXct(format(Sys.Date()), tz = "UTC")) && NROW({ e <- as.data.frame(nl_env$fetch_in_force_on(Sys.Date() - 1L)); e[e$ea_area_code %in% codes, ] }) == 0L)

@@ -1,5 +1,5 @@
 # =============================================================================
-# newlook.R -- the draft of the new look: three pages, Now, Geographies, and Rivers and rain.
+# newlook.R -- the draft of the new look: three pages, Now, Local, and Rivers and rain.
 #
 # Off unless FGS_NEW_LOOK=1. When it is on the app opens on Now, and the pages people have today stay behind "Record", unchanged. Nothing here
 # writes, and nothing here has a query of its own: every figure comes from the fetch functions in data.R.
@@ -10,7 +10,7 @@
 # The rule for all three pages: something that could not be read says so. It never shows as a nought or as "nothing in force".
 # =============================================================================
 
-NL_TABS  <- c("Now", "Geographies", "Rivers and rain")
+NL_TABS  <- c("Now", "Local", "Rivers and rain")
 NL_KINDS <- c(`Local Resilience Forum` = "lrf", `Local authority` = "ctyua", Constituency = "const", `EA area` = "ea")
 NL_RISK_CLASS <- c("none", "vlow", "low", "med", "high")                              # rank 0 to 4
 NL_RISK_WORD  <- c("Very low", "Very low", "Low", "Medium", "High")                   # no polygon over a place reads as Very low, as the statement defines it
@@ -342,7 +342,7 @@ nl_level_chart <- function(tr, g, X, crossed = as.POSIXct(NA)) {
 
 new_look_tabs <- function() list(
   shiny::tabPanel("Now", tags$div(class = "nl nl-now", uiOutput("nl_now_top"), uiOutput("nl_now_table"), uiOutput("nl_now_rivers"))),
-  shiny::tabPanel("Geographies", tags$div(class = "nl", uiOutput("nl_place_top"), uiOutput("nl_place_time"), uiOutput("nl_place_who"), uiOutput("nl_place_months"))),
+  shiny::tabPanel("Local", tags$div(class = "nl", uiOutput("nl_place_top"), uiOutput("nl_place_time"), uiOutput("nl_place_who"), uiOutput("nl_place_months"))),
   shiny::tabPanel("Rivers and rain", tags$div(class = "nl nl-split", tags$section(class = "nl-river", uiOutput("nl_gauge")), tags$section(class = "nl-list", uiOutput("nl_gauge_list")))))
 
 nl_icon <- function(d) HTML(sprintf("<svg width=\"22\" height=\"22\" viewBox=\"0 0 18 18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" aria-hidden=\"true\">%s</svg>", d))
@@ -368,7 +368,7 @@ new_look_js <- function() sub("__TABS__", jsonlite::toJSON(NL_TABS), fixed = TRU
   var TABS = __TABS__;
   function shut() { document.querySelectorAll('[data-nl-tog]').forEach(function (b) { b.setAttribute('aria-expanded', 'false'); document.body.classList.remove('nl-open-' + b.getAttribute('data-nl-tog')); }); }
   function show(v) {
-    var on = TABS.indexOf(v) > -1; document.body.classList.toggle('nl-on', on); document.body.classList.toggle('nl-places', v === 'Geographies'); document.body.classList.toggle('nl-rivers-on', v === 'Rivers and rain'); shut();
+    var on = TABS.indexOf(v) > -1; document.body.classList.toggle('nl-on', on); document.body.classList.toggle('nl-places', v === 'Local'); document.body.classList.toggle('nl-rivers-on', v === 'Rivers and rain'); shut();
     document.querySelectorAll('.nl-head nav a').forEach(function (a) { if (a.getAttribute('data-view') === v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     if (on) window.scrollTo(0, 0);
   }
@@ -513,7 +513,7 @@ new_look_server <- function(input, output, session, app) {
   clock <- function(t, how = "%H:%M") format(nl_utc(t), how, tz = "UTC")
   today <- function() as.Date(nl_utc())
 
-  # The day picker. A statement chosen there stands in for the current one on Now and Geographies, and the warnings are those in force that day. NULL means the latest.
+  # The day picker. A statement chosen there stands in for the current one on Now and Local, and the warnings are those in force that day. NULL means the latest.
   # The rivers are always live.
   days <- reactive({ app$data_version(); d <- tbl(fetch_statement_days()); if (is.null(d) || nrow(d) == 0L) { d <- copy(as.data.table(app$recent())); if (nrow(d) == 0L) NULL else d } else d })
   then <- reactive({
@@ -686,7 +686,7 @@ new_look_server <- function(input, output, session, app) {
         tags$p(class = "nl-soft", sprintf("%s%s last reported more than three hours ago. The level there is unknown, not safe.", nl_list(utils::head(quietg, 8L)), if (length(quietg) > 8L) sprintf(", and %d more,", length(quietg) - 8L) else ""))))
   })
 
-  # ---- Geographies ------------------------------------------------------------------------------------------------------------------------------
+  # ---- Local ------------------------------------------------------------------------------------------------------------------------------
   sel <- reactiveVal(list(kind = "lrf", id = NULL))
   place <- reactive({
     k <- sel()$kind; p <- places_of(k); if (is.null(p)) return(NULL)
@@ -701,7 +701,7 @@ new_look_server <- function(input, output, session, app) {
     kind <- sub("\\|.*$", "", target); id <- sub("^[^|]*\\|", "", target)
     if (identical(kind, "when")) updateSelectInput(session, "nl_when", selected = "now")
     else if (identical(kind, "gauge")) { picked_gauge(id); updateTabsetPanel(session, "main_tabs", selected = "Rivers and rain") }
-    else if (kind %in% NL_KINDS) { sel(list(kind = kind, id = id)); updateSelectInput(session, "nl_kind", selected = kind); updateTabsetPanel(session, "main_tabs", selected = "Geographies") }
+    else if (kind %in% NL_KINDS) { sel(list(kind = kind, id = id)); updateSelectInput(session, "nl_kind", selected = kind); updateTabsetPanel(session, "main_tabs", selected = "Local") }
   }
   observeEvent(input$nl_go, go(as.character(input$nl_go)))
   observeEvent(input$nl_find, { if (nzchar(input$nl_find %||% "")) { go(input$nl_find); updateSelectizeInput(session, "nl_find", selected = "") } }, ignoreInit = TRUE)
@@ -726,7 +726,7 @@ new_look_server <- function(input, output, session, app) {
   exposure <- reactive({ app$data_version(); tbl(fetch_area_exposure()) })
 
   output$nl_place_top <- renderUI({
-    p <- place(); if (is.null(p)) return(tags$section(class = "nl-sec", tags$h1("Geographies"), tags$p(class = "nl-lede", "These geographies could not be read. Choose another type, or try again shortly.")))
+    p <- place(); if (is.null(p)) return(tags$section(class = "nl-sec", tags$h1("Local"), tags$p(class = "nl-lede", "These geographies could not be read. Choose another type, or try again shortly.")))
     f <- place_inforce(); n <- if (is.null(f)) rep(NA_integer_, 3L) else vapply(1:3, function(l) length(unique(f$flood_area_id[f$severity_level == l])), integer(1)); read <- app$read_at("inforce")
     r <- place_ranks(); on <- if (all(is.na(r))) worst_day() else which.max(ifelse(is.na(r), -1L, r)); src <- NULL
     if (!is.na(r[on]) && r[on] >= 2L) { a <- as.data.frame(day_areas()[[on]]); a <- a[a$ea_area_code %in% p$codes & tolower(a$risk_level) == tolower(NL_RISK_WORD[r[on] + 1L]), , drop = FALSE]; src <- unique(tolower(a$source)); src <- ifelse(grepl("^river", src), "rivers", ifelse(grepl("coast|sea|tidal", src), "the sea", ifelse(grepl("^ground", src), "groundwater", ifelse(grepl("^surface", src), "surface water", src)))) }

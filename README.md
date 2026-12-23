@@ -225,7 +225,7 @@ Optional settings, all in `.env.example`:
 | `FGS_DEFAULT_NATIONS` | `E14` | Which nations the **Nations** filter starts on: `E14` England, `W07` Wales, `S14` Scotland, `N06` Northern Ireland. A comma separated list, for example `E14,W07`. The data always holds all four; the filter under the header changes the choice, and clearing it shows all four. |
 | `FGS_POC_FEATURES` | `1` | `0` hides the proof-of-concept features (the look-back). |
 | `FGS_SHOW_QUERY_PROGRESS` | off | `1` shows the driver's "Submitting query" progress pop-ups again. Off by default: they appeared for every query, with terminal colour codes in the text. |
-| `FGS_NEW_LOOK` | off | `1` opens the app on the draft of the new look: Now, Geographies, and Rivers and rain. The other pages stay behind Record. A picker in the header shows an earlier statement and the warnings in force that day. |
+| `FGS_NEW_LOOK` | off | `1` opens the app on the draft of the new look: Now, Local, and Rivers and rain. The other pages stay behind Record. A picker in the header shows an earlier statement and the warnings in force that day. |
 | `FGS_TIMING_LOG` | off | `1` writes how long each query and page takes to the log. See Timing log. |
 | `FGS_DEMO_MODE` | off | `1` runs on generated data with no warehouse. See Demo mode. |
 
@@ -267,10 +267,8 @@ them try it, without access to live data.
   drafts reviewed, sent or rejected. Those actions, and the "MP audit log" tab
   that lists them, live in the browser session only. They are lost when the page
   closes, and one viewer cannot see another's.
-- **Time zones.** Statement times are shown as stored, with no zone. The FGS is
-  issued at 09:30 UK time and the pipeline keeps the issue time as the API gave
-  it, so labelling it UTC would be wrong in summer. Pipeline health times carry
-  an explicit offset and are labelled UTC.
+- **Time zones.** Every time is UTC, statement times included, and none is moved to
+  the summer clock. In summer a time shown is an hour behind the clock in the UK.
 - **Everything is fictional.** Constituencies are a hexagon map of a rough outline
   of England, not real boundaries. Constituency names, MPs, rivers and flood
   areas are invented, and email addresses end in `example.invalid`, which can
