@@ -1,8 +1,9 @@
 # =============================================================================
-# newlook_explore.R -- the Explore page of the new look: one table that takes six subjects.
+# newlook_explore.R -- the Explore page of the new look: one table that takes eight subjects.
 #
-# Target areas, constituencies, LRFs, local authorities, EA areas and gauges each have a few sets of columns (Now, People, History and so on). The page filters,
-# sorts, compares up to three rows and downloads what it shows. It has no query of its own.
+# Target areas, constituencies, LRFs, local authorities, EA areas, gauges and critical sites each have a few sets of columns (Now, People, History and so on). The page
+# filters, sorts, compares up to three rows and downloads what it shows. Critical sites (newlook_sites.R) adds a grid and a map above the table. Warnings and messages
+# (newlook_messages.R) is a list by day in its place.
 #
 # In order: the plain functions that work out the figures (tested on their own), the columns, the page and its styles, then nl_explore_server(), which
 # new_look_server() calls.
@@ -11,10 +12,10 @@
 # =============================================================================
 
 NL_EXPLORE  <- "Explore"
-NL_SUBJECTS <- c("Target areas", "Constituencies", "LRFs", "Local authorities", "EA areas", "Gauges")
+NL_SUBJECTS <- c("Target areas", "Constituencies", "LRFs", "Local authorities", "EA areas", "Gauges", NL_MESSAGES, NL_SITES)
 NL_X_KIND   <- c(Constituencies = "const", LRFs = "lrf", `Local authorities` = "ctyua", `EA areas` = "ea")      # the subjects that are groups of target areas
 NL_X_SETS   <- list(`Target areas` = c("Now", "People", "History", "Damage"), Constituencies = c("Now", "People", "History", "MP"), LRFs = c("Now", "People", "History"),
-                    `Local authorities` = c("Now", "People", "History"), `EA areas` = c("Now", "People", "History"), Gauges = c("River and tidal", "Rain", "Value"))
+                    `Local authorities` = c("Now", "People", "History"), `EA areas` = c("Now", "People", "History"), Gauges = c("River and tidal", "Rain", "Value"), `Warnings and messages` = NL_M_SETS, `Critical sites` = NL_S_SETS)
 NL_X_PAGE   <- 12L
 NL_X_TICKS  <- 3L
 
@@ -111,10 +112,10 @@ nl_x_pick <- function(rows, cols, find = "", forum = "", kind = "", force = "", 
 
 # ---- The page ----------------------------------------------------------------------------------------------------------------------------
 
-nl_explore_tab <- function() shiny::tabPanel(NL_EXPLORE, tags$div(class = "nl nl-x", uiOutput("nl_x_top"), uiOutput("nl_x_tools"), uiOutput("nl_x_table"), uiOutput("nl_x_compare", class = "nl-x-strip")))
+nl_explore_tab <- function() shiny::tabPanel(NL_EXPLORE, tags$div(class = "nl nl-x", uiOutput("nl_x_top"), uiOutput("nl_x_tools"), uiOutput("nl_x_above"), uiOutput("nl_x_table"), uiOutput("nl_x_compare", class = "nl-x-strip")))
 
-nl_explore_css <- function() r"---(
-body.nl-explore-on .nl-find { display: none; }
+nl_explore_css <- function() paste0(r"---(
+body.nl-explore-on .nl-find { display: none; } .nl.nl-x .nl-tools input::placeholder { color: var(--nl-soft); opacity: 1; }
 .nl-x-top { background: var(--nl-deep); color: #FFFFFF; padding: 44px var(--nl-side) 0; } .nl .nl-x-top h1 { font-size: clamp(36px, 3.7vw, 52px); } .nl .nl-x-top p { font-size: 21px; line-height: 1.4; margin: 10px 0 28px; max-width: 40em; }
 .nl-subj { display: flex; flex-wrap: wrap; gap: 4px; } .nl-subj button { font: inherit; border: 0; border-radius: 0; background: transparent; color: #FFFFFF; padding: 13px 16px; min-height: 48px; cursor: pointer; } .nl-subj button:hover { background: var(--nl-deep2); } .nl-subj button[aria-pressed="true"] { background: var(--nl-bg); color: var(--nl-ink); font-weight: 700; } .nl-subjsel { display: none; }
 .nl-tools { display: flex; flex-wrap: wrap; align-items: end; gap: 14px 22px; padding: 26px var(--nl-side) 14px; } .nl-tools .form-group { margin: 0; width: auto; } .nl-tools .control-label, .nl-x-sort { font-size: 15px; font-weight: 400; color: var(--nl-soft); margin: 0; }
@@ -140,7 +141,7 @@ body.nl-explore-on .nl-find { display: none; }
   .nl .nl-x-main :is(td, tbody th) { border: 0; padding: 4px 0 !important; min-width: 0; } .nl .nl-x-main tbody th { display: block; padding-right: 48px !important; } .nl .nl-x-main td:not(.tk) { display: flex; justify-content: space-between; align-items: center; gap: 14px; text-align: right; } .nl-x-main td:not(.tk)::before { content: attr(data-l); color: var(--nl-soft); font-size: 15px; text-align: left; } .nl-x-main td.tk { position: absolute; right: 0; top: 10px; width: auto; }
   .nl-five { grid-template-columns: repeat(5, 40px); } .nl-five i { font-size: 12px; } .nl.nl-x .nl-more { margin-left: 20px; } .nl .nl-x-note { padding: 8px 20px 32px; } .nl-x-cmp { padding: 14px 20px; } .nl .nl-x-cmp :is(th, td) { font-size: 14px; } .nl-x-cmp .nl-five { grid-template-columns: repeat(5, 14px); } .nl-x-cmp .nl-five i { font-size: 0; height: 22px; } .nl .nl-x-cmp :is(th, td) { padding-right: 8px; overflow-wrap: anywhere; } .nl-x-cmp .nl-hb i { display: none; } .nl-x-cmp :is(.nl-mon, .nl-bands) { width: 78px; }
 }
-)---"
+)---", nl_messages_css(), nl_sites_css())
 
 # ---- The server --------------------------------------------------------------------------------------------------------------------------
 
@@ -150,11 +151,13 @@ nl_explore_server <- function(input, output, session, nl) {
   subj <- reactiveVal("Target areas"); set <- reactiveVal("Now"); ord <- reactiveVal(NULL); shown <- reactiveVal(NL_X_PAGE); ticks <- reactiveVal(character())
   first_way <- function(v, j) j != 0L && j <= length(v$cols) && !is.character(v$cols[[j]]$sort)      # figures start with the largest, words with A
   sync <- function() session$sendCustomMessage("nl_ticks", as.list(ticks()))
-  fresh <- function() { ord(NULL); shown(NL_X_PAGE); ticks(character()) }
+  fresh <- function() { ord(NULL); shown(NL_X_PAGE); ticks(character()); sites$reset(); notes$reset() }
   observeEvent(input$nl_x, { v <- as.character(input$nl_x); what <- sub("\\|.*$", "", v); id <- sub("^[^|]*\\|", "", v)
     if (what == "subj" && id %in% NL_SUBJECTS && id != subj()) { subj(id); set(NL_X_SETS[[id]][1L]); fresh() }
     else if (what == "set" && id %in% NL_X_SETS[[subj()]]) { set(id); fresh() }
     else if (what == "sort") { n <- suppressWarnings(as.integer(id)); if (!is.na(n)) { o <- now_sort(); ord(list(col = n, down = if (identical(o$col, n)) !o$down else first_way(view(), n))); shown(NL_X_PAGE) } }
+    else if (what %in% c("cell", "open", "gap") && subj() == NL_SITES) sites$act(what, id)
+    else if (what %in% c("day", "one") && subj() == NL_MESSAGES) notes$act(what, id)
     else if (what == "more") shown(shown() + NL_X_PAGE)
     else if (what == "clear") { ticks(character()); sync() }
     else if (what == "tick") { t <- ticks(); ticks(if (id %in% t) setdiff(t, id) else if (length(t) < NL_X_TICKS) c(t, id) else t); sync() } })
@@ -168,6 +171,9 @@ nl_explore_server <- function(input, output, session, nl) {
   history <- reactive({ app$data_version(); quiet(nl_x_history(tbl(fetch_area_history()), nl$today())) })
   area_ranks <- function(codes) { l <- data.frame(ea_area_code = codes, lrf_id = codes, intersection_pct = 1); m <- vapply(nl$day_areas(), function(a) nl_place_ranks(a, l, codes), integer(length(codes))); matrix(m, ncol = 5L) }
   members_of <- function(kind) { l <- as.data.frame(links[[kind]]()); l <- l[!is.na(l$lrf_id) & (is.na(l$intersection_pct) | l$intersection_pct >= min_pct), c("ea_area_code", "lrf_id"), drop = FALSE]; l$lrf_id <- as.character(l$lrf_id); l[!duplicated(l), , drop = FALSE] }
+
+  own <- function(s) list(on = reactive({ open(); subj() == s }), set = set, shown = shown, find = find, page = function() shown(NL_X_PAGE), ranks = area_ranks, history = history)
+  notes <- nl_messages_server(input, output, session, nl, own(NL_MESSAGES)); sites <- nl_sites_server(input, output, session, nl, own(NL_SITES)); listing <- reactive(subj() == NL_MESSAGES)
 
   # Each builder gives the rows, their columns, a tie breaker, and the line under the table, or `why` when it cannot.
   build_areas <- function(s) {
@@ -229,17 +235,17 @@ nl_explore_server <- function(input, output, session, nl) {
       note = paste("Gauges with a warning threshold. Above the threshold does not mean that a warning is in force.", if (length(lost) > 0L) sprintf("%s last reported more than three hours ago, so %s not here. The level there is unknown, not safe.", nl_cap(paste(nl_word(length(lost)), nl_plural(length(lost), "gauge"))), if (length(lost) == 1L) "it is" else "they are")))
   }
   view <- reactive({ open(); s <- subj(); k <- set(); if (!(k %in% NL_X_SETS[[s]])) k <- NL_X_SETS[[s]][1L]
-    v <- if (s == "Target areas") build_areas(k) else if (s == "Gauges") build_gauges(k) else build_group(k, s); v$subj <- s; v$set <- k
+    v <- if (s == "Target areas") build_areas(k) else if (s == "Gauges") build_gauges(k) else if (s == NL_SITES) sites$build(k) else build_group(k, s); v$subj <- s; v$set <- k
     if (is.null(v$why) && is.null(v$cols)) v$why <- switch(k, History = "The history of alerts and warnings could not be read.", Damage = "The damage figures could not be worked out.", MP = "The MPs could not be read.", "These figures could not be read.")
     if (k == "History" && is.null(v$why)) v$note <- "Alerts and warnings issued in the last twelve months, this one included. Time in force leaves out any with no end recorded. Where one counts in several places, each shows it."
     v })
   now_sort <- reactive({ o <- ord(); v <- view(); if (is.null(o) || o$col > length(v$cols) || (o$col > 0L && is.null(v$cols[[o$col]]$sort))) { j <- v$sort %||% 1L; o <- list(col = j, down = first_way(v, j)) }; o })
-  picked <- reactive({ v <- view(); if (!is.null(v$why)) return(integer()); o <- now_sort(); f <- function(k) input[[k]] %||% ""
+  picked <- reactive({ v <- view(); if (!is.null(v$why)) return(integer()); o <- now_sort(); f <- function(k) input[[k]] %||% ""; if (v$subj == NL_SITES) { i <- nl_x_pick(v$rows, v$cols, sort = o$col, down = o$down, tie = v$tie); return(i[i %in% sites$chosen()]) }
     nl_x_pick(v$rows, v$cols, find(), if (v$subj %in% c("LRFs", "EA areas")) "" else f("nl_x_lrf"), if (v$subj == "Target areas") f("nl_x_kind") else "", if (v$subj == "Gauges") "" else f("nl_x_force"), o$col, o$down, v$tie) })
 
   # One sentence on what the rows in view say, which follows the filters.
   finding <- reactive({
-    v <- view(); if (!is.null(v$why)) return(v$why); r <- v$rows[picked(), , drop = FALSE]; if (nrow(r) == 0L) return("Nothing matches these filters."); had <- if (past()) "had" else "have"
+    if (listing()) return(notes$finding()); v <- view(); if (!is.null(v$why)) return(v$why); if (v$subj == NL_SITES) return(sites$finding()); r <- v$rows[picked(), , drop = FALSE]; if (nrow(r) == 0L) return("Nothing matches these filters."); had <- if (past()) "had" else "have"
     if (v$subj == "Gauges") { if (v$set == "Rain") { if (all(is.na(r$h24))) return("No gauge here has a total to show."); i <- which.max(r$h24); return(sprintf("%s caught the most in 24 hours: %.0f mm.", r$name[i], r$h24[i])) }
       if (v$set == "Value") return(sprintf("%s has the most expected damage behind it, of %s gauges with a link to a target area.", r$name[which.max(v$cols[[1L]]$sort[picked()])], nl_num(nrow(r))))
       a <- sum(r$state == 0L); b <- sum(r$state == 1L); return(sprintf("%s above %s warning threshold%s.", nl_cap(paste(if (a == 0L) "no" else nl_word(a), nl_plural(max(a, 1L), "gauge is", "gauges are"))), if (a > 1L) "their" else "its", if (b == 0L) "" else sprintf(", and %s %s close and rising", nl_word(b), if (b == 1L) "is" else "are"))) }
@@ -254,30 +260,34 @@ nl_explore_server <- function(input, output, session, nl) {
     tags$div(class = "nl-subj", role = "group", `aria-label` = "Explore", lapply(NL_SUBJECTS, function(k) tags$button(type = "button", `data-nl-x` = paste0("subj|", k), `aria-pressed` = if (k == s) "true" else "false", k))),
     tags$label(class = "nl-subjsel", "Explore", tags$select(`data-nl-xs` = "subj", lapply(NL_SUBJECTS, function(k) tags$option(value = k, selected = if (k == s) NA, k))))) })
   output$nl_x_find_say <- renderText(finding())
+  output$nl_x_above <- renderUI(if (subj() == NL_SITES) nl_sites_above())
   output$nl_x_tools <- renderUI({
     s <- subj(); fo <- nl$forum_of(); names <- if (is.null(fo)) character() else sort(unique(unname(fo))); pick <- function(id, label, choices) selectInput(id, label, choices, selectize = FALSE, width = "auto")
-    tags$div(class = "nl-tools", textInput("nl_x_find", "Find", "", width = "auto", placeholder = if (s == "Gauges") "Gauge or river" else if (s == "Target areas") "Name or code" else "Name"), if (!(s %in% c("LRFs", "EA areas"))) pick("nl_x_lrf", "LRF", c(`All of England` = "", stats::setNames(nm = names))),
-      if (s == "Target areas") pick("nl_x_kind", "Kind", c(`Warning and alert` = "", `Warning areas` = "flood_warning", `Alert areas` = "flood_alert")), if (s != "Gauges") pick("nl_x_force", "In force", c(Any = "", `In force` = "yes", `Nothing in force` = "no")), downloadLink("nl_x_csv", "Download CSV", class = "nl-csv"))
+    tags$div(class = "nl-tools", textInput("nl_x_find", "Find", "", width = "auto", placeholder = if (s == "Gauges") "Gauge or river" else if (s == "Target areas") "Name or code" else if (s == NL_MESSAGES) "Target area or wording" else if (s == NL_SITES) "Site" else "Name"), if (!(s %in% c("LRFs", "EA areas"))) pick("nl_x_lrf", "LRF", c(`All of England` = "", stats::setNames(nm = names))),
+      if (s == "Target areas") pick("nl_x_kind", "Kind", c(`Warning and alert` = "", `Warning areas` = "flood_warning", `Alert areas` = "flood_alert")), if (!(s %in% c("Gauges", NL_MESSAGES, NL_SITES))) pick("nl_x_force", "In force", c(Any = "", `In force` = "yes", `Nothing in force` = "no")),
+      if (s == NL_SITES) list(pick("nl_x_show", "Show", NL_S_SHOW), pick("nl_x_type", "Type", c(`Any type` = ""))),
+      if (s == NL_MESSAGES) list(pick("nl_x_level", "Level", c(`Any level` = "", Severe = 1, Warning = 2, Alert = 3, `No longer in force` = 4)), pick("nl_x_change", "Change", c(`Any change` = "", `Level changed` = "level", `Wording only` = "wording")), pick("nl_x_period", "Period", c(`Last 14 days` = 14, `Last 30 days` = 30, `Last 12 months` = 365))), downloadLink("nl_x_csv", "Download CSV", class = "nl-csv"))
   })
   cell <- function(co, i) tags$td(class = if (co$num) "n", `data-l` = co$label, co$cell(i))
   output$nl_x_table <- renderUI({
+    if (listing()) { open(); return(tags$div(class = "nl-m", notes$ui())) }
     v <- view(); s <- v$subj; o <- now_sort(); arrow <- if (o$down) " \u2193" else " \u2191"; now_word <- function(k) if (k == "Now" && past()) "That day" else k
     sets <- tags$div(class = "nl-sets", role = "group", `aria-label` = "Columns", lapply(NL_X_SETS[[s]], function(k) tags$button(type = "button", `data-nl-x` = paste0("set|", k), `aria-pressed` = if (k == v$set) "true" else "false", now_word(k))))
     if (!is.null(v$why)) return(tagList(tags$div(class = "nl-x-bar", sets), tags$p(class = "nl-x-note", v$why)))
-    i <- picked(); n <- length(i); k <- utils::head(i, shown()); on <- isolate(ticks()); r <- v$rows
+    i <- picked(); n <- length(i); k <- utils::head(i, shown()); if (!is.null(v$open)) { q <- match(v$open, v$rows$id); if (q %in% i && !(q %in% k)) k <- c(q, k) }; on <- isolate(ticks()); r <- v$rows
     th <- function(label, j, co = NULL) tags$th(scope = "col", class = if (isTRUE(co$num)) "n", `aria-sort` = if (o$col == j) (if (o$down) "descending" else "ascending"), if (j > 0L && is.null(co$sort)) label else tags$button(type = "button", `data-nl-x` = paste0("sort|", j), label, if (o$col == j) arrow), co$head)
-    tagList(tags$div(class = "nl-x-bar", sets, tags$span(class = "nl-soft", sprintf("%s shown%s. Tick two or three to compare.", nl_num(length(k)), if (n > length(k)) paste(" of", nl_num(n)) else "")),
+    tagList(tags$div(class = "nl-x-bar", sets, tags$span(class = "nl-soft", sprintf("%s shown%s. Tick two or three to compare.", nl_num(length(k)), if (n > length(k)) paste(" of", nl_num(n)) else ""), if (s == NL_SITES && !is.null(sites$cell())) tagList(" ", tags$button(type = "button", class = "nl-link", `data-nl-x` = "cell|", "Show every kind"))),
         tags$label(class = "nl-x-sort", "Sort by", tags$select(`data-nl-xs` = "sort", lapply(c(0L, which(vapply(v$cols, function(co) !is.null(co$sort), logical(1)))), function(j) tags$option(value = j, selected = if (o$col == j) NA, if (j == 0L) "Name" else v$cols[[j]]$label))))),
       if (n == 0L) tags$p(class = "nl-x-note", "Nothing matches these filters.") else tags$div(class = "nl-x-wrap", tags$table(class = "nl-x-main", tags$thead(tags$tr(tags$th(class = "tk", tags$span(class = "nl-sr", "Compare")), th("Name", 0L), lapply(seq_along(v$cols), function(j) th(v$cols[[j]]$label, j, v$cols[[j]])))),
-        tags$tbody(lapply(k, function(q) tags$tr(tags$td(class = "tk", tags$input(type = "checkbox", `data-nl-x` = paste0("tick|", r$id[q]), checked = if (r$id[q] %in% on) NA, `aria-label` = paste("Compare", r$name[q]))), tags$th(scope = "row", if (is.na(r$go[q])) tags$b(r$name[q]) else tags$a(href = "#", `data-nl-go` = r$go[q], r$name[q]), tags$small(r$sub[q])), lapply(v$cols, cell, i = q)))))),
+        tags$tbody(lapply(k, function(q) tagList(tags$tr(tags$td(class = "tk", tags$input(type = "checkbox", `data-nl-x` = paste0("tick|", r$id[q]), checked = if (r$id[q] %in% on) NA, `aria-label` = paste("Compare", r$name[q]))), tags$th(scope = "row", if (s == NL_SITES) tags$button(type = "button", class = "nl-link", `data-nl-x` = paste0("open|", r$id[q]), `aria-expanded` = if (identical(v$open, r$id[q])) "true" else "false", r$name[q]) else if (is.na(r$go[q])) tags$b(r$name[q]) else tags$a(href = "#", `data-nl-go` = r$go[q], r$name[q]), tags$small(r$sub[q])), lapply(v$cols, cell, i = q)), if (s == NL_SITES && identical(v$open, r$id[q])) tags$tr(class = "site", tags$td(colspan = length(v$cols) + 2L, sites$panel(q)))))))),
       if (n > length(k)) tags$button(type = "button", class = "nl-more", `data-nl-x` = "more|", sprintf("Show %d more of %s", min(NL_X_PAGE, n - length(k)), nl_num(n))), tags$p(class = "nl-x-note", v$note))
   })
   output$nl_x_compare <- renderUI({
-    t <- ticks(); if (length(t) == 0L) return(NULL); v <- view(); if (!is.null(v$why)) return(NULL); q <- match(t, v$rows$id); q <- q[!is.na(q)]; if (length(q) == 0L) return(NULL)
+    t <- ticks(); if (length(t) == 0L || listing()) return(NULL); v <- view(); if (!is.null(v$why)) return(NULL); q <- match(t, v$rows$id); q <- q[!is.na(q)]; if (length(q) == 0L) return(NULL)
     tags$section(class = "nl-x-cmp", `aria-label` = "Compare", tags$div(tags$h2(if (length(q) == 1L) sprintf("%s. Tick another to compare.", v$rows$name[q]) else "Compare"), tags$button(type = "button", `data-nl-x` = "clear|", "Clear")),
       if (length(q) > 1L) tags$table(tags$thead(tags$tr(tags$th(tags$span(class = "nl-sr", "Figure")), lapply(q, function(i) tags$th(scope = "col", v$rows$name[i])))), tags$tbody(lapply(Filter(function(co) !is.null(co$sort), v$cols), function(co) tags$tr(tags$th(scope = "row", co$label), lapply(q, function(i) tags$td(co$cell(i))))))))
   })
-  table_csv <- function() { v <- view(); i <- picked(); if (!is.null(v$why)) return(data.frame(Note = v$why)); r <- v$rows; out <- list(Name = r$name[i], Code = r$id[i], Detail = r$sub[i])
+  table_csv <- function() { if (listing()) { d <- notes$csv(); return(as.data.frame(lapply(d, nl_x_plain), check.names = FALSE, stringsAsFactors = FALSE)) }; v <- view(); i <- picked(); if (!is.null(v$why)) return(data.frame(Note = v$why)); r <- v$rows; out <- list(Name = r$name[i], Code = r$id[i], Detail = r$sub[i])
     for (co in v$cols) if (is.data.frame(co$csv)) for (n in names(co$csv)) out[[n]] <- co$csv[[n]][i] else if (!is.null(co$csv)) out[[co$label]] <- unname(co$csv)[i]
     as.data.frame(lapply(out, nl_x_plain), check.names = FALSE, stringsAsFactors = FALSE) }
   output$nl_x_csv <- downloadHandler(filename = function() sprintf("%s_%s_%s.csv", gsub(" ", "_", tolower(subj())), gsub(" ", "_", tolower(set())), format(nl_utc(), "%Y%m%d_%H%M", tz = "UTC")), content = function(file) data.table::fwrite(table_csv(), file, bom = TRUE))

@@ -1941,6 +1941,100 @@ fetch_recent_withdrawals <- function(area_ids, hours = 24L) {
 }
 
 
+# -----------------------------------------------------------------------------
+# Explore: warnings and messages
+#
+# fetch_message_log(): each change the live log (job 11) recorded between two days, without its wording, with the level and change before it for the same area.
+# fetch_message_file(): the messages before the log began (job 25's history file): a time and a level only.
+# fetch_message_span(): when the log starts and the file ends, so the page can say what is not held.
+# fetch_message_text(): the wording of up to 500 messages, each with the wording before it. fetch_message_search(): the messages whose wording holds these words.
+# fetch_forecast_notice(): when a statement first showed Low risk or higher over the area of each alert or warning (job 26).
+# The ids and the words come from the browser. They are cut to a safe set of characters and quoted.
+# -----------------------------------------------------------------------------
+sql_day <- function(d) format(as.Date(d), "%Y-%m-%d")
+
+fetch_message_log <- function(from, to) {
+  db_query(sprintf("
+    SELECT log_id, ea_area_code, description, change_type, severity_level, prev_level, prev_type, event_time FROM (
+      SELECT log_id, flood_area_id AS ea_area_code, description, UPPER(change_type) AS change_type, severity_level,
+             LAG(severity_level) OVER (PARTITION BY flood_area_id ORDER BY ingested_at) AS prev_level,
+             UPPER(LAG(change_type) OVER (PARTITION BY flood_area_id ORDER BY ingested_at)) AS prev_type,
+             CASE WHEN UPPER(change_type) = 'CLOSED' THEN TRY_CAST(ingested_at AS TIMESTAMP)
+                  WHEN UPPER(change_type) = 'MESSAGE_CHANGE' THEN COALESCE(TRY_CAST(time_message_changed AS TIMESTAMP), TRY_CAST(ingested_at AS TIMESTAMP))
+                  ELSE COALESCE(TRY_CAST(time_severity_changed AS TIMESTAMP), TRY_CAST(ingested_at AS TIMESTAMP)) END AS event_time
+      FROM %s
+    ) WHERE event_time >= TIMESTAMP '%s 00:00:00' AND event_time < TIMESTAMP '%s 00:00:00' + INTERVAL 1 DAY
+    ORDER BY event_time DESC
+  ", TBL_FLOOD_WARN_LOG, sql_day(from), sql_day(to)))
+}
+
+fetch_message_file <- function(from, to) {
+  db_query(sprintf("
+    SELECT ea_area_code, event_time, level, prev_level FROM (
+      SELECT ea_area_code, `time` AS event_time, level, LAG(level) OVER (PARTITION BY ea_area_code ORDER BY `time`) AS prev_level FROM %s
+    ) WHERE event_time >= TIMESTAMP '%s 00:00:00' AND event_time < TIMESTAMP '%s 00:00:00' + INTERVAL 1 DAY
+  ", TBL_WARNING_MESSAGES, sql_day(from), sql_day(to)))
+}
+
+fetch_message_span <- function() {
+  db_query(sprintf("SELECT (SELECT MIN(ingested_at) FROM %s) AS log_start, (SELECT MAX(`time`) FROM %s) AS file_end", TBL_FLOOD_WARN_LOG, TBL_WARNING_MESSAGES))
+}
+
+fetch_message_text <- function(ids) {
+  ids <- unique(gsub("[^A-Za-z0-9-]", "", as.character(ids))); ids <- utils::head(ids[nzchar(ids)], 500L)
+  if (length(ids) == 0L) return(data.table(log_id = character(), message = character(), prev_message = character()))
+  q <- paste0("'", ids, "'", collapse = ", ")
+  db_query(sprintf("
+    SELECT log_id, message, prev_message FROM (
+      SELECT log_id, message, LAG(message) OVER (PARTITION BY flood_area_id ORDER BY ingested_at) AS prev_message
+      FROM %s WHERE flood_area_id IN (SELECT flood_area_id FROM %s WHERE log_id IN (%s))
+    ) WHERE log_id IN (%s)
+  ", TBL_FLOOD_WARN_LOG, TBL_FLOOD_WARN_LOG, q, q))
+}
+
+message_words <- function(x) substr(trimws(gsub("\\s+", " ", gsub("[^a-z0-9 ,.'-]", " ", tolower(as.character(x))))), 1L, 80L)
+fetch_message_search <- function(words, from) {
+  w <- message_words(words)
+  if (nchar(w) < 3L) return(data.table(log_id = character()))
+  db_query(sprintf("SELECT log_id FROM %s WHERE ingested_at >= TIMESTAMP '%s 00:00:00' AND LOWER(message) LIKE '%%%s%%'", TBL_FLOOD_WARN_LOG, sql_day(from), gsub("'", "''", w, fixed = TRUE)))
+}
+
+fetch_forecast_notice <- function(from, to) {
+  db_query(sprintf("SELECT episode_id, issue_date, first_cover_ge2 AS first_cover FROM %s WHERE issue_date BETWEEN DATE '%s' AND DATE '%s'", TBL_WARNING_FGS, sql_day(from), sql_day(to)))
+}
+
+# -----------------------------------------------------------------------------
+# Explore: critical sites (job 35; restricted)
+#
+# fetch_critical_sites(): the sites inside these target areas, or inside any when `area_codes` is NULL: a row for each site and each target area it is in, these or not,
+#   with its position and constituency.
+# fetch_sites_no_warning(): the sites in the High or Medium rivers and sea band that lie in no flood warning area, once each, with the alert areas they are in.
+# -----------------------------------------------------------------------------
+fetch_critical_sites <- function(area_codes = NULL) {
+  one <- function(where) db_query(sprintf("
+    SELECT a.area_id, a.kind, a.site_id, a.name, a.site_group, a.site_type, a.band, a.rofrs_rank, a.easting, a.northing, c.constituency_code
+    FROM %s a
+    LEFT JOIN (SELECT site_id, MIN(constituency_code) AS constituency_code FROM %s GROUP BY site_id) c ON c.site_id = a.site_id
+    %s", TBL_AREA_SITES, TBL_CONST_SITES, where))
+  if (is.null(area_codes)) return(one(""))
+  ids <- unique(gsub("[^A-Za-z0-9_.-]", "", as.character(area_codes))); ids <- ids[nzchar(ids)]
+  if (length(ids) == 0L) return(data.table(area_id = character(), kind = character(), site_id = character(), name = character(), site_group = character(), site_type = character(), band = character(),
+                                           rofrs_rank = integer(), easting = numeric(), northing = numeric(), constituency_code = character()))
+  unique(rbindlist(lapply(split(ids, ceiling(seq_along(ids) / 1000)), function(ch) one(sprintf("WHERE a.site_id IN (SELECT site_id FROM %s WHERE area_id IN (%s))", TBL_AREA_SITES, paste0("'", ch, "'", collapse = ",")))), fill = TRUE))
+}
+
+fetch_sites_no_warning <- function() {
+  db_query(sprintf("
+    SELECT c.site_id, MIN(c.name) AS name, MIN(c.site_group) AS site_group, MIN(c.site_type) AS site_type, MIN(c.band) AS band, MAX(c.rofrs_rank) AS rofrs_rank,
+           MIN(c.easting) AS easting, MIN(c.northing) AS northing, MIN(c.constituency_code) AS constituency_code, MIN(a.areas) AS areas
+    FROM %s c
+    LEFT JOIN (SELECT site_id, ARRAY_JOIN(COLLECT_SET(area_id), '|') AS areas, MAX(CASE WHEN kind = 'flood_warning' THEN 1 ELSE 0 END) AS warned FROM %s GROUP BY site_id) a ON a.site_id = c.site_id
+    WHERE c.rofrs_rank >= 3 AND COALESCE(a.warned, 0) = 0
+    GROUP BY c.site_id
+  ", TBL_CONST_SITES, TBL_AREA_SITES))
+}
+
+
 # =============================================================================
 # QUERY CACHE
 #
@@ -2137,6 +2231,14 @@ fetch_area_episodes                <- with_cache(fetch_area_episodes,           
 fetch_area_owners                  <- with_cache(fetch_area_owners,                  "area_owners", ttl = CACHE_TTL_SECONDS)
 fetch_ea_area_episodes             <- with_cache(fetch_ea_area_episodes,             "ea_area_episodes", ttl = min(CACHE_TTL_SECONDS, 300))
 fetch_area_gauges                  <- with_cache(fetch_area_gauges,                  "area_gauges", ttl = min(CACHE_TTL_SECONDS, 60))
+fetch_message_log <- with_cache(fetch_message_log, "message_log", ttl = min(CACHE_TTL_SECONDS, 300))
+fetch_message_file <- with_cache(fetch_message_file, "message_file", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
+fetch_message_span <- with_cache(fetch_message_span, "message_span", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
+fetch_message_text <- with_cache(fetch_message_text, "message_text", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
+fetch_message_search <- with_cache(fetch_message_search, "message_search", ttl = min(CACHE_TTL_SECONDS, 300))
+fetch_forecast_notice <- with_cache(fetch_forecast_notice, "forecast_notice", ttl = min(CACHE_TTL_SECONDS, 300))
+fetch_critical_sites <- with_cache(fetch_critical_sites, "critical_sites", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
+fetch_sites_no_warning <- with_cache(fetch_sites_no_warning, "sites_no_warning", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_level_traces                 <- with_cache(fetch_level_traces,                 "level_traces", ttl = min(CACHE_TTL_SECONDS, 300))
 fetch_gauge_position               <- with_cache(fetch_gauge_position,               "gauge_position", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_rain_hours                   <- with_cache(fetch_rain_hours,                   "rain_hours", ttl = min(CACHE_TTL_SECONDS, 300))

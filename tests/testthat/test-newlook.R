@@ -5,6 +5,8 @@ consts_nl <- load_app_constants()
 for (n in setdiff(ls(consts_nl, all.names = TRUE), ls(globalenv(), all.names = TRUE))) assign(n, get(n, consts_nl), envir = globalenv())
 source(file.path(app_root, "newlook.R"), local = FALSE)
 source(file.path(app_root, "newlook_rapid.R"), local = FALSE)
+source(file.path(app_root, "newlook_messages.R"), local = FALSE)
+source(file.path(app_root, "newlook_sites.R"), local = FALSE)
 source(file.path(app_root, "newlook_explore.R"), local = FALSE)
 
 nl_now <- as.POSIXct("2026-10-15 12:00:00", tz = "UTC")
@@ -104,7 +106,7 @@ nl_env <- local({
   for (n in ls(consts_nl, all.names = TRUE)) assign(n, get(n, consts_nl), envir = env)
   env$DEMO_MODE <- TRUE; env$NEW_LOOK <- TRUE; env$AUTO_REFRESH_SECONDS <- 0; env$CACHE_TTL_SECONDS <- 0
   old <- setwd(app_root); on.exit(setwd(old))
-  for (f in c("theme.R", "guide.R", "newlook.R", "newlook_rapid.R", "newlook_explore.R", "app_server.R")) source(f, local = env)
+  for (f in c("theme.R", "guide.R", "newlook.R", "newlook_rapid.R", "newlook_messages.R", "newlook_sites.R", "newlook_explore.R", "app_server.R")) source(f, local = env)
   env$db_query <- function(sql) stop("blocked")
   env
 })
@@ -349,7 +351,7 @@ nl_x_rows <- function(output) lengths(regmatches(as.character(output$nl_x_table$
 test_that("every subject and set of columns draws, and Explore agrees with what is in force", {
   shiny::testServer(nl_env$server, {
     nl_start(session, NL_EXPLORE); f <- as.data.table(inforce_rv())[severity_level %in% 1:3]; expect_match(output$nl_x_find_say, sprintf("^%d of ", uniqueN(f$flood_area_id))); expect_equal(nl_x_rows(output), NL_X_PAGE); session$setInputs(nl_x = "more|"); expect_equal(nl_x_rows(output), 2L * NL_X_PAGE)
-    for (s in NL_SUBJECTS) { session$setInputs(nl_x = paste0("subj|", s)); for (k in NL_X_SETS[[s]]) { session$setInputs(nl_x = paste0("set|", k)); expect_gt(nl_x_rows(output), 3L); expect_no_match(nl_txt(output$nl_x_table), "could not|Not read|NaN| NA ", info = paste(s, k)); d <- fread(output$nl_x_csv); expect_gte(nrow(d), nl_x_rows(output)); expect_equal(names(d)[1:2], c("Name", "Code")) } }
+    for (s in setdiff(NL_SUBJECTS, NL_MESSAGES)) { session$setInputs(nl_x = paste0("subj|", s)); for (k in NL_X_SETS[[s]]) { session$setInputs(nl_x = paste0("set|", k)); expect_gt(nl_x_rows(output), 3L); expect_no_match(nl_txt(output$nl_x_table), "could not|Not read|NaN| NA ", info = paste(s, k)); d <- fread(output$nl_x_csv); expect_gte(nrow(d), nl_x_rows(output)); expect_equal(names(d)[1:2], c("Name", "Code")) } }
   })
 })
 
@@ -371,4 +373,74 @@ test_that("warnings, history and gauges that cannot be read say so on Explore", 
   })
   w <- e$fetch_warnings_in_force; on.exit(assign("fetch_warnings_in_force", w, envir = e), add = TRUE); e$fetch_warnings_in_force <- function(...) stop("down")
   shiny::testServer(e$server, { nl_start(session, NL_EXPLORE); expect_match(output$nl_x_find_say, "Something may be in force"); expect_match(nl_txt(output$nl_x_table), "Not read"); expect_no_match(nl_txt(output$nl_x_table), "Nothing in force") })
+})
+
+# ---- Explore: warnings and messages
+
+test_that("a message says what changed, an area that left the feed has ended, and the file and the log do not count one message twice", {
+  t <- function(h) as.POSIXct("2026-12-01 00:00:00", tz = "UTC") + h * 3600
+  l <- data.frame(log_id = letters[1:7], ea_area_code = c("A", "A", "A", "A", "A", "B", "B"), description = "x", change_type = c("NEW", "MESSAGE_CHANGE", "SEVERITY_CHANGE", "SEVERITY_CHANGE", "CLOSED", "NEW", "CLOSED"), severity_level = c(3L, 3L, 1L, 4L, 4L, 2L, 2L), prev_level = c(NA, 3L, 3L, 1L, 4L, 3L, 2L), prev_type = c(NA, "NEW", "MESSAGE_CHANGE", "SEVERITY_CHANGE", "SEVERITY_CHANGE", "CLOSED", "NEW"), event_time = t(c(1:5, 1, 6)))
+  f <- data.frame(ea_area_code = c("A", "A", "C", "C", "C", "C"), event_time = t(c(1, 9, -3, -2, -1, -4)), level = c("flood_alert", "flood_alert", "flood_warning", "flood_alert", "off", "flood_warning"), prev_level = c(NA, "flood_alert", "flood_warning", "flood_warning", "flood_alert", NA))
+  x <- nl_m_rows(l, f, t(2)); expect_equal(nrow(x), 10L); expect_false(is.unsorted(rev(as.numeric(x$at)))); g <- x[order(x$at), ]
+  expect_equal(g$change[g$code == "A"], c("Issued", "Wording updated", "Raised to severe", "Ended")); expect_equal(g$change[g$code == "B"], c("Issued", "Ended")); expect_equal(g$level[g$code == "B"], c(2L, 4L)); expect_equal(g$change[g$code == "C"], c("Issued", "Wording updated", "Lowered to alert", "Ended")); expect_false(any(g$worded[g$code == "C"]))
+  expect_equal(nrow(nl_m_rows(NULL, NULL)), 0L); expect_equal(nrow(nl_m_rows(NULL, f)), 6L); expect_equal(nrow(nl_m_rows(l[0, ], f[0, ], NA)), 0L)
+})
+
+test_that("only new sentences are marked, and nothing is with no message before", {
+  s <- nl_m_sentences("Flooding is possible. Be prepared.\n\nLevels will peak tonight.", "Flooding is  possible.  Be prepared."); expect_equal(s$new, c(FALSE, FALSE, TRUE)); expect_equal(s$para, c(1L, 1L, 2L))
+  expect_false(any(nl_m_sentences("One. Two.")$new)); expect_equal(nrow(nl_m_sentences(NA)), 0L); expect_equal(nrow(nl_m_sentences("", "Old.")), 0L)
+})
+
+test_that("notice, periods and steps are worked out, and what is not known is not on the day", {
+  expect_equal(nl_m_notice(as.Date("2026-12-10"), as.Date(c("2026-12-07", "2026-12-09", "2026-12-10", NA, NA, "2026-12-11")), c(TRUE, TRUE, TRUE, TRUE, FALSE, TRUE)), c("3 days before", "1 day before", "On the day", "Not forecast there", "Not worked out", "After it was issued"))
+  expect_equal(length(nl_m_bins("2026-12-23", 14L)), 14L); expect_equal(nl_m_from("2026-12-23", 14L), as.Date("2026-12-10")); expect_equal(nl_m_from("2026-12-23", 365L), as.Date("2026-01-01")); expect_equal(nl_m_bins("2026-12-23", 365L)[12L], "2026-12")
+  x <- data.frame(at = as.POSIXct(c(100, 200, 300), origin = "1970-01-01", tz = "UTC"), level = c(1L, 2L, 4L), before = c(2L, 1L, 2L)); s <- nl_m_steps(x, 0, 400); expect_equal(s$level, c(2L, 1L, 2L)); expect_equal(s$to, c(100, 200, 300))
+  expect_equal(nl_m_steps(x[0, ], 0, 400, 3L)$level, 3L); expect_equal(nrow(nl_m_steps(x[0, ], 0, 400, NA)), 0L); expect_equal(nrow(nl_m_steps(x[0, ], 0, 400, 4L)), 0L)
+})
+
+nl_m_count <- function(output) lengths(regmatches(as.character(output$nl_x_table$html), gregexpr("<details", as.character(output$nl_x_table$html))))
+test_that("messages list, filter, search their wording and open one target area, and the download agrees", {
+  shiny::testServer(nl_env$server, {
+    nl_start(session, NL_EXPLORE); session$setInputs(nl_x = paste0("subj|", NL_MESSAGES)); d <- fread(output$nl_x_csv); expect_equal(nl_m_count(output), min(NL_X_PAGE, nrow(d))); expect_match(output$nl_x_find_say, sprintf("^%d messages in the last 14 days, for %d target areas", nrow(d), uniqueN(d$Code))); expect_null(output$nl_x_compare)
+    session$setInputs(nl_x_level = "3"); expect_true(all(fread(output$nl_x_csv)$Level == "Alert")); session$setInputs(nl_x_level = "", nl_x_change = "wording"); w <- fread(output$nl_x_csv); expect_true(all(w$Change == "Wording updated")); expect_match(output$nl_x_table$html, "<mark>"); session$setInputs(nl_x_change = "")
+    session$setInputs(nl_x_find = "peak this evening"); session$elapse(400); p <- fread(output$nl_x_csv); expect_gt(nrow(p), 0L); expect_true(all(grepl("peak this evening", p$Wording))); session$setInputs(nl_x_find = ""); session$elapse(400)
+    k <- substr(d$`Time, UTC`[1L], 1L, 10L); session$setInputs(nl_x = paste0("day|", k)); expect_equal(nrow(fread(output$nl_x_csv)), sum(substr(d$`Time, UTC`, 1L, 10L) == k)); session$setInputs(nl_x = "day|")
+    session$setInputs(nl_x = paste0("one|", d$Code[1L])); expect_true(all(fread(output$nl_x_csv)$Code == d$Code[1L])); expect_match(output$nl_x_table$html, "nl-m-step"); session$setInputs(nl_x = "one|"); expect_equal(nrow(fread(output$nl_x_csv)), nrow(d))
+    session$setInputs(nl_x_period = "365"); y <- fread(output$nl_x_csv); expect_true("Not held" %in% y$Wording); expect_match(nl_txt(output$nl_x_table), "when the live record began")
+    session$setInputs(nl_x = "set|Each time issued"); e <- fread(output$nl_x_csv); expect_equal(nl_x_rows(output), 0L); expect_match(output$nl_x_find_say, sprintf("^%d alerts and warnings issued", nrow(e))); expect_true(all(c("Forecast notice", "Ended, UTC") %in% names(e)))
+  })
+})
+
+test_that("messages that cannot be read are never none", {
+  e <- nl_env; n <- c("fetch_message_log", "fetch_message_text", "fetch_message_search", "fetch_forecast_notice", "fetch_message_file", "fetch_issued_between"); keep <- mget(n, envir = e); on.exit(for (k in n) assign(k, keep[[k]], envir = e)); down <- function(...) stop("down")
+  for (k in n[2:4]) assign(k, down, envir = e)
+  shiny::testServer(e$server, { nl_start(session, NL_EXPLORE); session$setInputs(nl_x = paste0("subj|", NL_MESSAGES)); expect_match(nl_txt(output$nl_x_table), "The wording could not be read"); session$setInputs(nl_x_find = "peak"); session$elapse(400); expect_match(nl_txt(output$nl_x_table), "search of names only|Nothing matches"); session$setInputs(nl_x_find = ""); session$elapse(400); session$setInputs(nl_x = "set|Each time issued", nl_x_period = "365"); expect_match(nl_txt(output$nl_x_table), "Not worked out"); expect_no_match(nl_txt(output$nl_x_table), "Not forecast there"); expect_match(output$nl_x_find_say, "is not worked out") })
+  assign(n[1L], down, envir = e); shiny::testServer(e$server, { nl_start(session, NL_EXPLORE); session$setInputs(nl_x = paste0("subj|", NL_MESSAGES)); expect_match(output$nl_x_find_say, "could not be read. Some may have been sent"); session$setInputs(nl_x_period = "365"); expect_match(output$nl_x_find_say, "recent messages are missing") })
+  for (k in n) assign(k, down, envir = e); shiny::testServer(e$server, { nl_start(session, NL_EXPLORE); session$setInputs(nl_x = paste0("subj|", NL_MESSAGES)); for (k in NL_M_SETS) { session$setInputs(nl_x = paste0("set|", k)); expect_match(output$nl_x_find_say, "could not be read. Some may have been"); expect_match(names(fread(output$nl_x_csv, sep = "\n")), "Note") } })
+})
+
+# ---- Explore: critical sites
+
+test_that("a site counts once at its highest level, in every target area it lies in", {
+  r <- data.table(area_id = c("a", "b", "a", "c"), kind = c("flood_alert", "flood_warning", "flood_alert", "flood_alert"), site_id = c("1", "1", "2", "3"), name = "n", site_group = c("health", "health", "education", "health"), site_type = c("gp surgery", "gp surgery", "Primary school", NA), band = "High", rofrs_rank = 4L, easting = 1, northing = 1, constituency_code = "E1")
+  k <- matrix(c(1L, NA, 2L, rep(NA, 3), rep(0L, 9)), 3L, dimnames = list(c("a", "b", "c"), NULL)); x <- nl_s_rows(r, c(a = 3L, b = 2L, c = 4L), k); expect_equal(x$rows$level, c(2L, 3L, 4L)); expect_equal(x$rows$top, c("b", "a", "c")); expect_equal(x$rows$warn, c(TRUE, FALSE, FALSE)); expect_equal(x$areas[[1L]], c("b", "a")); expect_equal(x$ranks[, 1L], c(1L, 1L, 2L)); expect_equal(x$rows$type, c("GP surgery", "Primary school", "Site"))
+  f <- nl_s_forecast(x$ranks); expect_equal(f, c(FALSE, FALSE, TRUE)); g <- nl_s_grid(x$rows$group, x$rows$level, f); expect_equal(sum(g), 3L); expect_equal(unname(g["health", ]), c(0L, 1L, 0L, 1L), ignore_attr = TRUE)
+  y <- nl_s_rows(r, c(a = NA_integer_, b = NA_integer_, c = NA_integer_), k); expect_true(all(is.na(y$rows$level))); expect_equal(nrow(nl_s_rows(r[0], integer(), k)$rows), 0L); expect_true(is.na(nl_s_forecast(matrix(NA_integer_, 1L, 5L))))
+})
+
+test_that("the grid, the finding, the table and the map agree on Critical sites", {
+  shiny::testServer(nl_env$server, {
+    nl_start(session, NL_EXPLORE); session$setInputs(nl_x = paste0("subj|", NL_SITES)); num <- function() { h <- as.character(output$nl_s_grid$html); as.integer(gsub("[^0-9]", "", sub("^.*: ", "", regmatches(h, gregexpr('aria-label="[^"]*"', h))[[1L]]))) }
+    d <- fread(output$nl_x_csv); expect_equal(sum(num()), nrow(d)); expect_equal(anyDuplicated(d$Code), 0L); expect_match(output$nl_x_find_say, sprintf("^%d critical sites? ", sum(d$`In force` != "Nothing in force"))); expect_match(output$nl_s_map, "addMarkers"); expect_match(output$nl_s_map, "addPolygons")
+    session$setInputs(nl_x = "cell|health|3"); h <- fread(output$nl_x_csv); expect_equal(nrow(h), num()[3L]); expect_true(all(h$`In force` == "Alert")); session$setInputs(nl_x = "cell|")
+    session$setInputs(nl_x = paste0("open|", d$Code[1L])); expect_match(nl_txt(output$nl_x_table), "The site Type"); expect_match(output$nl_s_one, "addPolygons"); session$setInputs(nl_s_map_marker_click = list(id = d$Code[nrow(d)])); expect_match(sub("^.*<tr class=\"site\">", "", gsub("\n", " ", output$nl_x_table$html)), "nl-s-open"); expect_match(output$nl_x_table$html, paste0("open|", d$Code[nrow(d)]), fixed = TRUE)      # a site chosen on the map shows however far down the table it is
+    session$setInputs(nl_x_type = "Hospital"); expect_equal(unique(fread(output$nl_x_csv)$Type), "Hospital"); session$setInputs(nl_x_type = "", nl_x_show = "now"); expect_true(all(fread(output$nl_x_csv)$`In force` != "Nothing in force"))
+    session$setInputs(nl_x_show = "gap"); expect_match(output$nl_x_find_say, "in no flood warning area"); session$setInputs(nl_x = "set|Long-term risk"); g <- fread(output$nl_x_csv); expect_true(all(g$`In a flood warning area` == "No" & g$`Rivers and the sea` %in% c("High", "Medium"))); expect_equal(sum(num()), nrow(g)); expect_null(output$nl_s_gap)
+  })
+})
+
+test_that("critical sites with a feed down say so", {
+  e <- nl_env; n <- c("fetch_critical_sites", "fetch_sites_no_warning", "fetch_warnings_in_force", "fetch_lrf_shapes", "fetch_ctyua_shapes"); keep <- mget(n, envir = e); on.exit(for (k in n) assign(k, keep[[k]], envir = e)); down <- function(...) stop("down")
+  for (k in n[3:5]) assign(k, down, envir = e); shiny::testServer(e$server, { nl_start(session, NL_EXPLORE); session$setInputs(nl_x = paste0("subj|", NL_SITES)); expect_match(output$nl_x_find_say, "Something may be in force"); expect_match(nl_txt(output$nl_s_grid), "Not read"); expect_no_match(nl_txt(output$nl_x_table), "Nothing in force"); session$setInputs(nl_x = "set|Who to tell"); expect_match(nl_txt(output$nl_x_table), "Not known"); session$setInputs(nl_x_show = "now"); expect_match(output$nl_x_find_say, "Something may be in force") })
+  for (k in n) assign(k, down, envir = e); assign(n[3L], keep[[n[3L]]], envir = e); shiny::testServer(e$server, { nl_start(session, NL_EXPLORE); session$setInputs(nl_x = paste0("subj|", NL_SITES)); expect_match(output$nl_x_find_say, "critical sites could not be read"); expect_match(nl_txt(output$nl_s_gap), "could not be read"); session$setInputs(nl_x_show = "gap"); expect_match(output$nl_x_find_say, "could not be read") })
 })

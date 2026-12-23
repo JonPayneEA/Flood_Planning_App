@@ -1,6 +1,6 @@
 # =============================================================================
 # newlook.R -- the draft of the new look: Now, Local, Rivers and rain, and a page for each target area.
-# Rapid guidance is in newlook_rapid.R and Explore in newlook_explore.R.
+# Rapid guidance is in newlook_rapid.R, and Explore in newlook_explore.R, newlook_messages.R and newlook_sites.R.
 #
 # Off unless FGS_NEW_LOOK=1. When it is on the app opens on Now, and the pages people have today stay behind "Record", unchanged. Nothing here
 # writes, and nothing here has a query of its own: every figure comes from the fetch functions in data.R.
@@ -465,11 +465,11 @@ new_look_js <- function() sub("__TABS__", jsonlite::toJSON(c(NL_TABS, NL_AREA)),
   function active() { var a = document.querySelector('#main_tabs li.active a, #main_tabs a.active'); return a ? a.getAttribute('data-value') : 'Now'; }
   document.addEventListener('DOMContentLoaded', function () {
     show(active());
-    jQuery(document).on('shiny:connected', function () { Shiny.addCustomMessageHandler('nl_ticks', function (ids) { document.querySelectorAll('.nl-x-main .tk input').forEach(function (b) { b.checked = [].concat(ids).indexOf(b.getAttribute('data-nl-x').slice(5)) > -1; }); }); });
+    jQuery(document).on('shiny:connected', function () { Shiny.addCustomMessageHandler('nl_ticks', function (ids) { document.querySelectorAll('.nl-x-main .tk input').forEach(function (b) { b.checked = [].concat(ids).indexOf(b.getAttribute('data-nl-x').slice(5)) > -1; }); }); Shiny.addCustomMessageHandler('nl_show', function (id) { setTimeout(function () { var e = document.getElementById(id); if (e) e.scrollIntoView({block: 'center'}); }, 500); }); });
     // A button in the Explore table is drawn again after it is pressed: the keyboard goes back to it.
     var held = null;
-    document.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('#nl_x_top button, #nl_x_table button'); held = b ? b.getAttribute('data-nl-x') : null; });
-    jQuery(document).on('shiny:value', '#nl_x_table, #nl_x_top', function (e) { if (!held) return; var box = e.target; setTimeout(function () { if (document.activeElement && document.activeElement !== document.body) return; box.querySelectorAll('[data-nl-x]').forEach(function (b) { if (b.getAttribute('data-nl-x') === held) b.focus({preventScroll: true}); }); }, 0); });
+    document.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('#nl_x_top button, #nl_x_above button, #nl_x_table button'); held = b ? b.getAttribute('data-nl-x') : null; });
+    jQuery(document).on('shiny:value', '#nl_x_table, #nl_x_top, #nl_s_grid', function (e) { if (!held) return; var box = e.target; setTimeout(function () { if (document.activeElement && document.activeElement !== document.body) return; box.querySelectorAll('[data-nl-x]').forEach(function (b) { if (b.getAttribute('data-nl-x') === held) b.focus({preventScroll: true}); }); }, 0); });
     document.addEventListener('change', function (e) { var k = e.target.getAttribute && e.target.getAttribute('data-nl-xs'); if (k) Shiny.setInputValue('nl_x', k + '|' + e.target.value, {priority: 'event'}); });
     jQuery(document).on('shown.bs.tab', '#main_tabs a', function (e) { show(jQuery(e.target).attr('data-value')); });
   });

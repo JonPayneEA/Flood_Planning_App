@@ -250,3 +250,14 @@ test_that("the squares of a target area are read whole or not at all", {
   n <- 10; expect_equal(nrow(d$fetch_box_squares(1000, 2000, 3000, 4001)), 1L); expect_match(seen[length(seen)], "easting BETWEEN 900 AND 3000 AND northing BETWEEN 1900 AND 4001"); expect_no_match(seen[length(seen)], "LIMIT")
   d$fetch_area_neighbourhoods("A1'; DROP TABLE x"); expect_match(seen[length(seen)], "area_id = 'A1DROPTABLEx'", fixed = TRUE)
 })
+
+test_that("the message and critical site queries clean what the browser sends", {
+  d <- load_data_layer()
+  d$fetch_message_text(c("a1-b2", "x'); DROP TABLE t; --")); q <- d$captured[length(d$captured)]; expect_match(q, "'a1-b2'", fixed = TRUE); expect_false(grepl(";|DROP TABLE", q))
+  d$fetch_message_search("o'neill%_; DROP", as.Date("2026-12-01")); q <- d$captured[length(d$captured)]; expect_match(q, "LIKE '%o''neill drop%'", fixed = TRUE); expect_false(grepl(";", q, fixed = TRUE)); expect_equal(nrow(d$fetch_message_search("a%", Sys.Date())), 0L)
+  d$fetch_message_log("2026-12-01", "2026-12-14"); q <- d$captured[length(d$captured)]; expect_match(q, "cat.sch.flood_warnings_log", fixed = TRUE); expect_match(q, "TIMESTAMP '2026-12-14 00:00:00' + INTERVAL 1 DAY", fixed = TRUE); expect_error(d$fetch_message_log("x' OR 1=1", "2026-12-14"))
+  d$fetch_message_file("2026-12-01", "2026-12-14"); expect_match(d$captured[length(d$captured)], "ea_warning_messages_history", fixed = TRUE)
+  n <- length(d$captured); expect_equal(nrow(d$fetch_critical_sites(character())), 0L); expect_length(d$captured, n)
+  d$fetch_critical_sites(paste0("A", 1:1500)); expect_length(d$captured, n + 2L); expect_match(d$captured[n + 1L], "a.site_id IN (SELECT site_id FROM", fixed = TRUE)
+  d$fetch_sites_no_warning(); expect_match(d$captured[length(d$captured)], "COALESCE(a.warned, 0) = 0", fixed = TRUE)
+})

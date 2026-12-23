@@ -48,12 +48,12 @@ GUIDE_TABLES <- data.frame(
             "ea_area_constituency_lookup", "mp_contact_details",
             "fgs_constituency_changes", "fgs_changes_log", "constituency_flood_situation", "mp_briefing_drafts",
             "fgs_constituency_exposure", "pipeline_health", "ea_warning_episodes",
-            "ea_rt_measure_register", "ea_rt_readings_all", "ea_rt_readings_bronze", "ea_warning_fgs_coverage", "ea_rt_measures_mapped", "ea_rt_latest", "flood_warnings_current", "ea_fw_threshold_gauge_links", "ea_area_exposure", "ea_area_overlaps", "ea_area_coverage", "constituency_flood_exposure", "exposure_grid_100m", "ea_area_sites", "ea_area_geographies", "constituency_sites", "rfg_updates", "rfg_polygons", "rfg_polygon_exposure", "rfg_polygon_constituencies", "rfg_polygon_areas", "rfg_polygon_sites", "economics_assumptions", "rfg_checks", "ea_area_nafra_bands", "data_sources", "ea_named_events", "job_runs", "lrf_boundaries", "ea_area_lrf_lookup", "ctyua_boundaries", "ea_area_ctyua_lookup", "ea_rain_reference", "ea_area_neighbourhoods"),
-  notebook = c("01", "01", "07", "07", "03", "03", "05", "06", "04", "18", "18", "19", "20", "21", "22", "25", "09", "23", "10", "26", "16", "23", "11", "28", "35", "35", "35", "35", "34", "35", "35", "35", "36", "36", "37", "37", "37", "37", "38", "36", "39", "30, 39", "40", "30", "41", "41", "42", "42", "44", "35"),
+            "ea_rt_measure_register", "ea_rt_readings_all", "ea_rt_readings_bronze", "ea_warning_fgs_coverage", "ea_rt_measures_mapped", "ea_rt_latest", "flood_warnings_current", "ea_fw_threshold_gauge_links", "ea_area_exposure", "ea_area_overlaps", "ea_area_coverage", "constituency_flood_exposure", "exposure_grid_100m", "ea_area_sites", "ea_area_geographies", "constituency_sites", "rfg_updates", "rfg_polygons", "rfg_polygon_exposure", "rfg_polygon_constituencies", "rfg_polygon_areas", "rfg_polygon_sites", "economics_assumptions", "rfg_checks", "ea_area_nafra_bands", "data_sources", "ea_named_events", "job_runs", "lrf_boundaries", "ea_area_lrf_lookup", "ctyua_boundaries", "ea_area_ctyua_lookup", "ea_rain_reference", "ea_area_neighbourhoods", "flood_warnings_log", "ea_warning_messages_history"),
+  notebook = c("01", "01", "07", "07", "03", "03", "05", "06", "04", "18", "18", "19", "20", "21", "22", "25", "09", "23", "10", "26", "16", "23", "11", "28", "35", "35", "35", "35", "34", "35", "35", "35", "36", "36", "37", "37", "37", "37", "38", "36", "39", "30, 39", "40", "30", "41", "41", "42", "42", "44", "35", "11", "25"),
   refresh = c("Each FGS issue or amendment", "Each FGS issue or amendment", "Each FGS issue", "Each FGS issue",
               "Weekly", "Weekly", "Quarterly, or after an election", "Weekly and quarterly", "Weekly",
               "Every poll", "Every poll", "Every poll", "Every poll", "Daily", "Every poll", "Every poll",
-              "Weekly", "Every 15 minutes", "Daily", "Daily", "When the mapping file changes", "Every 15 minutes", "Every poll", "Manual, when the mapping or thresholds change", "Manual, when the hazard maps or address points change", "Manual, with the table above", "Manual, with the table above", "Manual, with the table above", "Manual, after notebooks 30 to 33", "Manual, with the table above", "Manual, with the table above", "Manual, with the table above", "Every poll, all day", "Every poll, all day", "When an update is stored", "When an update is stored", "When an update is stored", "When an update is stored", "By hand; job 38 only adds missing rows", "Every poll, all day", "Weekly, when the flood areas change", "When each job finishes", "Weekly", "Each run", "Yearly, and when the areas change", "When the areas or the forums change", "Yearly", "When the areas or the authorities change", "After each HadUK-Grid release", "Yearly, and when the areas change"),
+              "Weekly", "Every 15 minutes", "Daily", "Daily", "When the mapping file changes", "Every 15 minutes", "Every poll", "Manual, when the mapping or thresholds change", "Manual, when the hazard maps or address points change", "Manual, with the table above", "Manual, with the table above", "Manual, with the table above", "Manual, after notebooks 30 to 33", "Manual, with the table above", "Manual, with the table above", "Manual, with the table above", "Every poll, all day", "Every poll, all day", "When an update is stored", "When an update is stored", "When an update is stored", "When an update is stored", "By hand; job 38 only adds missing rows", "Every poll, all day", "Weekly, when the flood areas change", "When each job finishes", "Weekly", "Each run", "Yearly, and when the areas change", "When the areas or the forums change", "Yearly", "When the areas or the authorities change", "After each HadUK-Grid release", "Yearly, and when the areas change", "Every poll", "Once"),
   holds = c("One row per statement: the headline and the forecast text.",
             "One row per risk polygon, flood source and day, with impact, likelihood and risk level.",
             "Each FGS shape that overlaps an EA flood warning or alert area.",
@@ -95,7 +95,9 @@ GUIDE_TABLES <- data.frame(
             "The probability of each flood band and the damage per household per flood event, each low, central and high, behind the indicative expected annual damage. The damage figures are set by hand.",
             "One row, overwritten every run: when the polling job last checked the rapid flood guidance feed and how the run ended. It shows a quiet feed from a stopped poll.",
             "The NaFRA2 rivers and sea band polygons clipped to each flood warning and alert area, one row per area and band, as GeoJSON. Rivers and sea only. An area with no row has no band inside it. Open data: no addresses.", "What each build of the data came from and when it finished: one row per source (the EA flood areas, MPs, constituency boundaries, the NaFRA2 grid and bands, the named storms), with the snapshot it was built from and how often it should refresh. It feeds the data as of line on each view and the Data health page. Open data.", "The Met Office named storms and their impact windows, one row per storm, read from the Met Office storm centre pages. It feeds the named storm picker on the Previous forecast statements page. Open data.", "One row per run of the long jobs (30, 33, 34, 35, 39): when it started, whether it finished and how it ended. A run that stops without ending stays running. It feeds the Job runs part of the Data health page. Open data.", "Local Resilience Forum boundaries for England (ONS, December 2024), one row per forum with its geometry. Open data.", "Each flood warning and flood alert area with the Local Resilience Forums it overlaps and the share of the area in each. Open data.", "County and unitary authority boundaries for England (ONS, December 2024), one row per authority with its geometry. Open data.", "Each flood warning and flood alert area with the county and unitary authorities it overlaps and the share of the area in each. Open data.", "For each rain gauge, period (a month, 3 months, 6 months or the water year) and day of the period: the HadUK-Grid running rainfall total at the gauge's 1 km cell, as the mean (1991 to 2020), the 5, 10, 90 and 95 percent lines, the lowest and highest, and how many complete years stand behind them. Open data.",
-            "Each warning or alert area split by neighbourhood (LSOA), with the people in each and its 2025 deprivation score, rank and decile. Restricted schema; read for the area being viewed."),
+            "Each warning or alert area split by neighbourhood (LSOA), with the people in each and its 2025 deprivation score, rank and decile. Restricted schema; read for the area being viewed.",
+            "One row each time an alert or warning was issued, changed level, changed its wording or left the live feed, with the wording.",
+            "Every message before the live log began. The app reads the time and the level. A closed record, which does not change."),
   stringsAsFactors = FALSE
 )
 
@@ -993,6 +995,21 @@ guide_products <- function(s) {
         "A site is counted once, at its highest level, even when it lies in several target areas.",
         "A site inside a target area is not necessarily inside the flooded part of it. The rivers and sea band says how exposed the site itself is.",
         "The sites and their positions come from job 35 (ea_area_sites), which needs the critical sites table. Until it exists the page says so."
+      )
+    ),
+    list(
+      id = "messages", title = "Warnings and messages", where = "Explore",
+      answers = "Which alerts and warnings were issued, when did each change, and what did each message say?",
+      tables = c("flood_warnings_log", "ea_warning_messages_history", "ea_warning_episodes", "ea_warning_fgs_coverage"),
+      steps = c(
+        "This page is in the draft of the new look only. Every message lists each time an alert or warning was issued, changed level, changed its wording or ended, by day. Open one to read it.",
+        "Search by target area or by wording, and select a column of the chart to see only that day or month. All its messages follows one target area through the period.",
+        "Each time issued has a row for each alert or warning from start to end, with how long before it the flood guidance statement first showed Low risk or higher there."
+      ),
+      read = c("Words marked in a message are new since the message before it for the same target area."),
+      limits = c(
+        "The wording is held only from when the live record began. Before that there is a time and a level.",
+        "A change between two polls of the live feed is not seen, so two quick changes can appear as one."
       )
     )
   ))

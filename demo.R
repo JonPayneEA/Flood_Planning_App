@@ -1506,7 +1506,7 @@ fetch_sites_in_areas <- function(area_codes) {
   types <- c(Hospital = "health", `Care home` = "health", School = "education", Electricity = "utilities", `Fire and rescue` = "emergency", `GP surgery` = "health")
   rows <- lapply(k, function(i) {
     set.seed(9100 + i); n <- 3L + i %% 4L
-    ctr <- sf::st_coordinates(sf::st_centroid(a$geom_m[i])); ty <- sample(names(types), n, TRUE); rk <- sample(0:4, n, TRUE, prob = c(.15, .15, .2, .25, .25))
+    ctr <- sf::st_coordinates(sf::st_transform(sf::st_centroid(a$geom_m[i]), 27700)); ty <- sample(names(types), n, TRUE); rk <- sample(0:4, n, TRUE, prob = c(.15, .15, .2, .25, .25))
     data.table(area_id = a$table$ea_area_code[i], site_id = sprintf("demo:%s:%d", a$table$ea_area_code[i], seq_len(n)), name = sprintf("Demo %s %d", tolower(ty), seq_len(n)),
                site_group = unname(types[ty]), site_type = ty, band = c("None", "Very Low", "Low", "Medium", "High")[rk + 1L], rofrs_rank = as.integer(rk),
                easting = ctr[1, 1] + runif(n, -6000, 6000), northing = ctr[1, 2] + runif(n, -6000, 6000))
@@ -1559,3 +1559,36 @@ fetch_site_areas <- function(site_ids) {
   rbindlist(rows, use.names = TRUE, fill = TRUE)
 }
 fetch_recent_withdrawals <- function(area_ids, hours = 24L) data.table(ea_area_code = character(), ended_at = character())
+
+# ---- Explore: messages and critical sites ------------------------------------------------------------------------------------------------
+# Invented messages: what is in force now, issued when the live feed says it was, and the ended episodes of the past year. The live log "began" 200 days ago.
+demo_messages <- function() demo_memo(paste0("messages_", demo_current()$scenario), {
+  f <- fetch_warnings_in_force(); a <- demo_ea_areas()$table; now <- Sys.time(); start <- now - 200 * 86400
+  say <- function(name, level) ifelse(level == 4L, "Flooding is no longer expected. River levels are falling.", ifelse(level == 3L, sprintf("Flooding is possible for %s. Be prepared.", name), ifelse(level == 2L, sprintf("Flooding is expected at %s. Act now.", name), "There is a danger to life. Be ready to leave your home.")))
+  more <- "River levels are expected to peak this evening and stay high until tomorrow."
+  row <- function(code, time, type, level, extra = "") data.table(ea_area_code = code, event_time = time, change_type = type, severity_level = as.integer(level), message = trimws(paste(say(a$ea_area_name[match(code, a$ea_area_code)], level), extra)))
+  e <- rbindlist(lapply(setdiff(a$ea_area_code, f$flood_area_id), fetch_area_episodes), fill = TRUE); e <- e[!is.na(end_time) & start_time > now - 380 * 86400]; base <- ifelse(e$ea_area_type == "flood_alert", 3L, 2L); mid <- function(k) e$start_time + k * (e$end_time - e$start_time); s <- which(e$had_severe)
+  fb <- ifelse(f$severity_level == 1L, 2L, f$severity_level); fs <- which(f$severity_level == 1L)
+  x <- rbind(row(e$ea_area_code, e$start_time, "NEW", base), row(e$ea_area_code, mid(.3), "MESSAGE_CHANGE", base, more), if (length(s) > 0L) row(e$ea_area_code[s], mid(.6)[s], "SEVERITY_CHANGE", 1L), row(e$ea_area_code, e$end_time, "SEVERITY_CHANGE", 4L),
+             if (nrow(f) > 0L) rbind(row(f$flood_area_id, f$time_raised, "NEW", fb), row(f$flood_area_id, pmin(f$time_raised + 2400, now - 60), "MESSAGE_CHANGE", fb, more), if (length(fs) > 0L) row(f$flood_area_id[fs], pmin(f$time_raised[fs] + 5400, now - 30), "SEVERITY_CHANGE", 1L)))
+  x <- x[order(ea_area_code, event_time)]; x[, `:=`(log_id = sprintf("demo-%05d", .I), prev_level = shift(severity_level), description = demo_ea_areas()$table$ea_area_name[match(ea_area_code[1L], demo_ea_areas()$table$ea_area_code)], prev_type = shift(change_type), prev_message = shift(message)), by = ea_area_code]; x[, log_id := sprintf("demo-%05d", seq_len(.N))]
+  list(x = x, start = start)
+})
+demo_between <- function(x, from, to) x[event_time >= as.POSIXct(format(as.Date(from)), tz = "UTC") & event_time < as.POSIXct(format(as.Date(to) + 1L), tz = "UTC")]
+fetch_message_log <- function(from, to) { m <- demo_messages(); demo_between(m$x[event_time >= m$start], from, to)[order(-as.numeric(event_time)), .(log_id, ea_area_code, description, change_type, severity_level, prev_level, prev_type, event_time)] }
+fetch_message_file <- function(from, to) { m <- demo_messages(); w <- c("severe_flood_warning", "flood_warning", "flood_alert", "off"); demo_between(m$x[event_time < m$start], from, to)[, .(ea_area_code, event_time, level = w[severity_level], prev_level = w[prev_level])] }
+fetch_message_span <- function() { m <- demo_messages(); data.table(log_start = m$start, file_end = m$start) }
+fetch_message_text <- function(ids) demo_messages()$x[log_id %in% ids, .(log_id, message, prev_message)]
+fetch_message_search <- function(words, from) demo_messages()$x[grepl(message_words(words), tolower(message), fixed = TRUE), .(log_id)]
+fetch_forecast_notice <- function(from, to) { e <- fetch_issued_between(as.POSIXct(format(as.Date(from)), tz = "UTC"), as.POSIXct(format(as.Date(to) + 1L), tz = "UTC")); set.seed(12); d <- as.Date(e$start_time); k <- seq_len(nrow(e)) %% 9L > 0L; lead <- sample(c(NA, 0:3), nrow(e), TRUE, prob = c(.15, .2, .35, .2, .1)); data.table(episode_id = e$episode_id, issue_date = d, first_cover = d - lead)[k] }
+# The same invented sites as fetch_sites_in_areas(), each with every demo area it lies in.
+demo_critical_sites <- function() demo_memo("critical_sites", {
+  a <- demo_ea_areas(); s <- fetch_sites_in_areas(a$table$ea_area_code); g <- fetch_area_constituency_links()
+  h <- sf::st_intersects(sf::st_as_sf(s[, .(easting, northing)], coords = c("easting", "northing"), crs = 27700), sf::st_transform(a$geom_m, 27700)); k <- rep(seq_len(nrow(s)), lengths(h)); j <- unlist(h)
+  out <- s[k][, `:=`(constituency_code = g$constituency_id[match(area_id, g$ea_area_code)])]; out[, area_id := a$table$ea_area_code[j]]; out[, kind := a$table$ea_area_type[j]][]
+})
+fetch_critical_sites <- function(area_codes = NULL) { s <- demo_critical_sites(); if (is.null(area_codes)) copy(s) else s[site_id %in% s$site_id[s$area_id %in% area_codes]] }
+fetch_sites_no_warning <- function() {
+  s <- demo_critical_sites()[rofrs_rank >= 3L]; s <- s[!site_id %in% s$site_id[s$kind == "flood_warning"]]; s[, areas := paste(area_id, collapse = "|"), by = site_id]; s <- s[!duplicated(site_id)]
+  s[seq_len(.N) %% 4L == 0L, areas := NA_character_][, c("area_id", "kind") := NULL][]
+}
