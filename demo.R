@@ -570,7 +570,7 @@ fetch_latest_statement <- function() {
 fetch_statement_days <- function(n = 1000L) {
   st <- fetch_recent_statements(n); rank <- c(`very low` = 1L, low = 2L, medium = 3L, high = 4L)
   worst <- vapply(st$statement_id, function(id) { v <- unlist(lapply(1:5, function(d) rank[tolower(fetch_risk_polygons(id, d)$risk_level)])); if (length(v) == 0L) NA_integer_ else max(v) }, integer(1))
-  st[, .(statement_id, issued_at, headline)][, worst := worst][]
+  st[, .(statement_id, issued_at, headline)][, `:=`(worst = worst, areas = ifelse(is.na(worst), 0L, 1L))][]
 }
 # From the same invented episodes as the area pages, so that the two agree.
 fetch_in_force_on <- function(day) {

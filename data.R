@@ -1798,16 +1798,20 @@ fetch_constituency_forecast_history <- function(constituency_id, from, to) {
 }
 
 # The Met Office named storms with an impact window (job 40). Storms named but with no impact dates, and rows that could not be read, are left out.
-# Every statement held, newest first, with the highest risk any of its polygons carries (4 High to 1 Very low, NA when it has none), for the day picker.
+# Every statement held, newest first, for the day picker: the highest risk over any target area in England (4 High to 1 Very low, NA when it reached none), and how
+# many risk areas it drew anywhere, Wales included.
 fetch_statement_days <- function(n = 1000L) {
   db_query(sprintf("
-    SELECT s.statement_id, s.issued_at, s.headline, p.worst
+    SELECT s.statement_id, s.issued_at, s.headline, e.worst, COALESCE(p.areas, 0) AS areas
     FROM %s s
-    LEFT JOIN (SELECT statement_id, MAX(CASE LOWER(risk_level) WHEN 'high' THEN 4 WHEN 'medium' THEN 3 WHEN 'low' THEN 2 ELSE 1 END) AS worst FROM %s GROUP BY statement_id) p
+    LEFT JOIN (SELECT statement_id, MAX(CASE LOWER(risk_level) WHEN 'high' THEN 4 WHEN 'medium' THEN 3 WHEN 'low' THEN 2 ELSE 1 END) AS worst FROM %s
+               WHERE geometry_source = '%s' AND (intersection_pct IS NULL OR intersection_pct >= %s) GROUP BY statement_id) e
+      ON e.statement_id = s.statement_id
+    LEFT JOIN (SELECT statement_id, COUNT(*) AS areas FROM %s GROUP BY statement_id) p
       ON p.statement_id = s.statement_id
     ORDER BY s.issued_at DESC
     LIMIT %d
-  ", TBL_STATEMENTS, TBL_RISK_POLYGONS, as.integer(n)))
+  ", TBL_STATEMENTS, TBL_EA_INTERSECT, GEOMETRY_SOURCE, format(TARGET_AREA_MIN_PCT), TBL_RISK_POLYGONS, as.integer(n)))
 }
 # The alerts and warnings in force at any time on one day.
 fetch_in_force_on <- function(day) { t <- as.POSIXct(format(as.Date(day)), tz = "UTC"); fetch_issued_between(t, t + 86400) }

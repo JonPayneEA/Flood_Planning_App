@@ -143,7 +143,7 @@ test_that("the day picker lists earlier statements by month, with their risk, an
   d <- data.frame(statement_id = 1:5, issued_at = c("2026-11-30T10:30:00", "2026-12-01T10:30:00", "2026-12-01T15:00:00", "2026-12-02T10:30:00", "2026-12-03T10:30:00"), worst = c(4L, NA, 2L, 1L, 3L))
   x <- nl_day_choices(d, 5L); expect_named(x, c("Latest", "December 2026", "November 2026")); expect_equal(unname(x$Latest), "now")
   expect_equal(names(x[[2]]), c("Wed 2 Dec, Very low", "Tue 1 Dec at 15:00, Low", "Tue 1 Dec at 10:30, no risk areas")); expect_equal(unlist(x[[3]]), c(`Mon 30 Nov, High` = "1"))
-  expect_named(nl_day_choices(NULL), "Latest"); expect_equal(names(nl_day_choices(d[1:2, 1:2])[[2]]), "Tue 1 Dec")
+  expect_named(nl_day_choices(NULL), "Latest"); d$areas <- c(3L, 2L, 1L, 1L, 1L); expect_equal(names(nl_day_choices(d, 5L)[[2]])[3], "Tue 1 Dec at 10:30"); d$areas <- NULL; expect_equal(names(nl_day_choices(d[1:2, 1:2])[[2]]), "Tue 1 Dec")
 })
 
 test_that("a day gone by is worded in the past, with dates and never today or tomorrow", {
@@ -201,15 +201,16 @@ test_that("times are shown in UTC all year, not moved to the summer clock", {
   shiny::testServer(nl_env$server, { nl_start(session, "Now"); expect_match(nl_txt(output$nl_read_at), "All times UTC") })
 })
 
-test_that("risk in Wales is drawn, and the page says when the highest risk is there and not in England", {
+test_that("only risk in England is drawn, counted and put in the headline", {
   b <- function(x0, y0, x1, y1) sf::st_polygon(list(rbind(c(x0, y0), c(x1, y0), c(x1, y1), c(x0, y1), c(x0, y0)))); at <- function(level, ...) sf::st_transform(sf::st_sf(risk_level = level, geometry = sf::st_sfc(..., crs = 27700)), 4326)
   out <- nl_outline(file.path(app_root, "outline.tsv")); land <- nl_land(out); wales <- b(260000, 180000, 310000, 220000); devon <- b(230000, 60000, 290000, 110000); p <- at(c("Medium", "Low"), wales, devon)
-  expect_equal(as.numeric(sum(sf::st_area(land$Wales))) / 1e6, 20800, tolerance = 0.05); expect_equal(as.numeric(sum(sf::st_area(land$England))) / 1e6, 130300, tolerance = 0.05)
-  expect_equal(nl_in_country(p, "Wales", land), c(TRUE, FALSE)); expect_equal(nl_in_country(p, "England", land), c(FALSE, TRUE)); expect_equal(nl_country_ranks(list(p, NULL, p[0, ]), "England", land), c(2L, NA, 0L))
-  h <- as.character(nl_map(rep(list(p), 5L), 1L, outline = out)); clip <- sub(".*<clipPath[^>]*>(.*)</clipPath>.*", "\\1", h); expect_match(clip, substr(out[["Wales"]], 1L, 60L), fixed = TRUE)
+  expect_equal(as.numeric(sum(sf::st_area(land))) / 1e6, 130300, tolerance = 0.05); expect_equal(nl_england(p, land)$risk_level, "Low"); expect_null(nl_england(NULL, land)); expect_equal(nrow(nl_england(p, NULL)), 2L)
+  expect_equal(nrow(nl_england(at("Medium", b(330000, 200000, 346000, 215000)), land)), 0L)      # Wales, close to the border
+  h <- as.character(nl_map(rep(list(p), 5L), 1L, outline = out)); clip <- sub(".*<clipPath[^>]*>(.*)</clipPath>.*", "\\1", h); expect_match(clip, substr(out[["Wales"]], 1L, 60L), fixed = TRUE)      # an area over the border is not cut at it
+  expect_match(sub(".*class=\"near\" d=\"([^\"]*)\".*", "\\1", h), substr(out[["Wales"]], 1L, 60L), fixed = TRUE)
   l <- at("Medium", sf::st_linestring(rbind(c(150000, 20000), c(230000, 40000)))); x <- as.character(nl_map(rep(list(l), 5L), 1L, outline = out)); expect_match(x, "</g><path class=\"l-med\"", fixed = TRUE)      # outside the clip
   e <- nl_env; keep <- e$fetch_risk_polygons; round <- e$nl_round_demo; on.exit({ assign("fetch_risk_polygons", keep, envir = e); assign("nl_round_demo", round, envir = e) }); assign("nl_round_demo", function(g) g, envir = e)
   page <- function(q) { assign("fetch_risk_polygons", function(statement_id, day_index) q, envir = e); shiny::testServer(e$server, { nl_start(session, "Now"); got <<- nl_txt(output$nl_now_top) }); got }; got <- NULL
   e2 <- e$fetch_ea_areas_for_statement; assign("fetch_ea_areas_for_statement", function(statement_id, day_index) { a <- e2(4812, 3); a[, risk_level := "Low"][] }, envir = e); on.exit(assign("fetch_ea_areas_for_statement", e2, envir = e), add = TRUE)
-  expect_match(page(p), "Medium flood risk in Wales from today.*The highest risk in England is Low\\."); expect_no_match(page(at("Medium", devon)), "Wales|highest risk in England")
+  x <- page(p); expect_match(x, "Low flood risk"); expect_no_match(x, "[a-z] [0-9]+ Medium"); expect_match(x, "also covers Wales, where its risk is higher"); x <- page(at("Medium", devon)); expect_match(x, "[a-z] [0-9]+ Medium"); expect_no_match(x, "Wales")
 })

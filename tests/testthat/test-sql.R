@@ -239,6 +239,6 @@ test_that("hourly rain and a gauge's position strip the measure id and hold the 
 
 test_that("the day picker reads every statement with its highest risk, and a day's warnings by overlap", {
   d <- load_data_layer(); d$fetch_statement_days("5; DROP"); d$fetch_in_force_on("2026-12-04")
-  expect_match(d$captured[1L], "LEFT JOIN", fixed = TRUE); expect_match(d$captured[1L], "GROUP BY statement_id", fixed = TRUE); expect_no_match(d$captured[1L], "DROP")
+  expect_match(d$captured[1L], "LEFT JOIN", fixed = TRUE); expect_match(d$captured[1L], "GROUP BY statement_id", fixed = TRUE); expect_no_match(d$captured[1L], "DROP"); expect_match(d$captured[1L], "geometry_source = 'risk_areas'", fixed = TRUE)
   expect_match(d$captured[2L], "e.start_time < TIMESTAMP '2026-12-05 00:00:00'", fixed = TRUE); expect_match(d$captured[2L], "e.end_time >= TIMESTAMP '2026-12-04 00:00:00'", fixed = TRUE)
 })
