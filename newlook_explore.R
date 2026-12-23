@@ -169,7 +169,7 @@ nl_explore_server <- function(input, output, session, nl) {
   open <- reactive(req(identical(input$main_tabs, NL_EXPLORE)))
   past <- reactive(!is.null(nl$then_day()))
   history <- reactive({ app$data_version(); quiet(nl_x_history(tbl(fetch_area_history()), nl$today())) })
-  area_ranks <- function(codes) { l <- data.frame(ea_area_code = codes, lrf_id = codes, intersection_pct = 1); m <- vapply(nl$day_areas(), function(a) nl_place_ranks(a, l, codes), integer(length(codes))); matrix(m, ncol = 5L) }
+  area_ranks <- function(codes) { if (length(codes) == 0L) return(matrix(NA_integer_, 0L, 5L)); l <- data.frame(ea_area_code = codes, lrf_id = codes, intersection_pct = 1); m <- vapply(nl$day_areas(), function(a) nl_place_ranks(a, l, codes), integer(length(codes))); matrix(m, ncol = 5L) }
   members_of <- function(kind) { l <- as.data.frame(links[[kind]]()); l <- l[!is.na(l$lrf_id) & (is.na(l$intersection_pct) | l$intersection_pct >= min_pct), c("ea_area_code", "lrf_id"), drop = FALSE]; l$lrf_id <- as.character(l$lrf_id); l[!duplicated(l), , drop = FALSE] }
 
   own <- function(s) list(on = reactive({ open(); subj() == s }), set = set, shown = shown, find = find, page = function() shown(NL_X_PAGE), ranks = area_ranks, history = history)
