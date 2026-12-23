@@ -141,7 +141,7 @@ nl_rain_tab <- function() {
     tags$section(id = "nl_r_river", hidden = NA, tags$div(class = "split", finder("river", "river gauge"), tags$article(uiOutput("nl_gauge"), uiOutput("nl_river_long")))),
     tags$section(id = "nl_r_rain", hidden = NA, tags$div(class = "split", finder("rain", "rain gauge"), tags$article(uiOutput("nl_rain_gauge"), uiOutput("nl_rain_long"), uiOutput("nl_rain_day")))),
     nl_catch_section(),
-    tags$div(hidden = NA, textOutput("nl_rr_rain"), textOutput("nl_rr_river"), textOutput("nl_rr_month"), textOutput("nl_rr_radar"), textOutput("nl_rr_det"), textOutput("nl_fc_over"), textOutput("nl_fc_det"), textOutput("nl_fc_rec"), textOutput("nl_fc_cnt"))))
+    tags$div(hidden = NA, textOutput("nl_rr_rain"), textOutput("nl_rr_river"), textOutput("nl_rr_month"), textOutput("nl_rr_radar"), textOutput("nl_rr_det"), textOutput("nl_fc_over"), textOutput("nl_fc_det"), textOutput("nl_fc_rec"), textOutput("nl_fc_cnt"), textOutput("nl_fc_map"))))
 }
 
 nl_rain_css <- function() r"---(

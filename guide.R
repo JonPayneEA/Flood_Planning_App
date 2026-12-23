@@ -48,12 +48,12 @@ GUIDE_TABLES <- data.frame(
             "ea_area_constituency_lookup", "mp_contact_details",
             "fgs_constituency_changes", "fgs_changes_log", "constituency_flood_situation", "mp_briefing_drafts",
             "fgs_constituency_exposure", "pipeline_health", "ea_warning_episodes",
-            "ea_rt_measure_register", "ea_rt_readings_all", "ea_rt_readings_bronze", "ea_warning_fgs_coverage", "ea_rt_measures_mapped", "ea_rt_latest", "flood_warnings_current", "ea_fw_threshold_gauge_links", "ea_area_exposure", "ea_area_overlaps", "ea_area_coverage", "constituency_flood_exposure", "exposure_grid_100m", "ea_area_sites", "ea_area_geographies", "constituency_sites", "rfg_updates", "rfg_polygons", "rfg_polygon_exposure", "rfg_polygon_constituencies", "rfg_polygon_areas", "rfg_polygon_sites", "economics_assumptions", "rfg_checks", "ea_area_nafra_bands", "data_sources", "ea_named_events", "job_runs", "lrf_boundaries", "ea_area_lrf_lookup", "ctyua_boundaries", "ea_area_ctyua_lookup", "ea_rain_reference", "ea_area_neighbourhoods", "flood_warnings_log", "ea_warning_messages_history", "radar_pictures", "radar_clusters", "radar_cluster_areas", "gauge_catchments", "catchment_rain_forecast", "catchment_rain_forecast_runs", "catchment_rain_observed"),
-  notebook = c("01", "01", "07", "07", "03", "03", "05", "06", "04", "18", "18", "19", "20", "21", "22", "25", "09", "23", "10", "26", "16", "23", "11", "28", "35", "35", "35", "35", "34", "35", "35", "35", "36", "36", "37", "37", "37", "37", "38", "36", "39", "30, 39", "40", "30", "41", "41", "42", "42", "44", "35", "11", "25", "45", "45", "45", "46", "47", "47", "48"),
+            "ea_rt_measure_register", "ea_rt_readings_all", "ea_rt_readings_bronze", "ea_warning_fgs_coverage", "ea_rt_measures_mapped", "ea_rt_latest", "flood_warnings_current", "ea_fw_threshold_gauge_links", "ea_area_exposure", "ea_area_overlaps", "ea_area_coverage", "constituency_flood_exposure", "exposure_grid_100m", "ea_area_sites", "ea_area_geographies", "constituency_sites", "rfg_updates", "rfg_polygons", "rfg_polygon_exposure", "rfg_polygon_constituencies", "rfg_polygon_areas", "rfg_polygon_sites", "economics_assumptions", "rfg_checks", "ea_area_nafra_bands", "data_sources", "ea_named_events", "job_runs", "lrf_boundaries", "ea_area_lrf_lookup", "ctyua_boundaries", "ea_area_ctyua_lookup", "ea_rain_reference", "ea_area_neighbourhoods", "flood_warnings_log", "ea_warning_messages_history", "radar_pictures", "radar_clusters", "radar_cluster_areas", "gauge_catchments", "catchment_rain_forecast", "catchment_rain_forecast_runs", "catchment_rain_observed", "rain_map_forecast", "rain_map_observed"),
+  notebook = c("01", "01", "07", "07", "03", "03", "05", "06", "04", "18", "18", "19", "20", "21", "22", "25", "09", "23", "10", "26", "16", "23", "11", "28", "35", "35", "35", "35", "34", "35", "35", "35", "36", "36", "37", "37", "37", "37", "38", "36", "39", "30, 39", "40", "30", "41", "41", "42", "42", "44", "35", "11", "25", "45", "45", "45", "46", "47", "47", "48", "47", "48"),
   refresh = c("Each FGS issue or amendment", "Each FGS issue or amendment", "Each FGS issue", "Each FGS issue",
               "Weekly", "Weekly", "Quarterly, or after an election", "Weekly and quarterly", "Weekly",
               "Every poll", "Every poll", "Every poll", "Every poll", "Daily", "Every poll", "Every poll",
-              "Weekly", "Every 15 minutes", "Daily", "Daily", "When the mapping file changes", "Every 15 minutes", "Every poll", "Manual, when the mapping or thresholds change", "Manual, when the hazard maps or address points change", "Manual, with the table above", "Manual, with the table above", "Manual, with the table above", "Manual, after notebooks 30 to 33", "Manual, with the table above", "Manual, with the table above", "Manual, with the table above", "Every poll, all day", "Every poll, all day", "When an update is stored", "When an update is stored", "When an update is stored", "When an update is stored", "By hand; job 38 only adds missing rows", "Every poll, all day", "Weekly, when the flood areas change", "When each job finishes", "Weekly", "Each run", "Yearly, and when the areas change", "When the areas or the forums change", "Yearly", "When the areas or the authorities change", "After each HadUK-Grid release", "Yearly, and when the areas change", "Every poll", "Once", "Every 15 minutes once scheduled, by hand until then", "Every 15 minutes once scheduled, by hand until then", "Every 15 minutes once scheduled, by hand until then", "By hand, when gauges are added", "Every hour once scheduled, by hand until then", "Every hour once scheduled, by hand until then", "Every hour once scheduled, by hand until then"),
+              "Weekly", "Every 15 minutes", "Daily", "Daily", "When the mapping file changes", "Every 15 minutes", "Every poll", "Manual, when the mapping or thresholds change", "Manual, when the hazard maps or address points change", "Manual, with the table above", "Manual, with the table above", "Manual, with the table above", "Manual, after notebooks 30 to 33", "Manual, with the table above", "Manual, with the table above", "Manual, with the table above", "Every poll, all day", "Every poll, all day", "When an update is stored", "When an update is stored", "When an update is stored", "When an update is stored", "By hand; job 38 only adds missing rows", "Every poll, all day", "Weekly, when the flood areas change", "When each job finishes", "Weekly", "Each run", "Yearly, and when the areas change", "When the areas or the forums change", "Yearly", "When the areas or the authorities change", "After each HadUK-Grid release", "Yearly, and when the areas change", "Every poll", "Once", "Every 15 minutes once scheduled, by hand until then", "Every 15 minutes once scheduled, by hand until then", "Every 15 minutes once scheduled, by hand until then", "By hand, when gauges are added", "Every hour once scheduled, by hand until then", "Every hour once scheduled, by hand until then", "Every hour once scheduled, by hand until then", "Every hour once scheduled, by hand until then", "Every hour once scheduled, by hand until then"),
   holds = c("One row per statement: the headline and the forecast text.",
             "One row per risk polygon, flood source and day, with impact, likelihood and risk level.",
             "Each FGS shape that overlaps an EA flood warning or alert area.",
@@ -104,7 +104,9 @@ GUIDE_TABLES <- data.frame(
             "The land draining to each river gauge, traced from the EA flow lines, with its area and whether that agrees with the published area. Cumbria only for now.",
             "The rain each Met Office UKV forecast run gives each catchment, one row per run and time step.",
             "One row per complete forecast run: when it arrived and how far ahead it reaches.",
-            "The rain that fell on each catchment in each hour, from the rain gauges, with the radar's own figure beside it."),
+            "The rain that fell on each catchment in each hour, from the rain gauges, with the radar's own figure beside it.",
+            "The forecast rain on a 2 km grid over the catchments, one row per run and time step, for the maps.",
+            "The rain that fell on the same grid, one row per hour, for the maps."),
   stringsAsFactors = FALSE
 )
 
@@ -745,7 +747,7 @@ guide_products <- function(s) {
     list(
       id = "catchment-rain", title = "Forecast and observed rain", where = "Rivers and rain, Forecast and observed (new look only)",
       answers = "Did the catchments of our river gauges get the rain that was forecast, how did the forecast change from run to run, and how good has it been over a year?",
-      tables = c("gauge_catchments", "catchment_rain_observed", "catchment_rain_forecast", "catchment_rain_forecast_runs", "ea_rt_readings_all", "ea_rt_measure_register"),
+      tables = c("gauge_catchments", "catchment_rain_observed", "catchment_rain_forecast", "catchment_rain_forecast_runs", "rain_map_observed", "rain_map_forecast", "ea_rt_readings_all", "ea_rt_measure_register"),
       steps = c(
         "Notebook 46 traces the land draining to each river gauge from the Environment Agency's flow lines. It covers Cumbria for now.",
         "Notebook 47 reads every run of the Met Office's 2 km UKV forecast and averages its rain over each catchment.",
@@ -754,7 +756,7 @@ guide_products <- function(s) {
       ),
       read = c(
         "\"About as forecast\" means within 3 mm or 20 per cent, whichever is larger.",
-        "Each catchment on the maps is one colour, its average. Small catchments are drawn over the larger ones they drain into, and the dots are rain gauges in the same colours.",
+        "The maps show rain in 2 km squares, smoothed between them, and paler outside the catchments. The dots are rain gauges in the same colours, and the figure in the corner is the average over the catchment outlined.",
         "In the chart of every run, a block is as wide as the forecast's own time step: an hour up to 54 hours ahead, 3 hours beyond that.",
         "Several gauges can share nearly the same catchment. The headline and the list count them once. The table shows them all.",
         "Times are UTC."
@@ -762,6 +764,7 @@ guide_products <- function(s) {
       limits = c(
         "A catchment with few gauges, or with high ground above them, can have more rain than the figures show. The page gives the number of gauges and what the radar made of it.",
         "No hydrologist has checked the outlines. \"Checked\" means the area is within 10 per cent of the published one. Doubtful outlines are left out of the headline and the list.",
+        "Between the gauges, the map of what fell is an estimate. A burst that no gauge caught is not on it.",
         "An average hides a burst over one part of a catchment, and one forecast does not say how sure it is.",
         "The year's record needs notebooks 47 and 48 to have been run over the past year. The page says how many days it holds.",
         "Forecast and radar: Met Office, British Crown copyright, under the Creative Commons Attribution-ShareAlike 4.0 licence. Gauges and flow lines: Environment Agency, Open Government Licence."

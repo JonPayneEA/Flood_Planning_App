@@ -39,6 +39,14 @@ test_that("an hour with no rain stored is sent as not known, never as dry", {
   expect_false(nl_catch_feed(NULL, NULL, e, rain, NULL, NULL, NULL)$read); expect_length(nl_catch_feed(nf_places[0L, ], NULL, e, rain, NULL, NULL, NULL)$c, 0L)
 })
 
+test_that("the maps add up 24 hours, keep what is not known, and drop maps on another grid", {
+  e <- 1792929600; pk <- function(v) jsonlite::base64_enc(memCompress(writeBin(as.integer(ifelse(is.na(v), 65535, v * 100)), raw(), size = 2L, endian = "little"), "gzip")); un <- function(s) { b <- as.integer(jsonlite::base64_dec(s)); ifelse(b == 255L, NA, b^2 / 256) }
+  expect_equal(nl_map_open(pk(c(0, 12.34, NA, 400)), 4L), c(0, 12.34, NA, 400)); expect_true(all(is.na(nl_map_open("bad", 4L)))); expect_true(all(is.na(nl_map_open(pk(c(1, 2)), 4L))))
+  g <- function(d, m) cbind(d, data.frame(west = 300, south = 480, cell = 2, across = 2, up = 2, mm = m)); fell <- g(data.frame(t = e - (74:0) * H), pk(c(1, 0.5, 0, NA))); said <- g(data.frame(r = e - 6 * H, l = 3:40), vapply(3:40, function(l) pk(c(l, 1, 0, 0)), "")); b <- rep(NA_real_, 49); a <- replace(b, 49, e - 6 * H)
+  m <- nl_catch_maps(e, fell, said, b, a); expect_equal(un(m$f[[49L]]), c(24, 12, 0, NA), tolerance = 0.03); expect_equal(un(m$a[[49L]])[1:2], c(252, 24), tolerance = 0.03); expect_true(all(is.na(unlist(m$p)))); expect_equal(c(m$x, m$n, m$w), c(300, 484, 2))
+  fell$west[74L] <- 298; expect_true(is.na(nl_catch_maps(e, fell, said, b, a)$f[[49L]])); expect_false(is.na(nl_catch_maps(e, fell, said, b, a)$f[[1L]])); expect_false(nl_catch_maps(e, NULL, NULL, b, a)$read); expect_true(is.na(nl_catch_maps(e, NULL, said, b, a)$f[[49L]])); expect_true(nl_catch_maps(e, fell[0L, ], NULL, b, a)$read)
+})
+
 test_that("one catchment's runs come oldest first, without the incomplete ones", {
   r <- data.frame(r = c(6, 0, 3) * H, a = c(10, 4, 7) * H, reach = 54L, missing = c(0, 0, 1)); d <- nl_catch_detail("A", r, data.frame(r = c(0, 3, 6) * H, steps = c("1:1:0", "1:1:1", "1:1:2"))); expect_equal(d$r$r, c(0, 6 * H)); expect_equal(d$r$s, c("1:1:0", "1:1:2")); expect_false(nl_catch_detail("A", NULL, NULL)$read)
 })
@@ -46,13 +54,13 @@ test_that("one catchment's runs come oldest first, without the incomplete ones",
 test_that("nothing is read until the page is open, and only a known catchment can be chosen", {
   n <- 0L; nf_with(list(fetch_catchments = local({ f <- nf_env$fetch_catchments; function() { n <<- n + 1L; f() } })), shiny::testServer(nf_env$server, {
     nf_start(session, "now"); expect_error(output$nl_fc_over); expect_equal(n, 0L); session$setInputs(nl_rr_view = "fc"); f <- jsonlite::fromJSON(output$nl_fc_over, simplifyVector = FALSE); expect_true(f$read); expect_gt(length(f$c), 20L); expect_length(f$c[[1L]]$ob, 75L); expect_length(f$c[[1L]]$sd, 49L); expect_false(is.null(f$c[[1L]]$sd[[49L]]))
-    expect_error(output$nl_fc_det); session$setInputs(nl_fc = "sel|nobody"); expect_error(output$nl_fc_det); session$setInputs(nl_fc = "sel|DC01"); d <- jsonlite::fromJSON(output$nl_fc_det, simplifyVector = FALSE); expect_equal(d$k, "DC01"); expect_true(all(f$pr[[49L]] %in% vapply(d$r, `[[`, 0, "r"), f$nr[[1L]] %in% vapply(d$r, `[[`, 0, "r"))); expect_gt(length(jsonlite::fromJSON(output$nl_fc_rec)$d), 100L); expect_true(jsonlite::fromJSON(output$nl_fc_cnt)$read)
+    expect_error(output$nl_fc_det); session$setInputs(nl_fc = "sel|nobody"); expect_error(output$nl_fc_det); session$setInputs(nl_fc = "sel|DC01"); d <- jsonlite::fromJSON(output$nl_fc_det, simplifyVector = FALSE); expect_equal(d$k, "DC01"); expect_true(all(f$pr[[49L]] %in% vapply(d$r, `[[`, 0, "r"), f$nr[[1L]] %in% vapply(d$r, `[[`, 0, "r"))); expect_gt(length(jsonlite::fromJSON(output$nl_fc_rec)$d), 100L); expect_true(jsonlite::fromJSON(output$nl_fc_cnt)$read); m <- jsonlite::fromJSON(output$nl_fc_map, simplifyVector = FALSE); expect_equal(m$e, f$e); expect_equal(nchar(m$f[[49L]]), 4 * ceiling(m$w * m$h / 3)); expect_type(m$p[[1L]], "character"); expect_type(m$a[[49L]], "character"); expect_lte(m$x, f$frame[[1L]]); expect_gte(m$x + m$w * m$s, f$frame[[1L]] + f$frame[[3L]]); expect_gte(m$n, f$frame[[2L]] + f$frame[[3L]])
   }))
 })
 
 test_that("each missing table is said to be missing, and the rest still shows", {
   down <- function(...) stop("TABLE_OR_VIEW_NOT_FOUND"); go <- function(swap, out) { r <- NULL; nf_with(swap, shiny::testServer(nf_env$server, { nf_start(session); session$setInputs(nl_fc = "sel|DC01"); r <<- jsonlite::fromJSON(output[[out]], simplifyVector = FALSE) })); r }
-  expect_false(go(list(fetch_catchments = down), "nl_fc_over")$read); a <- go(list(fetch_catchment_rain = down), "nl_fc_over"); expect_true(a$read); expect_false(a$rain); expect_true(a$runs); expect_null(a$c[[1L]]$ob[[75L]]); expect_false(is.null(a$c[[1L]]$nx[[49L]]))
+  expect_false(go(list(fetch_catchments = down), "nl_fc_over")$read); expect_false(go(list(fetch_rain_maps = down, fetch_forecast_maps = down), "nl_fc_map")$read); expect_null(go(list(fetch_rain_maps = down), "nl_fc_map")$f[[49L]]); expect_true(go(list(fetch_rain_maps = down), "nl_fc_over")$rain); a <- go(list(fetch_catchment_rain = down), "nl_fc_over"); expect_true(a$read); expect_false(a$rain); expect_true(a$runs); expect_null(a$c[[1L]]$ob[[75L]]); expect_false(is.null(a$c[[1L]]$nx[[49L]]))
   b <- go(list(fetch_forecast_runs = down), "nl_fc_over"); expect_false(b$runs); expect_true(b$rain); expect_null(b$c[[1L]]$nx[[49L]]); expect_false(go(list(fetch_catchment_runs = down), "nl_fc_det")$read); expect_false(go(list(fetch_catchment_record = down), "nl_fc_rec")$read); expect_length(go(list(fetch_catchment_gauge_rain = down), "nl_fc_over")$g, 0L)
 })
 

@@ -780,6 +780,8 @@ fetch_radar_areas <- function(t) db_query(sprintf("SELECT cluster_id, kind, code
 # fetch_catchment_runs(): everything the runs said about one catchment in a period, as "hours ahead:length of the step:mm".
 # fetch_catchment_record(), fetch_catchment_record_counts(): the days (09:00 to 09:00) of the last year with 24 hours of rain and a forecast, for one catchment, and counted for all.
 #   A day ahead is the 03:00 run of that day, which has arrived by 09:00; two days ahead is the one before.
+# fetch_rain_maps(): the hourly maps of what fell over the 75 hours to `end`. fetch_forecast_maps(): the maps of the runs given, for the hours ahead that the page adds up.
+#   `mm` is a whole grid packed as text; nl_map_open() in newlook_catch.R reads it.
 catch_code <- function(k) { k <- as.character(k)[1L]; if (is.na(k) || !grepl("^[A-Za-z0-9_.-]{1,30}$", k)) stop("not a gauge reference"); k }
 fetch_catchments <- function() db_query(sprintf("
     SELECT station_reference AS code, station_name AS name, river_name AS river, km2, published_km2, quality, reason, downstream_reference AS downstream, geometry
@@ -816,6 +818,14 @@ fetch_catchment_runs <- function(code, from, to) db_query(sprintf("
     SELECT unix_timestamp(f.run_time) AS r, array_join(collect_list(concat(CAST(CAST((unix_timestamp(f.period_end) - unix_timestamp(f.run_time)) / 3600 AS INT) AS STRING), ':', CAST(f.step_hours AS STRING), ':', CAST(ROUND(f.rain_mm, 2) AS STRING))), ',') AS steps
     FROM %s f WHERE f.model = 'ukv' AND f.station_reference = '%s' AND f.run_time >= %s - INTERVAL 120 HOURS AND f.period_end > %s AND f.period_start < %s GROUP BY f.run_time
   ", TBL_CATCHMENT_FORECAST, catch_code(code), radar_time(from), radar_time(from), radar_time(to)))
+fetch_rain_maps <- function(end) db_query(sprintf("
+    SELECT unix_timestamp(hour_end) AS t, west_km AS west, south_km AS south, cell_km AS cell, across, up, mm
+    FROM %s WHERE hour_end > %s - INTERVAL 75 HOURS AND hour_end <= %s
+  ", TBL_RAIN_MAP_OBSERVED, radar_time(end), radar_time(end)))
+fetch_forecast_maps <- function(runs) db_query(sprintf("
+    SELECT unix_timestamp(run_time) AS r, CAST((unix_timestamp(period_end) - unix_timestamp(run_time)) / 3600 AS INT) AS l, west_km AS west, south_km AS south, cell_km AS cell, across, up, mm
+    FROM %s WHERE model = 'ukv' AND step_hours = 1 AND run_time IN (%s) AND period_end > run_time + INTERVAL 2 HOURS AND period_end <= run_time + INTERVAL 40 HOURS
+  ", TBL_RAIN_MAP_FORECAST, paste(vapply(runs, radar_time, ""), collapse = ", ")))
 catchment_days_sql <- function(code = NULL) {
   one <- if (is.null(code)) "" else sprintf(" AND station_reference = '%s'", catch_code(code))
   sprintf("
@@ -2394,6 +2404,8 @@ fetch_catchment_rain               <- with_cache(fetch_catchment_rain,          
 fetch_catchment_gauge_rain         <- with_cache(fetch_catchment_gauge_rain,         "catchment_gauge_rain", ttl = min(CACHE_TTL_SECONDS, 300))
 fetch_forecast_runs                <- with_cache(fetch_forecast_runs,                "forecast_runs", ttl = min(CACHE_TTL_SECONDS, 300))
 fetch_run_hours                    <- with_cache(fetch_run_hours,                    "run_hours", ttl = min(CACHE_TTL_SECONDS, 3600))
+fetch_rain_maps                    <- with_cache(fetch_rain_maps,                    "rain_maps", ttl = min(CACHE_TTL_SECONDS, 300))
+fetch_forecast_maps                <- with_cache(fetch_forecast_maps,                "forecast_maps", ttl = min(CACHE_TTL_SECONDS, 3600))
 fetch_catchment_runs               <- with_cache(fetch_catchment_runs,               "catchment_runs", ttl = min(CACHE_TTL_SECONDS, 300))
 fetch_catchment_record             <- with_cache(fetch_catchment_record,             "catchment_record", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_catchment_record_counts      <- with_cache(fetch_catchment_record_counts,      "catchment_record_counts", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
