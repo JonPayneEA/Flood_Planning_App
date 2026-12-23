@@ -1014,6 +1014,8 @@ demo_rain_gauges <- function() {
     mm_24h = set$mm24)
   g[, mm_12h := round(mm_24h * 0.7, 1)][, mm_1h := round(mm_24h * 0.06, 1)]
   g[, n_24h := 96L][, n_bad := 0L][, last_time := now - 60 * (5 + (seq_len(.N) %% 9L) * 2)][, last_value := round(mm_1h / 4, 1)]
+  # Heavy showers, for the rapid flood guidance: some under its polygons and two outside them.
+  wet <- c(1L, 6L, 10L, 14L, 15L, 17L); g[wet, mm_1h := c(29, 9.6, 14.2, 31.6, 5.2, 27.4)][wet, mm_12h := round(mm_1h * 1.35, 1)][wet, mm_24h := pmax(mm_24h, round(mm_12h * 1.1, 1))][wet, last_value := round(mm_1h / 4, 1)]
   g[5L, `:=`(n_bad = 2L, n_24h = 94L, last_value = 19999999)]                  # a gauge that sent impossible readings, left out of its totals
   g[22L, `:=`(last_time = now - 3600 * 30, mm_1h = NA_real_, mm_12h = NA_real_, mm_24h = NA_real_, n_24h = NA_integer_, n_bad = NA_integer_, last_value = 0)]   # silent for 30 hours
   g[23L, `:=`(last_time = as.POSIXct(NA), mm_1h = NA_real_, mm_12h = NA_real_, mm_24h = NA_real_, n_24h = NA_integer_, n_bad = NA_integer_, last_value = NA_real_)]  # no reading at all
@@ -1200,16 +1202,15 @@ demo_rfg_updates <- function() {
     last_updated = c(now - 1800, now - 2 * 86400, now - 3 * 86400 + 7200, now - 10 * 86400),
     pdf_url = c("https://example.invalid/rfg9003.pdf", NA, "https://example.invalid/rfg9001.pdf", NA),
     national_summary = c("Intense showers are expected across parts of the Midlands this evening.", NA, "Showers have eased.", NA),
-    n_polygons = c(3L, 0L, 2L, 0L), n_valid = c(3L, 0L, 0L, 0L))
+    n_polygons = c(3L, 0L, 1L, 0L), n_valid = c(3L, 0L, 0L, 0L))
 }
 
-# Three invented polygons: a small disc round the centre of three demo warning areas.
+# Three invented polygons over the demo rain gauges, uneven like the ones a forecaster draws, and one for the earlier guidance.
 demo_rfg_polygons <- function(update_key) {
   if (!update_key %in% c("9003", "9001")) return(NULL)
-  a <- demo_ea_areas()
   k <- if (update_key == "9003") 1:3 else 4L
-  cen <- sf::st_centroid(a$geom_m[k])
-  disc <- sf::st_buffer(cen, dist = 6000)
+  blob <- function(x, y, r, turn) { t <- seq(0, 2 * pi, length.out = 49L)[-49L]; q <- r * (1 + 0.14 * sin(2 * t + turn) + 0.07 * cos(3 * t - turn)); m <- cbind(x + q * cos(t), y + 0.8 * q * sin(t)); sf::st_polygon(list(rbind(m, m[1L, ]))) }
+  disc <- sf::st_sfc(list(blob(455e3, 350e3, 15e3, 0.4), blob(402e3, 300e3, 12e3, 1.7), blob(492e3, 271e3, 11e3, 3), blob(385e3, 325e3, 13e3, 2))[k], crs = 27700)
   sf::st_sf(data.table(update_key = update_key, polygon_number = seq_along(k), is_valid = update_key == "9003",
                        updated_at = as.POSIXct(Sys.time() - 1800, tz = "UTC"),
                        latest_update = sprintf("Showers continue over this area. Surface water flooding is possible for the next %d hours.", 2L + seq_along(k)),
@@ -1224,7 +1225,8 @@ demo_rfg_exposure_all <- function(update_key) {
   people <- as.numeric(round(runif(n, 800, 9000))); hm <- round(people * runif(n, .05, .3))
   data.table(polygon_key = sprintf("%s|%d", update_key, p$polygon_number), update_key = update_key, polygon_number = p$polygon_number, is_valid = p$is_valid,
              latest_update = p$latest_update, counties = p$counties, addresses = round(people / 2.4), people = people, households = round(people / 2.4),
-             over65 = round(people * .2), people_rs_high_medium = hm, people_sw_high = round(people * .03), people_sw_medium = round(people * .04),
+             over65 = round(people * .2), people_rs_high_medium = hm, people_sw_high = round(people * .03), people_sw_medium = round(people * .04), people_sw_low = round(people * .1), people_sw_very_low = round(people * .2),
+             people_sw_high_medium = round(people * .03) + round(people * .04),
              no_car_households = round(people / 2.4 * .2), people_bad_health = round(people * .05), people_limited_lot = round(people * .07))
 }
 
@@ -1238,15 +1240,14 @@ fetch_rfg_polygons <- function(update_key) demo_rfg_polygons(update_key)
 
 fetch_rfg_exposure <- function(update_key) demo_rfg_exposure_all(update_key)
 
-# The warning and alert areas each demo polygon sits in, and the demo constituencies, by their own centre.
+# The demo target areas under each polygon, with a share of its people, and the demo constituencies.
 fetch_rfg_areas <- function(update_key) {
   e <- demo_rfg_exposure_all(update_key)
   if (is.null(e)) return(data.table())
-  a <- demo_ea_areas()$table
-  k <- if (update_key == "9003") 1:3 else 4L
-  rbindlist(lapply(seq_len(nrow(e)), function(i) data.table(
-    polygon_key = e$polygon_key[i], update_key = update_key, is_valid = e$is_valid[i], kind = a$ea_area_type[k[i]], area_id = a$ea_area_code[k[i]], area_name = a$ea_area_name[k[i]],
-    addresses = round(e$addresses[i] * .8), people = round(e$people[i] * .8), people_rs_high_medium = round(e$people_rs_high_medium[i] * .8))))
+  d <- demo_ea_areas(); a <- d$table; hit <- sf::st_intersects(sf::st_transform(demo_rfg_polygons(update_key), sf::st_crs(d$geom_m)), d$geom_m)
+  rbindlist(lapply(seq_len(nrow(e)), function(i) { k <- hit[[i]]; w <- 0.8 / (seq_along(k) + 0.5)
+    data.table(polygon_key = rep(e$polygon_key[i], length(k)), update_key = rep(update_key, length(k)), is_valid = rep(e$is_valid[i], length(k)), kind = a$ea_area_type[k], area_id = a$ea_area_code[k], area_name = a$ea_area_name[k],
+               addresses = round(e$addresses[i] * w), people = round(e$people[i] * w), people_rs_high_medium = round(e$people_rs_high_medium[i] * w)) }))
 }
 
 fetch_rfg_constituencies <- function(update_key) {

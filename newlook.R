@@ -1,5 +1,6 @@
 # =============================================================================
-# newlook.R -- the draft of the new look: three pages, Now, Local, and Rivers and rain.
+# newlook.R -- the draft of the new look: Now, Local, Rivers and rain, and a page for each target area.
+# Rapid guidance is in newlook_rapid.R and Explore in newlook_explore.R.
 #
 # Off unless FGS_NEW_LOOK=1. When it is on the app opens on Now, and the pages people have today stay behind "Record", unchanged. Nothing here
 # writes, and nothing here has a query of its own: every figure comes from the fetch functions in data.R.
@@ -7,10 +8,10 @@
 # In order: the wording and figures (plain functions, tested on their own), the drawings (SVG made on the server, so there are no map tiles to
 # load), the page shell and its styles, then new_look_server(), which app_server.R calls with the values it already holds.
 #
-# The rule for all three pages: something that could not be read says so. It never shows as a nought or as "nothing in force".
+# The rule for every page: something that could not be read says so. It never shows as a nought or as "nothing in force".
 # =============================================================================
 
-NL_TABS  <- c("Now", "Local", "Rivers and rain")
+NL_TABS  <- c("Now", "Local", "Rivers and rain", "Rapid guidance", "Explore")
 NL_AREA  <- "Target area"      # one flood warning or alert area. Reached from a link or the search, so it has no place in the menu
 NL_KINDS <- c(`Local Resilience Forum` = "lrf", `Local authority` = "ctyua", Constituency = "const", `EA area` = "ea")
 NL_RISK_CLASS <- c("none", "vlow", "low", "med", "high")                              # rank 0 to 4
@@ -54,8 +55,9 @@ nl_headline <- function(ranks, dates, places = NULL, n_places = NA, today = Sys.
 nl_place_ranks <- function(areas, links, ids, min_pct = get0("TARGET_AREA_MIN_PCT", ifnotfound = 0.01)) {
   if (is.null(areas) || is.null(links)) return(rep(NA_integer_, length(ids)))
   l <- as.data.frame(links); l <- l[is.na(l$intersection_pct) | l$intersection_pct >= min_pct, , drop = FALSE]
-  rank <- match(tolower(areas$risk_level), c("very low", "low", "medium", "high")); rank[is.na(rank)] <- 0L
-  vapply(ids, function(id) max(0L, rank[areas$ea_area_code %in% l$ea_area_code[l$lrf_id == id]]), integer(1), USE.NAMES = FALSE)
+  rank <- match(tolower(areas$risk_level), c("very low", "low", "medium", "high")); rank[is.na(rank)] <- 0L; out <- rep(0L, length(ids)); if (length(rank) == 0L) return(out)
+  o <- order(-rank); of <- rank[o][match(l$ea_area_code, areas$ea_area_code[o])]; k <- !is.na(of); if (!any(k)) return(out)      # each target area at its highest, then each place at the highest of its own
+  top <- tapply(of[k], as.character(l$lrf_id[k]), max); v <- as.integer(top[as.character(ids)]); ifelse(is.na(v), 0L, v)
 }
 
 # The highest rank among a day's polygons, NA when they could not be read.
@@ -424,11 +426,13 @@ nl_level_chart <- function(tr, g, X, crossed = as.POSIXct(NA)) {
 # ---- The shell ---------------------------------------------------------------------------------------------------------------------------
 
 new_look_tabs <- function() list(
-  shiny::tabPanel("Now", tags$div(class = "nl nl-now", uiOutput("nl_now_top"), uiOutput("nl_now_table"), uiOutput("nl_now_rivers"))),
+  shiny::tabPanel("Now", tags$div(class = "nl nl-now", uiOutput("nl_now_rapid"), uiOutput("nl_now_top"), uiOutput("nl_now_table"), uiOutput("nl_now_rivers"))),
   shiny::tabPanel("Local", tags$div(class = "nl", uiOutput("nl_place_top"), uiOutput("nl_place_time"), uiOutput("nl_place_who"), uiOutput("nl_place_months"))),
   shiny::tabPanel(NL_AREA, tags$div(class = "nl nl-ta", tags$section(class = "nl-hero nl-placehero", uiOutput("nl_ta_say", class = "nl-say"),
       tags$div(class = "nl-bleed", leaflet::leafletOutput("nl_ta_map", width = "100%", height = "100%"), uiOutput("nl_ta_key"))),
     uiOutput("nl_ta_message"), uiOutput("nl_ta_time"), uiOutput("nl_ta_gauges"), uiOutput("nl_ta_who"), uiOutput("nl_ta_spread"), uiOutput("nl_ta_sites"), uiOutput("nl_ta_months"))),
+  nl_rapid_tab(),
+  nl_explore_tab(),
   shiny::tabPanel("Rivers and rain", tags$div(class = "nl nl-split", tags$section(class = "nl-river", uiOutput("nl_gauge")), tags$section(class = "nl-list", uiOutput("nl_gauge_list")))))
 
 nl_icon <- function(d) HTML(sprintf("<svg width=\"22\" height=\"22\" viewBox=\"0 0 18 18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" aria-hidden=\"true\">%s</svg>", d))
@@ -436,9 +440,9 @@ new_look_header <- function() tagList(tags$header(class = "nl nl-head",
   tags$a(href = "#main-content", class = "nl-brand", `data-view` = "Now", "Flood Intelligence Tool"),
   tags$button(type = "button", class = "nl-tog", `data-nl-tog` = "find", `aria-expanded` = "false", `aria-label` = "Search", nl_icon("<circle cx=\"7.5\" cy=\"7.5\" r=\"5.5\"/><path d=\"M12 12l5 5\"/>")),
   tags$button(type = "button", class = "nl-tog", `data-nl-tog` = "menu", `aria-expanded` = "false", `aria-label` = "Menu", nl_icon("<path d=\"M2 4h14M2 9h14M2 14h14\"/>")),
-  tags$nav(`aria-label` = "Main", lapply(NL_TABS, function(v) tags$a(href = "#", `data-view` = v, v)), tags$a(href = "#", `data-view` = "Overview", title = "The pages in use today", "Record")),
+  tags$nav(`aria-label` = "Main", lapply(NL_TABS, function(v) tags$a(href = "#", `data-view` = v, v, if (v == NL_RAPID) uiOutput("nl_rg_dot", inline = TRUE))), tags$a(href = "#", `data-view` = "Overview", title = "The pages in use today", "Record")),
   tags$div(class = "nl-find", nl_icon("<circle cx=\"7.5\" cy=\"7.5\" r=\"5.5\"/><path d=\"M12 12l5 5\"/>"),
-           selectizeInput("nl_find", "Find a geography, target area or gauge", NULL, width = "300px", options = list(placeholder = "Find a target area, gauge or forum", maxOptions = 30L))),
+           selectizeInput("nl_find", "Find a geography, target area or gauge", NULL, width = "215px", options = list(placeholder = "Find a target area or gauge", maxOptions = 30L))),
   tags$div(class = "nl-day-pick", selectInput("nl_when", "Day of the statement", c(`Latest statement` = "now"), selectize = FALSE, width = "auto")),
   tags$div(class = "nl-pick", selectInput("nl_kind", "Type of geography", NL_KINDS, selectize = FALSE, width = "auto"), selectInput("nl_place", "Geography", character(), selectize = FALSE, width = "auto"))),
   tags$div(class = "nl nl-then", uiOutput("nl_then")))
@@ -454,13 +458,19 @@ new_look_js <- function() sub("__TABS__", jsonlite::toJSON(c(NL_TABS, NL_AREA)),
   var TABS = __TABS__;
   function shut() { document.querySelectorAll('[data-nl-tog]').forEach(function (b) { b.setAttribute('aria-expanded', 'false'); document.body.classList.remove('nl-open-' + b.getAttribute('data-nl-tog')); }); }
   function show(v) {
-    var on = TABS.indexOf(v) > -1; document.body.classList.toggle('nl-on', on); document.body.classList.toggle('nl-places', v === 'Local'); document.body.classList.toggle('nl-rivers-on', v === 'Rivers and rain'); shut();
+    var on = TABS.indexOf(v) > -1; document.body.classList.toggle('nl-on', on); document.body.classList.toggle('nl-places', v === 'Local'); document.body.classList.toggle('nl-rivers-on', v === 'Rivers and rain'); document.body.classList.toggle('nl-rapid-on', v === 'Rapid guidance'); document.body.classList.toggle('nl-explore-on', v === 'Explore'); shut();
     document.querySelectorAll('.nl-head nav a').forEach(function (a) { if (a.getAttribute('data-view') === (v === 'Target area' ? 'Local' : v)) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     if (on) window.scrollTo(0, 0);
   }
   function active() { var a = document.querySelector('#main_tabs li.active a, #main_tabs a.active'); return a ? a.getAttribute('data-value') : 'Now'; }
   document.addEventListener('DOMContentLoaded', function () {
     show(active());
+    jQuery(document).on('shiny:connected', function () { Shiny.addCustomMessageHandler('nl_ticks', function (ids) { document.querySelectorAll('.nl-x-main .tk input').forEach(function (b) { b.checked = [].concat(ids).indexOf(b.getAttribute('data-nl-x').slice(5)) > -1; }); }); });
+    // A button in the Explore table is drawn again after it is pressed: the keyboard goes back to it.
+    var held = null;
+    document.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('#nl_x_top button, #nl_x_table button'); held = b ? b.getAttribute('data-nl-x') : null; });
+    jQuery(document).on('shiny:value', '#nl_x_table, #nl_x_top', function (e) { if (!held) return; var box = e.target; setTimeout(function () { if (document.activeElement && document.activeElement !== document.body) return; box.querySelectorAll('[data-nl-x]').forEach(function (b) { if (b.getAttribute('data-nl-x') === held) b.focus({preventScroll: true}); }); }, 0); });
+    document.addEventListener('change', function (e) { var k = e.target.getAttribute && e.target.getAttribute('data-nl-xs'); if (k) Shiny.setInputValue('nl_x', k + '|' + e.target.value, {priority: 'event'}); });
     jQuery(document).on('shown.bs.tab', '#main_tabs a', function (e) { show(jQuery(e.target).attr('data-value')); });
   });
   document.addEventListener('click', function (e) {
@@ -474,13 +484,17 @@ new_look_js <- function() sub("__TABS__", jsonlite::toJSON(c(NL_TABS, NL_AREA)),
       box.querySelector('.nl-dayname').textContent = d.getAttribute('data-name');
       return;
     }
+    var p = e.target.closest && e.target.closest('[data-nl-rapid]');
+    if (p) { e.preventDefault(); if (p.closest('#nl_rg_past')) window.scrollTo(0, 0); Shiny.setInputValue('nl_rapid', p.getAttribute('data-nl-rapid'), {priority: 'event'}); return; }
+    var x = e.target.closest && e.target.closest('[data-nl-x]');
+    if (x) { Shiny.setInputValue('nl_x', x.getAttribute('data-nl-x'), {priority: 'event'}); return; }
     var g = e.target.closest && e.target.closest('[data-nl-go]');
     if (g) { e.preventDefault(); Shiny.setInputValue('nl_go', g.getAttribute('data-nl-go'), {priority: 'event'}); }
   });
 })();
 )---")
 
-new_look_css <- function() r"---(
+new_look_css <- function() paste0(r"---(
 @font-face { font-family: 'Archivo'; src: url('fonts/archivo.woff2') format('woff2'); font-weight: 100 900; font-display: swap; }
 .nl-head, .nl-foot, .nl-then { display: none; }
 body.nl-on .app-masthead, body.nl-on .app-nav, body.nl-on .app-subnav, body.nl-on .app-footer, body.nl-on .data-as-of { display: none !important; }
@@ -503,9 +517,9 @@ body.nl-on { background: var(--nl-bg); }
 .nl .nl-soft { color: var(--nl-soft); } .nl .nl-note { color: var(--nl-soft); font-size: 15px; } .nl .nl-lede { font-size: 21px; line-height: 1.45; max-width: 36em; }
 .nl .t-sev { color: var(--nl-sev); } .nl .t-alert { color: var(--nl-alert); } .nl .t-quiet { color: var(--nl-soft); } .nl .t-zero { color: var(--nl-zero); }
 
-.nl-head { flex-wrap: wrap; align-items: center; gap: 12px 36px; padding: 18px var(--nl-side); }
+.nl-head { flex-wrap: wrap; align-items: center; gap: 12px 28px; padding: 18px var(--nl-side); }
 .nl .nl-brand { font-weight: 700; font-size: 19px; text-decoration: none; } .nl-tog { display: none; }
-.nl-head nav { display: flex; flex-wrap: wrap; gap: 4px 28px; flex: 1 1 auto; } .nl-head nav a { padding: 10px 0; text-decoration: none; }
+.nl-head nav { display: flex; flex-wrap: wrap; gap: 4px 22px; flex: 1 1 auto; } .nl-head nav a { padding: 10px 0; text-decoration: none; }
 .nl-head nav a[aria-current] { font-weight: 600; text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 8px; }
 .nl-head .form-group { margin: 0; } .nl-head .control-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .nl-find { display: flex; align-items: center; gap: 10px; border-bottom: 2px solid var(--nl-ink); padding-left: 2px; } .nl-find svg { width: 18px; height: 18px; flex: none; }
@@ -599,7 +613,7 @@ body.nl-rivers-on .nl-day-pick { display: none; }
   .nl .nl-big { font-size: 60px; } .nl-two > * { flex-basis: 100% !important; } .nl-bar { font-size: 15px; } .nl-months { gap: 3px; font-size: 13px; } .nl-river { padding: 24px 20px 32px; flex-basis: 100%; } .nl-river h1 { font-size: 34px; } .nl-list { flex-basis: 100%; }
   .nl-read span:last-child { text-align: left; }
 }
-)---"
+)---", nl_rapid_css(), nl_explore_css())
 
 # ---- The server --------------------------------------------------------------------------------------------------------------------------
 
@@ -627,7 +641,7 @@ new_look_server <- function(input, output, session, app) {
     was <- isolate(input$nl_when) %||% "now"; updateSelectInput(session, "nl_when", choices = ch, selected = if (was %in% unlist(ch)) was else "now") })
   output$nl_then <- renderUI({
     d <- then_day(); if (is.null(d)) return(NULL); f <- app$inforce(); n <- if (is.null(f)) rep(NA_integer_, 3L) else vapply(1:3, function(l) length(unique(f$flood_area_id[f$severity_level == l])), integer(1))
-    tags$div(class = "nl-past", role = "status", tags$p(tags$strong(if (identical(input$main_tabs, "Rivers and rain")) "Rivers and rain are shown as they are now, not on the day you chose." else sprintf("You are looking back at %s, not at today.", nl_day(d, "%A %d %B %Y"))),
+    tags$div(class = "nl-past", role = "status", tags$p(tags$strong(if (identical(input$main_tabs, "Rivers and rain")) "Rivers and rain are shown as they are now, not on the day you chose." else if (identical(input$main_tabs, NL_RAPID)) "This page shows guidance in force now, not on the day you chose." else sprintf("You are looking back at %s, not at today.", nl_day(d, "%A %d %B %Y"))),
       " ", if (anyNA(n)) "The warnings in force now could not be read." else sub("^Nothing is in force", "Nothing is in force now", sub(" in force\\.$", " in force now.", nl_inforce_sentence(n)))), tags$a(href = "#", `data-nl-go` = "when|now", "Back to the latest"))
   })
 
@@ -805,6 +819,7 @@ new_look_server <- function(input, output, session, app) {
     kind <- sub("\\|.*$", "", target); id <- sub("^[^|]*\\|", "", target)
     if (identical(kind, "when")) updateSelectInput(session, "nl_when", selected = "now")
     else if (identical(kind, "gauge")) { picked_gauge(id); updateTabsetPanel(session, "main_tabs", selected = "Rivers and rain") }
+    else if (identical(kind, "rapid")) { rapid$open(id); updateTabsetPanel(session, "main_tabs", selected = NL_RAPID) }
     else if (identical(kind, "area")) { ta(gsub("[^A-Za-z0-9_.-]", "", id)); updateTabsetPanel(session, "main_tabs", selected = NL_AREA) }
     else if (kind %in% NL_KINDS) { sel(list(kind = kind, id = id)); updateSelectInput(session, "nl_kind", selected = kind); updateTabsetPanel(session, "main_tabs", selected = "Local") }
   }
@@ -1043,6 +1058,11 @@ new_look_server <- function(input, output, session, app) {
   })
 
   output$nl_ta_months <- renderUI({ a <- ta_row(); req(!is.null(a)); tagList(months_section(ta_eps(), "for this target area"), tags$section(class = "nl-sec", style = "padding-top:28px;padding-bottom:32px", tags$p(HTML(paste0("Economics, responders and downloads are on ", area_open_link(a$area_id, "the full page for this target area"), "."))))) })
+
+  rapid <- nl_rapid_server(input, output, session, list(quiet = quiet, tbl = tbl, strip = strip, clock = clock, today = today, then_day = then_day, links = links, app = app))
+
+  nl_explore_server(input, output, session, list(quiet = quiet, tbl = tbl, strip = strip, today = today, then_day = then_day, links = links, app = app, inforce = inforce, day_areas = day_areas, dates = dates,
+    places_of = places_of, forum_of = forum_of, exposure = exposure, board = board, gauges = gauges, traces = traces))
 
   output$nl_read_at <- renderUI({
     app$data_version(); app$inforce(); s <- app$current_statement(); t <- app$read_at("inforce"); g <- gauges()

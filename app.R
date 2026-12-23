@@ -27,6 +27,8 @@ source("theme.R",      local = TRUE)
 source("design.R",     local = TRUE)
 source("guide.R",      local = TRUE)
 source("newlook.R",    local = TRUE)
+source("newlook_rapid.R",   local = TRUE)
+source("newlook_explore.R", local = TRUE)
 source("app_ui.R",     local = TRUE)
 source("app_server.R", local = TRUE)
 

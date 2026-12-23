@@ -1,9 +1,11 @@
-# The draft of the new look (newlook.R): the wording, the figures, the drawings, and the three pages on the demo data.
+# The draft of the new look (newlook.R): the wording, the figures, the drawings, and the pages on the demo data.
 
 source(file.path(app_root, "theme.R"), local = FALSE)
 consts_nl <- load_app_constants()
 for (n in setdiff(ls(consts_nl, all.names = TRUE), ls(globalenv(), all.names = TRUE))) assign(n, get(n, consts_nl), envir = globalenv())
 source(file.path(app_root, "newlook.R"), local = FALSE)
+source(file.path(app_root, "newlook_rapid.R"), local = FALSE)
+source(file.path(app_root, "newlook_explore.R"), local = FALSE)
 
 nl_now <- as.POSIXct("2026-10-15 12:00:00", tz = "UTC")
 nl_d <- as.Date("2026-10-15") + 0:4
@@ -102,7 +104,7 @@ nl_env <- local({
   for (n in ls(consts_nl, all.names = TRUE)) assign(n, get(n, consts_nl), envir = env)
   env$DEMO_MODE <- TRUE; env$NEW_LOOK <- TRUE; env$AUTO_REFRESH_SECONDS <- 0; env$CACHE_TTL_SECONDS <- 0
   old <- setwd(app_root); on.exit(setwd(old))
-  for (f in c("theme.R", "guide.R", "newlook.R", "app_server.R")) source(f, local = env)
+  for (f in c("theme.R", "guide.R", "newlook.R", "newlook_rapid.R", "newlook_explore.R", "app_server.R")) source(f, local = env)
   env$db_query <- function(sql) stop("blocked")
   env
 })
@@ -266,4 +268,107 @@ test_that("the target area page stands without the neighbourhood table, the squa
   shiny::testServer(nl_env$server, { nl_start(session, "Target area"); id <- nl_env$fetch_area_exposure()$area_id[1L]; session$setInputs(nl_go = paste0("area|", id)); s <- nl_txt(output$nl_ta_spread); expect_match(s, "once job 35 has been run again"); expect_match(s, "too large to count square by square") })
   assign("fetch_area_shape", function(...) stop("no"), envir = nl_env)
   shiny::testServer(nl_env$server, { nl_start(session, "Target area"); id <- nl_env$fetch_area_exposure()$area_id[1L]; session$setInputs(nl_go = paste0("area|", id)); expect_match(nl_txt(output$nl_ta_key), "boundary could not be read"); expect_match(nl_txt(output$nl_ta_spread), "squares cannot be counted"); expect_match(nl_txt(output$nl_ta_time), "This target area") })
+})
+
+# ---- Rapid flood guidance
+
+rg_upd <- function(...) { d <- data.table(update_key = c("n2", "g2", "g1", "n1", "g0"), is_present = c(FALSE, TRUE, TRUE, FALSE, TRUE), n_valid = c(0L, 2L, 2L, 0L, 1L), n_polygons = c(0L, 2L, 3L, 0L, 1L),
+  issued_at = c(NA, "2026-10-14T10:00:00", "2026-10-14T09:00:00", NA, "2026-10-01T22:00:00"), last_updated = c("2026-10-14T15:00:00", "2026-10-14T11:00:00", "2026-10-14T09:05:00", "2026-10-02T01:30:00", "2026-10-01T22:05:00")); d[...] }
+test_that("updates of one guidance make one spell, which is live only while the newest gives guidance with a polygon still valid", {
+  s <- nl_spells(rg_upd()); expect_equal(s$key, c("g2", "g0")); expect_false(any(s$live)); expect_equal(nl_spell_text(s[1, ]), "14 October, 09:00 to 15:00"); expect_equal(nl_spell_text(s[2, ]), "22:00 on 1 October to 01:30 on 2 October"); expect_equal(s$polygons, c(2L, 1L))
+  on <- nl_spells(rg_upd(-1)); expect_equal(on$live, c(TRUE, FALSE)); expect_true(is.na(on$end[1])); u <- rg_upd(-1); u$n_valid[1] <- 0L
+  out <- nl_spells(u); expect_false(any(out$live)); expect_equal(format(out$end[1], "%H:%M", tz = "UTC"), "11:00"); expect_equal(nrow(nl_spells(NULL)), 0L); expect_equal(nrow(nl_spells(rg_upd(1))), 0L)
+})
+
+rg_box <- function(x, y, w = 0.2) sf::st_polygon(list(cbind(x + c(0, w, w, 0, 0), y + c(0, 0, w, w, 0))))
+rg_polys <- sf::st_sf(polygon_number = 1:2, geometry = sf::st_sfc(rg_box(-2, 53), rg_box(-1, 53), crs = 4326))
+rg_gauge <- function(mm, long, lat, stale = FALSE, n_bad = 0L) data.frame(station = paste0("G", seq_along(mm)), mm_1h = mm, mm_12h = mm * 2, long = long, lat = lat, stale = stale, placed = TRUE, n_bad = n_bad, last_bad = FALSE)
+test_that("a gauge outside the polygons shows only when it is wetter than the wettest inside, and by enough rain to matter", {
+  r <- rg_gauge(c(10, 6, 12, 8, 50, 30), c(-1.9, -0.9, -2.3, -0.5, -2.4, -2.4), c(53.1, 53.1, 53.1, 53.1, 53.1, 53.1), stale = c(FALSE, FALSE, FALSE, FALSE, TRUE, FALSE), n_bad = c(0, 0, 0, 0, 0, 2))
+  a <- nl_rapid_rain(r, rg_polys); expect_equal(a$inside$name, c("G1", "G2")); expect_equal(a$inside$polygon, 1:2); expect_equal(a$most, 10); expect_equal(a$outside$name, "G3"); expect_equal(a$left_out, 1L)   # the silent gauge and the faulty one are not rain
+  expect_equal(nl_where_from(a$outside), "20 km west of polygon 1")
+  b <- nl_rapid_rain(r, rg_polys, 2L); expect_equal(b$most, 6); expect_equal(b$outside$name, c("G3", "G4"))                              # polygon 1's own gauge is wetter, but is not outside
+  dry <- nl_rapid_rain(rg_gauge(c(0.2, 3.9), c(-1.9, -2.3), c(53.1, 53.1)), rg_polys); expect_equal(nrow(dry$outside), 0L)
+  none <- nl_rapid_rain(rg_gauge(5, -2.3, 53.1), rg_polys); expect_true(is.na(none$most)); expect_equal(nrow(none$outside), 1L)
+  expect_null(nl_rapid_rain(NULL, rg_polys)); expect_null(nl_rapid_rain(r, NULL)); expect_equal(nl_compass(c(1, 0, -1, 0, 1), c(0, 1, 0, -1, -1)), c("east", "north", "west", "south", "south east"))
+})
+
+test_that("surface water people are not known when the table does not hold them, and a feed not checked lately says so", {
+  expect_equal(nl_surface(data.frame(people = c(100, 50), people_sw_high = c(3, 2), people_sw_medium = c(4, 1)))[["hm"]], 10); expect_true(is.na(nl_surface(data.frame(people = 100))[["hm"]])); expect_true(is.na(nl_surface(NULL)[["people"]]))
+  expect_false(nl_feed_checked(data.frame(checked_at = nl_now - 600), nl_now)$late); expect_true(nl_feed_checked(data.frame(checked_at = nl_now - 7200), nl_now)$late); expect_match(nl_feed_checked(NULL, nl_now)$text, "not known")
+})
+
+rg_all <- function(output) paste(vapply(c("nl_rg_say", "nl_rg_cards", "nl_rg_rain", "nl_rg_who", "nl_rg_concerns", "nl_rg_past"), function(n) tryCatch(nl_txt(output[[n]]), shiny.silent.error = function(e) ""), ""), collapse = " ")
+test_that("the guidance page and the notice on Now agree, one polygon narrows it, and past guidance shows no live rain", {
+  shiny::testServer(nl_env$server, {
+    nl_start(session, "Now"); n <- nl_txt(output$nl_now_rapid); expect_match(n, "Rapid flood guidance is in force"); expect_match(n, "Two gauges outside it have had more rain"); expect_match(output$nl_rg_dot$html, "in force")
+    session$setInputs(nl_go = "rapid|now", main_tabs = "Rapid guidance"); a <- rg_all(output); hm <- nl_people(nl_surface(nl_env$fetch_rfg_exposure("9003"))[["hm"]]); expect_match(n, paste0(hm, " people there")); expect_match(nl_txt(output$nl_rg_who), paste0("^ ?Who is most exposed ", hm, " of the"))
+    expect_match(a, "In force since"); expect_match(a, "Heavier rain outside"); expect_match(a, "Wetter than that, outside"); expect_match(a, "Forums? it touches"); expect_match(a, "In force for two spells"); expect_match(as.character(output$nl_rg_map), "FFD400")
+    session$setInputs(nl_rapid = "polygon|3"); expect_match(nl_txt(output$nl_rg_cards), "Everything below is for polygon 3"); expect_match(nl_txt(output$nl_rg_rain), "in polygon 3"); expect_no_match(nl_txt(output$nl_rg_rain), "Polygon 1"); session$setInputs(nl_rg_map_shape_click = list(id = "3")); expect_match(nl_txt(output$nl_rg_cards), "Select one")
+    session$setInputs(nl_rapid = "spell|9001"); p <- rg_all(output); expect_match(p, "Past guidance"); expect_no_match(p, "last hour"); expect_match(nl_txt(output$nl_now_rapid), "is in force"); session$setInputs(nl_rapid = "spell|now"); expect_match(rg_all(output), "In force since")
+  })
+})
+
+test_that("with no guidance the page says so and Now has no notice, and an unread feed is not the same as none", {
+  e <- nl_env; names <- c("fetch_rfg_updates", "fetch_rfg_exposure", "fetch_rfg_polygons", "fetch_rfg_areas", "fetch_rain_gauges", "fetch_rfg_check"); keep <- mget(names, envir = e); on.exit(for (n in names) assign(n, keep[[n]], envir = e))
+  e$fetch_rfg_updates <- function(...) keep$fetch_rfg_updates()[-1]
+  shiny::testServer(e$server, { nl_start(session, "Rapid guidance"); a <- rg_all(output); expect_match(a, "None in force"); expect_match(a, "last in force on"); expect_no_match(a, "Who is most exposed|not known"); expect_null(output$nl_now_rapid); expect_match(nl_txt(output$nl_rg_key), "last guidance") })
+  e$fetch_rfg_check <- function() data.table(checked_at = Sys.time() - 4 * 3600)
+  shiny::testServer(e$server, { nl_start(session, "Rapid guidance"); expect_match(nl_txt(output$nl_rg_say), "None in force when last checked.*may be out of date") })
+  e$fetch_rfg_updates <- function(...) stop("down")
+  shiny::testServer(e$server, { nl_start(session, "Rapid guidance"); a <- rg_all(output); expect_match(a, "Not known whether any is in force"); expect_no_match(a, "None in force|No rapid flood guidance") })
+  e$fetch_rfg_updates <- keep$fetch_rfg_updates; for (n in names[2:5]) assign(n, function(...) stop("down"), envir = e)
+  shiny::testServer(e$server, { nl_start(session, "Rapid guidance"); a <- rg_all(output); expect_match(a, "In force since"); expect_match(a, "polygons could not be read"); expect_match(a, "rain gauges could not be read"); expect_match(a, "target areas there could not be read"); expect_match(a, "could not be read"); expect_no_match(a, "No gauge|No target area|Heavier") })
+})
+
+# ---- Explore
+
+test_that("levels, counts and history add up over groups, and a table not read is never a nought", {
+  f <- data.frame(flood_area_id = c("a", "a", "b", "c"), severity_level = c(3L, 1L, 2L, 4L)); m <- data.frame(ea_area_code = c("a", "b", "b", "c"), lrf_id = c("1", "1", "2", "2"))
+  expect_equal(nl_x_levels(f, c("a", "b", "c", "d")), c(1L, 2L, 4L, 4L)); expect_true(all(is.na(nl_x_levels(NULL, "a"))))
+  n <- nl_x_counts(f, m, c("1", "2", "3")); expect_equal(n$severe, c(1L, 0L, 0L)); expect_equal(n$warnings, c(1L, 1L, 0L)); expect_equal(n$areas, c(2L, 2L, 0L)); expect_true(all(is.na(nl_x_counts(NULL, m, "1")$alerts)))
+  h <- data.frame(ea_area_code = c("a", "a", "b", "b"), issued_date = as.Date(c("2026-10-02", "2025-11-01", "2026-09-30", "2025-10-31")), n_issued = c(1, 2, 3, 9), n_severe = c(1, 0, 0, 9), minutes_timed = c(60, NA, 120, 999))
+  x <- nl_x_history(h, as.Date("2026-10-31")); expect_equal(range(x$months), c("2025-11", "2026-10")); g <- nl_x_history_for(x, c("1", "2", "3"), m)                                   # October a year ago is outside the twelve months
+  expect_equal(unname(g$m[, "n"]), c(6, 3, 0)); expect_equal(unname(g$m[, "severe"]), c(1, 0, 0)); expect_equal(unname(g$m[, "minutes"]), c(180, 120, 0)); expect_equal(unname(g$m[1, c("2025-11", "2026-09", "2026-10")]), c(2, 3, 1)); expect_equal(g$last, as.Date(c("2026-10-02", "2026-09-30", NA)))
+  expect_equal(unname(rowSums(g$m[, x$months])), unname(g$m[, "n"])); expect_null(nl_x_history(NULL)); expect_null(nl_x_history_for(NULL, "1")); expect_equal(unname(nl_x_history_for(nl_x_history(h[0, ]), "a")$m[1, "n"]), 0)
+})
+
+test_that("a warning area on a border shares its people between the groups, and alert areas are left out", {
+  ex <- data.frame(kind = c("flood_warning", "flood_warning", "flood_alert"), area_id = c("a", "b", "c"), people = c(100, 40, 1000), people_rs_high_medium = c(10, NA, 500)); l <- data.frame(ea_area_code = c("a", "a", "b", "c"), lrf_id = c("1", "2", "1", "1"), intersection_pct = c(.75, .25, 1, 1))
+  p <- nl_x_people(ex, l, c("1", "2", "3")); expect_equal(p$people, c(115, 25, 0)); expect_equal(p$people_rs_high_medium, c(7.5, 2.5, 0)); expect_true(all(is.na(p$people_rs_high[1:2]))); expect_null(nl_x_people(NULL, l, "1"))
+})
+
+test_that("filters and sorting keep what is not known last, and a spreadsheet runs nothing", {
+  r <- data.frame(id = letters[1:4], name = c("Delta", "Alpha", "Beta", "Cat"), sub = "x", forum = c("N", "N", "S", NA), level = c(4L, 1L, NA, 4L)); co <- list(nl_col_n("People", c(5, NA, 9, 1)), nl_col("MP", c("Zed", "Amy", NA, "Bo"), NULL, FALSE))
+  expect_equal(nl_x_pick(r, co), c(3L, 1L, 4L, 2L)); expect_equal(nl_x_pick(r, co, down = FALSE), c(4L, 1L, 3L, 2L)); expect_equal(nl_x_pick(r, co, sort = 0L, down = FALSE), c(2L, 3L, 4L, 1L)); expect_equal(nl_x_pick(r, co, sort = 2L, down = FALSE), c(2L, 4L, 1L, 3L))
+  expect_equal(nl_x_pick(r, co, forum = "N"), 1:2); expect_equal(nl_x_pick(r, co, find = " bET"), 3L); expect_equal(nl_x_pick(r, co, force = "yes"), 2L); expect_equal(nl_x_pick(r, co, force = "no"), c(1L, 4L))       # a level not read is neither
+  expect_equal(nl_x_plain(c("=1+1", "-2", "Derby", NA)), c("'=1+1", "'-2", "Derby", NA)); expect_equal(nl_x_plain(-2), -2)
+})
+
+nl_x_rows <- function(output) lengths(regmatches(as.character(output$nl_x_table$html), gregexpr('data-nl-x="tick', as.character(output$nl_x_table$html))))
+test_that("every subject and set of columns draws, and Explore agrees with what is in force", {
+  shiny::testServer(nl_env$server, {
+    nl_start(session, NL_EXPLORE); f <- as.data.table(inforce_rv())[severity_level %in% 1:3]; expect_match(output$nl_x_find_say, sprintf("^%d of ", uniqueN(f$flood_area_id))); expect_equal(nl_x_rows(output), NL_X_PAGE); session$setInputs(nl_x = "more|"); expect_equal(nl_x_rows(output), 2L * NL_X_PAGE)
+    for (s in NL_SUBJECTS) { session$setInputs(nl_x = paste0("subj|", s)); for (k in NL_X_SETS[[s]]) { session$setInputs(nl_x = paste0("set|", k)); expect_gt(nl_x_rows(output), 3L); expect_no_match(nl_txt(output$nl_x_table), "could not|Not read|NaN| NA ", info = paste(s, k)); d <- fread(output$nl_x_csv); expect_gte(nrow(d), nl_x_rows(output)); expect_equal(names(d)[1:2], c("Name", "Code")) } }
+  })
+})
+
+test_that("filters change the finding and the download together, and three rows at most compare", {
+  shiny::testServer(nl_env$server, {
+    nl_start(session, NL_EXPLORE); n <- nrow(fread(output$nl_x_csv)); session$setInputs(nl_x_force = "yes"); d <- fread(output$nl_x_csv); expect_lt(nrow(d), n); expect_true(all(d$`In force` != "Nothing in force")); expect_match(output$nl_x_find_say, sprintf("^%d of %d target areas have", nrow(d), nrow(d)))
+    session$setInputs(nl_x_force = "", nl_x_kind = "flood_alert"); expect_no_match(output$nl_x_find_say, "people"); session$setInputs(nl_x_kind = ""); expect_null(output$nl_x_compare)
+    d <- fread(output$nl_x_csv); for (id in d$Code[1:4]) session$setInputs(nl_x = paste0("tick|", id)); a <- nl_txt(output$nl_x_compare); for (i in 1:3) expect_match(a, d$Name[i], fixed = TRUE); expect_equal(lengths(regmatches(output$nl_x_compare$html, gregexpr('scope="col"', output$nl_x_compare$html))), 3L)
+    session$setInputs(nl_x = "clear|"); expect_null(output$nl_x_compare); session$setInputs(nl_x = "sort|0"); d <- fread(output$nl_x_csv); expect_equal(order(tolower(d$Name), method = "radix"), seq_len(nrow(d)))
+    session$setInputs(nl_x = "subj|<b>nowhere</b>"); expect_match(nl_txt(output$nl_x_top), "Target areas")
+  })
+})
+
+test_that("warnings, history and gauges that cannot be read say so on Explore", {
+  e <- nl_env; names <- c("fetch_area_history", "fetch_threshold_board", "fetch_rain_gauges", "fetch_constituency_exposure", "fetch_gauge_area_links"); keep <- mget(names, envir = e); on.exit(for (n in names) assign(n, keep[[n]], envir = e)); for (n in names) assign(n, function(...) stop("down"), envir = e)
+  shiny::testServer(e$server, {
+    nl_start(session, NL_EXPLORE); session$setInputs(nl_x = "set|History"); expect_match(nl_txt(output$nl_x_table), "history of alerts and warnings could not be read"); session$setInputs(nl_x = "subj|Constituencies"); session$setInputs(nl_x = "set|People"); expect_match(nl_txt(output$nl_x_table), "could not be read")
+    session$setInputs(nl_x = "subj|Gauges"); for (k in NL_X_SETS$Gauges) { session$setInputs(nl_x = paste0("set|", k)); expect_match(output$nl_x_find_say, "could not be read"); expect_equal(nl_x_rows(output), 0L) }
+  })
+  w <- e$fetch_warnings_in_force; on.exit(assign("fetch_warnings_in_force", w, envir = e), add = TRUE); e$fetch_warnings_in_force <- function(...) stop("down")
+  shiny::testServer(e$server, { nl_start(session, NL_EXPLORE); expect_match(output$nl_x_find_say, "Something may be in force"); expect_match(nl_txt(output$nl_x_table), "Not read"); expect_no_match(nl_txt(output$nl_x_table), "Nothing in force") })
 })
