@@ -275,8 +275,26 @@ nl_round_demo <- function(p) {
   sf::st_sf(risk_level = c("", "Low", "Medium", "High")[lv], geometry = do.call(c, s))
 }
 
-# The risk map: England in white, with one layer of forecast areas for each day, all in the page so that changing day is instant. Very low is left white, as it is
-# everywhere no area is drawn. `days` is a list of five sf objects (NULL where a day could not be read). `focus` is an sf of one place, which the map closes in on.
+# England and Wales as shapes, from the same outline, to tell which country a forecast area is in.
+nl_land <- function(outline = NL_OUTLINE) {
+  if (is.null(outline)) return(NULL)
+  ring <- function(txt) { n <- as.numeric(strsplit(gsub("[MLZ]", " ", txt), "[ ,]+")[[1L]]); n <- n[!is.na(n)]; m <- matrix(n, ncol = 2L, byrow = TRUE) * 1000; m[, 2L] <- -m[, 2L]; sf::st_polygon(list(rbind(m, m[1L, ]))) }
+  g <- lapply(c("England", "Wales"), function(k) { p <- strsplit(outline[[k]], "Z", fixed = TRUE)[[1L]]; sf::st_union(sf::st_make_valid(sf::st_sfc(lapply(p[nzchar(p)], ring), crs = 27700))) })
+  stats::setNames(g, c("England", "Wales"))
+}
+# Which rows of a day's forecast areas are in `country`: an area with over 25 square km of it, so that a boundary drawn a little differently does not count, or a
+# coastal line within 10 km.
+nl_in_country <- function(p, country, land = NL_LAND) {
+  if (is.null(p) || nrow(p) == 0L) return(logical())
+  g <- sf::st_make_valid(sf::st_geometry(nl_metric(p, 200))); line <- line_rows(p)
+  vapply(seq_along(g), function(i) if (line[i]) isTRUE(as.numeric(sf::st_distance(g[i], land[[country]])) <= 10000) else sum(as.numeric(sf::st_area(sf::st_intersection(g[i], land[[country]])))) > 25e6, logical(1))
+}
+# The highest rank in one country on each day, NA for a day that was not read.
+nl_country_ranks <- function(days, country, land = NL_LAND) vapply(days, function(p) if (is.null(p)) NA_integer_ else nl_poly_rank(p[nl_in_country(p, country, land), ]), integer(1))
+NL_LAND <- tryCatch(nl_land(), error = function(e) NULL)
+
+# The risk map: England and Wales in white, which is what the statement covers, with one layer of forecast areas for each day, all in the page so that changing
+# day is instant. Very low is left white, as it is everywhere no area is drawn. Areas stop at the coast; coastal lines are drawn whole, as they can lie off it. `days` is a list of five sf objects (NULL where a day could not be read). `focus` is an sf of one place, which the map closes in on.
 nl_map <- function(days, day = 1L, focus = NULL, uid = "m", label = "Map of forecast flood risk", outline = NL_OUTLINE) {
   if (is.null(outline)) return(NULL)
   box <- NL_BOX; fit <- "xMidYMid meet"
@@ -288,14 +306,15 @@ nl_map <- function(days, day = 1L, focus = NULL, uid = "m", label = "Map of fore
     p <- days[[i]]
     inner <- if (is.null(p) || nrow(p) == 0L) "" else {
       r <- match(tolower(p$risk_level), c("very low", "low", "medium", "high")); k <- which(!is.na(r) & r >= 2L); k <- k[order(r[k])]
-      if (length(k) == 0L) "" else paste(sprintf("<path class=\"%s-%s\" d=\"%s\"/>", ifelse(line_rows(p)[k], "l", "r"), NL_RISK_CLASS[r[k] + 1L], nl_paths(nl_metric(p[k, ], 200))), collapse = "")
+      if (length(k) == 0L) "" else { l <- line_rows(p)[k]; d <- sprintf("<path class=\"%s-%s\" d=\"%s\"/>", ifelse(l, "l", "r"), NL_RISK_CLASS[r[k] + 1L], nl_paths(nl_metric(p[k, ], 200)))
+        paste0("<g clip-path=\"url(#clip-", uid, ")\">", paste(d[!l], collapse = ""), "</g>", paste(d[l], collapse = "")) }
     }
     sprintf("<g class=\"nl-day\" data-day=\"%d\"%s>%s</g>", i, if (i == day) "" else " hidden", inner)
   }
   htmltools::HTML(sprintf(
-    "<svg class=\"nl-map\" viewBox=\"%.1f %.1f %.1f %.1f\" preserveAspectRatio=\"%s\" role=\"img\" aria-label=\"%s\"><defs><clipPath id=\"clip-%s\"><path d=\"%s\"/></clipPath></defs><path class=\"near\" d=\"%s%s\"/><path class=\"land\" d=\"%s\"/><g clip-path=\"url(#clip-%s)\">%s</g></svg>",
-    box[1L], -box[4L], box[3L] - box[1L], box[4L] - box[2L], fit, htmltools::htmlEscape(label, TRUE), uid, outline[["England"]], outline[["Scotland"]], outline[["Wales"]], outline[["England"]], uid,
-    paste(vapply(seq_along(days), layer, character(1)), collapse = "")))
+    "<svg class=\"nl-map\" viewBox=\"%.1f %.1f %.1f %.1f\" preserveAspectRatio=\"%s\" role=\"img\" aria-label=\"%s\"><defs><clipPath id=\"clip-%s\"><path d=\"%s%s\"/></clipPath></defs><path class=\"near\" d=\"%s\"/><path class=\"land\" d=\"%s%s\"/>%s<path class=\"border\" d=\"%s\"/></svg>",
+    box[1L], -box[4L], box[3L] - box[1L], box[4L] - box[2L], fit, htmltools::htmlEscape(label, TRUE), uid, outline[["England"]], outline[["Wales"]], outline[["Scotland"]], outline[["England"]], outline[["Wales"]],
+    paste(vapply(seq_along(days), layer, character(1)), collapse = ""), outline[["Wales"]]))
 }
 
 # A small level trace: the last 24 hours, the threshold dashed. `tr` has hour and value.
@@ -436,14 +455,14 @@ body.nl-rivers-on .nl-day-pick { display: none; }
 
 .nl-hero { display: flex; flex-wrap: wrap; } .nl-hero > * { min-width: 0; }
 .nl-mapbox { flex: 1 1 460px; background: var(--nl-deep); color: #FFFFFF; padding: 36px var(--nl-side) 32px; display: flex; flex-direction: column; gap: 20px; } .nl-mapbox > p { font-weight: 600; }
-.nl-map { width: 100%; height: 640px; flex: 1 0 auto; display: block; } .nl-map .near { fill: #24466C; } .nl-map .land { fill: #FFFFFF; }
+.nl-map { width: 100%; height: 640px; flex: 1 0 auto; display: block; } .nl-map .near { fill: #24466C; } .nl-map .land { fill: #FFFFFF; } .nl-map .border { fill: none; stroke: #0B2545; stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
 .nl-map .r-low { fill: #F5D33B; } .nl-map .r-med { fill: #F0902B; } .nl-map .r-high { fill: #C2202A; }
 .nl-map [class^="l-"] { fill: none; stroke-width: 6px; vector-effect: non-scaling-stroke; } .nl-map .l-low { stroke: #F5D33B; } .nl-map .l-med { stroke: #F0902B; } .nl-map .l-high { stroke: #C2202A; }
 .nl-days { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
 .nl-days button { font: inherit; font-size: 15px; font-weight: 600; text-align: left; border: 0; border-top: 6px solid var(--c, #8A99A8); border-radius: 0; background: var(--nl-deep2); color: #FFFFFF; padding: 10px 10px 12px; min-height: 64px; cursor: pointer; }
 .nl-days button span { display: block; font-weight: 400; } .nl-days button[aria-pressed="true"] { background: #FFFFFF; color: #0B2545; }
 .c-vlow, .c-none { --c: #DCEBDD; } .c-low { --c: #F5D33B; } .c-med { --c: #F0902B; } .c-high { --c: #C2202A; } .c-na { --c: #8A99A8; }
-.nl-story { flex: 1.15 1 520px; padding: 36px var(--nl-side) 32px clamp(20px, 4vw, 56px); display: flex; flex-direction: column; gap: 24px; } .nl-story .nl-lede { max-width: 34em; }
+.nl-story { flex: 1.15 1 520px; padding: 36px var(--nl-side) 32px clamp(20px, 4vw, 56px); display: flex; flex-direction: column; gap: 24px; } .nl-story .nl-lede { max-width: 34em; } .nl .nl-eng { font-size: 21px; font-weight: 600; }
 .nl-three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 2px solid var(--nl-ink); margin-top: 8px; } .nl-three > div { padding: 14px 12px 0 0; }
 .nl-three b { display: block; font-size: 68px; line-height: 1; font-weight: 700; } .nl-three span { display: block; font-weight: 600; margin-top: 8px; }
 .nl-log { display: grid; grid-template-columns: 5.5em minmax(0, 1fr); gap: 0 12px; margin: 0; }
@@ -490,7 +509,7 @@ body.nl-rivers-on .nl-day-pick { display: none; }
   body.nl-places .nl-pick, .nl-day-pick { flex-basis: 100%; margin-top: 8px; }
   .nl h2 { font-size: 24px; } .nl .nl-lede { font-size: 18px; } .nl-sec { padding: 32px 20px; } .nl-sec.tint { padding-top: 32px; }
   .nl-now .nl-hero { flex-direction: column; } .nl-story { display: contents; } .nl .nl-story > * { margin: 0 20px; } .nl-now .nl-hero > .nl-mapbox { order: 4; flex: none; padding: 16px 20px 20px; gap: 14px; }
-  .nl-story > .s1 { order: 1; font-size: 15px; padding-top: 8px; } .nl-story > h1 { order: 2; font-size: 38px; letter-spacing: -.03em; } .nl .nl-story > .s3 { order: 3; margin: 18px 20px 24px; } .nl-story > .nl-lede, .nl-story .s3 .nl-soft, .nl .long, .nl .nl-soft-w { display: none; } .nl .short { display: block; } .nl .short.after { display: inline; font-weight: 400; }
+  .nl-story > .s1 { order: 1; font-size: 15px; padding-top: 8px; } .nl-story > .nl-eng { order: 2; font-size: 18px; margin-top: 12px; } .nl-story > h1 { order: 2; font-size: 38px; letter-spacing: -.03em; } .nl .nl-story > .s3 { order: 3; margin: 18px 20px 24px; } .nl-story > .nl-lede, .nl-story .s3 .nl-soft, .nl .long, .nl .nl-soft-w { display: none; } .nl .short { display: block; } .nl .short.after { display: inline; font-weight: 400; }
   .nl-story .s5 { order: 6; padding-bottom: 28px; } .nl-ph { display: block; order: 5; padding: 22px 20px; } .nl-now #nl_now_table, .nl-now #nl_now_rivers { display: none !important; }
   .nl-three { margin-top: 0; } .nl-three b { font-size: 46px; } .nl-three span { margin-top: 2px; font-size: 15px; } .nl-map { height: 385px; } .nl-days { gap: 3px; } .nl-days button { padding: 6px 2px; min-height: 48px; text-align: center; } .nl-days button span, .nl-days button em { display: none; }
   .nl-log { display: block; } .nl-log dt { float: left; border: 0; margin-right: 6px; } .nl .nl-log dd { border-bottom: 1px solid var(--nl-rule); } .nl .nl-log dd:last-child { border: 0; }
@@ -537,6 +556,12 @@ new_look_server <- function(input, output, session, app) {
   day_polys  <- reactive({ app$data_version(); id <- sid(); lapply(DAY, function(d) if (is.null(id)) NULL else quiet(fetch_risk_polygons(id, d))) })
   map_polys  <- reactive(lapply(day_polys(), function(p) if (demo) quiet(nl_round_demo(p)) else p))
   day_ranks  <- reactive(vapply(day_polys(), nl_poly_rank, integer(1)))
+  # The statement covers England and Wales, and this tool is for England. When the highest risk is in Wales alone, the highest in England; NA otherwise.
+  england_only <- reactive({
+    r <- day_ranks(); top <- if (all(is.na(r))) 0L else max(r, na.rm = TRUE); if (top < 2L || is.null(NL_LAND)) return(NA_integer_)
+    en <- quiet(nl_country_ranks(day_polys(), "England")); wa <- quiet(nl_country_ranks(day_polys(), "Wales"))
+    if (is.null(en) || is.null(wa) || anyNA(en) || max(en) >= top || max(wa, na.rm = TRUE) < top) NA_integer_ else max(en)
+  })
   areas_of   <- function(id) lapply(DAY, function(d) if (is.null(id)) NULL else tbl(fetch_ea_areas_for_statement(id, d)))
   # The target area table is written after the polygons. When the statement has risk polygons and the table has no row for any day, it has not been written: not known.
   day_areas  <- reactive({ app$data_version(); a <- areas_of(sid()); r <- day_ranks(); if (sum(vapply(a, NROW, integer(1))) == 0L && any(r > 1L, na.rm = TRUE)) rep(list(NULL), 5L) else a })
@@ -587,6 +612,7 @@ new_look_server <- function(input, output, session, app) {
   output$nl_now_top <- renderUI({
     s <- stmt(); r <- day_ranks(); fo <- forums(); w <- worst_day(); f <- inforce(); past <- then_day(); gone <- !is.null(past); on <- if (gone) past else today(); top <- if (all(is.na(r))) NA else max(r, na.rm = TRUE)
     at <- if (is.null(fo) || is.na(top) || top < 2L) NULL else fo$name[apply(as.matrix(fo[paste0("d", DAY)]) == top, 1L, function(v) any(v, na.rm = TRUE))]
+    eng <- england_only(); if (!is.na(eng) && length(at) == 0L) at <- "Wales"
     upd <- if (gone) FALSE else quiet(fetch_rfg_updates()); cur <- if (is.null(upd) || gone) NULL else rfg_current(upd); tot <- if (is.null(cur)) NULL else quiet(rfg_totals(fetch_rfg_exposure(cur$update_key)))
     under <- if (is.null(tot) || nrow(tot) == 0L) NA else if (!is.na(tot$people_valid[1L])) tot$people_valid[1L] else tot$people[1L]
     ch <- if (!gone) nl_changes(s, moves(), upd, f, forum_of = forum_of(), rfg_people = under) else
@@ -594,7 +620,7 @@ new_look_server <- function(input, output, session, app) {
     n <- if (is.null(f)) rep(NA_integer_, 3L) else vapply(1:3, function(l) length(unique(f$flood_area_id[f$severity_level == l])), integer(1))
     count <- function(v, long, short, tone) tags$div(tags$b(class = if (is.na(v)) "t-quiet" else if (v == 0L) "t-zero" else tone, if (is.na(v)) "-" else nl_num(v)), tags$span(class = "long", if (is.na(v)) paste0(long, "s, not read") else nl_plural(v, long)), tags$span(class = "short", short))
     hit <- if (is.null(fo) || anyNA(fo$severe)) NA_integer_ else sum(fo$severe + fo$warnings + fo$alerts > 0L); read <- app$read_at("inforce")
-    svg <- quiet(nl_map(map_polys(), w, NULL, "now", "Map of England shaded by forecast flood risk for the chosen day")); inf <- if (is.null(fo) || is.na(hit)) NULL else fo[fo$severe + fo$warnings + fo$alerts > 0L, , drop = FALSE]
+    svg <- quiet(nl_map(map_polys(), w, NULL, "now", "Map of England and Wales shaded by forecast flood risk for the chosen day")); inf <- if (is.null(fo) || is.na(hit)) NULL else fo[fo$severe + fo$warnings + fo$alerts > 0L, , drop = FALSE]
     tags$section(class = "nl-hero",
       tags$div(class = "nl-mapbox", tags$p(tags$span(class = "nl-soft-w", "Flood risk forecast for "), tags$span(class = "nl-dayname", `aria-live` = "polite", nl_day(dates()[w]))),
         if (is.null(svg)) tags$p("The map could not be drawn.") else svg,
@@ -604,6 +630,7 @@ new_look_server <- function(input, output, session, app) {
       tags$div(class = "nl-story",
         tags$p(class = "nl-soft s1", sprintf("%s. ", nl_day(on, if (gone) "%A %d %B %Y" else "%A %d %B")), tags$span(class = "long", if (is.null(s)) "The latest Flood Guidance Statement could not be read." else sprintf("Flood Guidance Statement %s, issued %s.", s$statement_id, fmt_statement_time(s$issued_at, if (as.Date(as_utc(s$issued_at)) == on) "%H:%M" else "%a %d %b %H:%M"))), if (demo) " Invented data, for demonstration."),
         tags$h1(nl_headline(r, dates(), at, if (is.null(fo)) NA else nrow(fo), if (gone) NULL else today())),
+        if (identical(at, "Wales")) tags$p(class = "nl-eng", sprintf("The highest risk in England is %s.", NL_RISK_WORD[eng + 1L])),
         if (!is.null(s) && !is.na(s$headline) && nzchar(s$headline)) tags$p(class = "nl-lede", s$headline),
         tags$div(class = "s3", tags$div(class = "nl-three", count(n[1L], "severe flood warning", "severe", "t-sev"), count(n[2L], "flood warning", "warnings", "t-sev"), count(n[3L], "flood alert", "alerts", "t-alert")),
           tags$p(class = if (is.null(f)) "" else "nl-soft", style = "margin-top:24px", if (is.null(f)) (if (gone) "The warnings in force that day could not be read. Something may have been in force." else "The warnings in force could not be read. Something may be in force.") else

@@ -200,3 +200,16 @@ test_that("times are shown in UTC all year, not moved to the summer clock", {
   expect_equal(format(x$rows$at, "%H:%M"), "11:00")
   shiny::testServer(nl_env$server, { nl_start(session, "Now"); expect_match(nl_txt(output$nl_read_at), "All times UTC") })
 })
+
+test_that("risk in Wales is drawn, and the page says when the highest risk is there and not in England", {
+  b <- function(x0, y0, x1, y1) sf::st_polygon(list(rbind(c(x0, y0), c(x1, y0), c(x1, y1), c(x0, y1), c(x0, y0)))); at <- function(level, ...) sf::st_transform(sf::st_sf(risk_level = level, geometry = sf::st_sfc(..., crs = 27700)), 4326)
+  out <- nl_outline(file.path(app_root, "outline.tsv")); land <- nl_land(out); wales <- b(260000, 180000, 310000, 220000); devon <- b(230000, 60000, 290000, 110000); p <- at(c("Medium", "Low"), wales, devon)
+  expect_equal(as.numeric(sum(sf::st_area(land$Wales))) / 1e6, 20800, tolerance = 0.05); expect_equal(as.numeric(sum(sf::st_area(land$England))) / 1e6, 130300, tolerance = 0.05)
+  expect_equal(nl_in_country(p, "Wales", land), c(TRUE, FALSE)); expect_equal(nl_in_country(p, "England", land), c(FALSE, TRUE)); expect_equal(nl_country_ranks(list(p, NULL, p[0, ]), "England", land), c(2L, NA, 0L))
+  h <- as.character(nl_map(rep(list(p), 5L), 1L, outline = out)); clip <- sub(".*<clipPath[^>]*>(.*)</clipPath>.*", "\\1", h); expect_match(clip, substr(out[["Wales"]], 1L, 60L), fixed = TRUE)
+  l <- at("Medium", sf::st_linestring(rbind(c(150000, 20000), c(230000, 40000)))); x <- as.character(nl_map(rep(list(l), 5L), 1L, outline = out)); expect_match(x, "</g><path class=\"l-med\"", fixed = TRUE)      # outside the clip
+  e <- nl_env; keep <- e$fetch_risk_polygons; round <- e$nl_round_demo; on.exit({ assign("fetch_risk_polygons", keep, envir = e); assign("nl_round_demo", round, envir = e) }); assign("nl_round_demo", function(g) g, envir = e)
+  page <- function(q) { assign("fetch_risk_polygons", function(statement_id, day_index) q, envir = e); shiny::testServer(e$server, { nl_start(session, "Now"); got <<- nl_txt(output$nl_now_top) }); got }; got <- NULL
+  e2 <- e$fetch_ea_areas_for_statement; assign("fetch_ea_areas_for_statement", function(statement_id, day_index) { a <- e2(4812, 3); a[, risk_level := "Low"][] }, envir = e); on.exit(assign("fetch_ea_areas_for_statement", e2, envir = e), add = TRUE)
+  expect_match(page(p), "Medium flood risk in Wales from today.*The highest risk in England is Low\\."); expect_no_match(page(at("Medium", devon)), "Wales|highest risk in England")
+})
