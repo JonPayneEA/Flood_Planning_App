@@ -1343,6 +1343,28 @@ fetch_rain_hours <- function(measure_uri, cap = 100) {
   data.table(hour = now - (23:0) * 3600, mm = round(mm * w / sum(w), 1))
 }
 
+# The same gauges by quarter of an hour, for the map of where it is raining: showers that build through the day, the last hour adding up to the gauge's own. The newest quarter has
+# not arrived from most of them, as on a real day.
+RAIN_STEPS_BACK <- 110L
+fetch_rain_steps <- function(last_step, cap = 100) {
+  g <- demo_rain_gauges(); g <- g[value_type == "total" & !is.na(mm_24h) & mm_24h <= 200]
+  k <- 0:RAIN_STEPS_BACK
+  data.table(measure_uri = g$measure_uri, steps = vapply(seq_len(nrow(g)), function(i) {
+    w <- pmax(0, sin((k + i * 5) / 9)) * k / RAIN_STEPS_BACK; w[k > RAIN_STEPS_BACK - 5L] <- 0
+    mm <- if (sum(w) > 0) round(pmax(0, g$mm_24h[i] - g$mm_1h[i]) * w / sum(w) * 5) / 5 else w
+    mm[k > RAIN_STEPS_BACK - 5L] <- round(g$mm_1h[i] / 4 * 5) / 5
+    keep <- k < RAIN_STEPS_BACK | i %% 4L == 0L
+    paste(sprintf("%d:%.1f", k[keep], mm[keep]), collapse = ",")
+  }, character(1)))
+}
+fetch_rain_month_totals <- function(from, to, cap = 100) {
+  g <- demo_rain_gauges(); g <- g[value_type == "total"]
+  rbindlist(lapply(g$measure_uri, function(u) { d <- fetch_rain_period(u, from, cap); d <- d[day < as.Date(to)]; data.table(measure_uri = u, mm = sum(d$mm), days = nrow(d)) }))
+}
+fetch_rain_month_means <- function(start_month, day) {
+  g <- demo_rain_gauges(); r <- fetch_rain_reference("1", start_month, 1L); data.table(id = unique(stats::na.omit(g$wiski_id)), mean = r$mean[r$day == day])
+}
+
 # Demo boundaries for the areas in force, for the icons on the Overview map.
 fetch_area_shapes <- function(area_ids) {
   a <- demo_ea_areas()

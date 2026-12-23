@@ -703,6 +703,57 @@ fetch_rain_hours <- function(measure_uri, cap = 100) {
   d[]
 }
 
+# fetch_rain_steps(), fetch_rain_month_totals() and fetch_rain_month_means(): for the Rivers and rain page of the new look (newlook_rain.R).
+# fetch_rain_steps(): what every rain gauge recorded in each quarter of an hour, for the map of where it is raining. `last_step` is the newest quarter wanted, counted
+#   in quarters of an hour since 1970; it is part of the cache key, so a new quarter is read when it comes. One row per measure, with its readings joined as "step:mm" and the
+#   steps numbered from 0 (RAIN_STEPS_BACK quarters before the last). One row in place of a hundred keeps the read quick. A quarter with no reading is absent, never nought,
+#   and a reading outside 0 to `cap` mm is left out, as in the gauge totals.
+RAIN_STEPS_BACK <- 110L
+fetch_rain_steps <- function(last_step, cap = 100) {
+  last <- suppressWarnings(as.numeric(last_step)[1L]); if (is.na(last) || !is.finite(last)) stop("last_step must be a number")
+  cap <- suppressWarnings(as.numeric(cap)[1L]); cap <- if (is.na(cap) || !is.finite(cap)) 100 else min(max(cap, 1), 1000)
+  first <- floor(last) - RAIN_STEPS_BACK
+  db_query(sprintf("
+    WITH q AS (
+      SELECT r.measure_uri, CAST(unix_timestamp(r.date_time) / 900 AS BIGINT) - %.0f AS step, ROUND(MAX(r.value), 2) AS mm
+      FROM %s r JOIN %s g ON g.measure_uri = r.measure_uri
+      WHERE g.parameter = 'rainfall'
+        AND r.reading_date >= date_sub(current_date(), 2)
+        AND r.date_time >= timestamp_seconds(%.0f) AND r.date_time <= timestamp_seconds(%.0f)
+        AND unix_timestamp(r.date_time) %% 900 = 0
+        AND r.value BETWEEN 0 AND %s
+      GROUP BY r.measure_uri, CAST(unix_timestamp(r.date_time) / 900 AS BIGINT)
+    )
+    SELECT measure_uri, array_join(collect_list(concat(CAST(step AS STRING), ':', CAST(mm AS STRING))), ',') AS steps
+    FROM q GROUP BY measure_uri
+  ", first, TBL_RT_ALL, TBL_RT_REGISTER, first * 900, floor(last) * 900, cap))
+}
+# fetch_rain_month_totals(): the rain at every gauge over the complete rain days from `from` up to, not including, `to` (dates made in R), and how many of those days hold
+#   at least 95% of their 96 readings. fetch_rain_month_means(): the HadUK-Grid mean at every gauge's cell to the end of one day of a month (job 44).
+fetch_rain_month_totals <- function(from, to, cap = 100) {
+  cap <- suppressWarnings(as.numeric(cap)[1L]); cap <- if (is.na(cap) || !is.finite(cap)) 100 else min(max(cap, 1), 1000)
+  from <- format(as.Date(from), "%Y-%m-%d"); to <- format(as.Date(to), "%Y-%m-%d")
+  db_query(sprintf("
+    WITH d AS (
+      SELECT r.measure_uri, CAST(r.date_time - INTERVAL 9 HOURS AS DATE) AS day, SUM(r.value) AS mm, COUNT(*) AS n
+      FROM %s r JOIN %s g ON g.measure_uri = r.measure_uri
+      WHERE g.parameter = 'rainfall'
+        AND r.reading_date >= DATE '%s'
+        AND r.date_time >= TIMESTAMP '%s 09:00:00' AND r.date_time < TIMESTAMP '%s 09:00:00'
+        AND minute(r.date_time) %% 15 = 0 AND second(r.date_time) = 0
+        AND r.value BETWEEN 0 AND %s
+      GROUP BY r.measure_uri, CAST(r.date_time - INTERVAL 9 HOURS AS DATE)
+    )
+    SELECT measure_uri, SUM(mm) AS mm, SUM(CASE WHEN n >= 92 THEN 1 ELSE 0 END) AS days
+    FROM d GROUP BY measure_uri
+  ", TBL_RT_ALL, TBL_RT_REGISTER, from, from, to, cap))
+}
+fetch_rain_month_means <- function(start_month, day) {
+  m <- as.integer(start_month)[1L]; d <- as.integer(day)[1L]
+  if (is.na(m) || m < 1L || m > 12L || is.na(d) || d < 1L || d > 31L) stop("no such day")
+  db_query(sprintf("SELECT id, mean FROM %s WHERE start_month = %d AND n_months = 1 AND day = %d", TBL_RAIN_REFERENCE, m, d))
+}
+
 # fetch_area_gauges(): every Observed flood warning threshold linked to a gauge for ONE warning area (job 28's target_area), with each gauge's newest level
 #   and its level two to four hours ago, as fetch_threshold_board() but for the area detail page. All of the area's thresholds come back, not only the lowest.
 fetch_area_gauges <- function(area_id) {
@@ -2251,6 +2302,9 @@ fetch_sites_no_warning <- with_cache(fetch_sites_no_warning, "sites_no_warning",
 fetch_level_traces                 <- with_cache(fetch_level_traces,                 "level_traces", ttl = min(CACHE_TTL_SECONDS, 300))
 fetch_gauge_position               <- with_cache(fetch_gauge_position,               "gauge_position", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_rain_hours                   <- with_cache(fetch_rain_hours,                   "rain_hours", ttl = min(CACHE_TTL_SECONDS, 300))
+fetch_rain_steps                   <- with_cache(fetch_rain_steps,                   "rain_steps", ttl = min(CACHE_TTL_SECONDS, 120))
+fetch_rain_month_totals            <- with_cache(fetch_rain_month_totals,            "rain_month_totals", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
+fetch_rain_month_means             <- with_cache(fetch_rain_month_means,             "rain_month_means", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_area_shapes                  <- with_cache(fetch_area_shapes,                  "area_shapes", ttl = max(CACHE_TTL_SECONDS, 1800))
 fetch_threshold_board              <- with_cache(fetch_threshold_board,              "threshold_board", ttl = min(CACHE_TTL_SECONDS, 60))
 fetch_area_overlaps                <- with_cache(fetch_area_overlaps,                "area_overlaps", ttl = max(CACHE_TTL_SECONDS, 0) * 6)

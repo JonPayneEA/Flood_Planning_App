@@ -261,3 +261,13 @@ test_that("the message and critical site queries clean what the browser sends", 
   d$fetch_critical_sites(paste0("A", 1:1500)); expect_length(d$captured, n + 2L); expect_match(d$captured[n + 1L], "a.site_id IN (SELECT site_id FROM", fixed = TRUE)
   d$fetch_sites_no_warning(); expect_match(d$captured[length(d$captured)], "COALESCE(a.warned, 0) = 0", fixed = TRUE)
 })
+
+test_that("the rain map's readings are one compact row a gauge, and take only numbers and dates", {
+  d <- load_data_layer(); d$fetch_rain_steps(1981000, "1) OR (1=1"); q <- d$captured[1L]
+  expect_match(q, "array_join(collect_list(", fixed = TRUE); expect_match(q, "- 1980890 AS step", fixed = TRUE); expect_match(q, "timestamp_seconds(1782801000)", fixed = TRUE); expect_match(q, "timestamp_seconds(1782900000)", fixed = TRUE)
+  expect_match(q, "g.parameter = 'rainfall'", fixed = TRUE); expect_match(q, "BETWEEN 0 AND 100", fixed = TRUE); expect_match(q, "date_sub(current_date(), 2)", fixed = TRUE); expect_no_match(q, "OR (1=1", fixed = TRUE)
+  expect_error(d$fetch_rain_steps("x; DROP TABLE t"), "must be a number")
+  d$fetch_rain_month_totals(as.Date("2026-12-01"), as.Date("2026-12-23")); q <- d$captured[2L]
+  expect_match(q, "TIMESTAMP '2026-12-01 09:00:00'", fixed = TRUE); expect_match(q, "< TIMESTAMP '2026-12-23 09:00:00'", fixed = TRUE); expect_match(q, "n >= 92", fixed = TRUE); expect_error(d$fetch_rain_month_totals("'; DROP", "x"))
+  d$fetch_rain_month_means(12L, 22L); expect_match(d$captured[3L], "start_month = 12 AND n_months = 1 AND day = 22", fixed = TRUE); expect_error(d$fetch_rain_month_means(13L, 1L), "no such day"); expect_error(d$fetch_rain_month_means("1 OR 1=1", 1L))
+})

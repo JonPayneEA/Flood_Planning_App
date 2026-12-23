@@ -8,6 +8,7 @@ source(file.path(app_root, "newlook_rapid.R"), local = FALSE)
 source(file.path(app_root, "newlook_messages.R"), local = FALSE)
 source(file.path(app_root, "newlook_sites.R"), local = FALSE)
 source(file.path(app_root, "newlook_explore.R"), local = FALSE)
+source(file.path(app_root, "newlook_rain.R"), local = FALSE)
 
 nl_now <- as.POSIXct("2026-10-15 12:00:00", tz = "UTC")
 nl_d <- as.Date("2026-10-15") + 0:4
@@ -106,7 +107,7 @@ nl_env <- local({
   for (n in ls(consts_nl, all.names = TRUE)) assign(n, get(n, consts_nl), envir = env)
   env$DEMO_MODE <- TRUE; env$NEW_LOOK <- TRUE; env$AUTO_REFRESH_SECONDS <- 0; env$CACHE_TTL_SECONDS <- 0
   old <- setwd(app_root); on.exit(setwd(old))
-  for (f in c("theme.R", "guide.R", "newlook.R", "newlook_rapid.R", "newlook_messages.R", "newlook_sites.R", "newlook_explore.R", "app_server.R")) source(f, local = env)
+  for (f in c("theme.R", "guide.R", "newlook.R", "newlook_rapid.R", "newlook_messages.R", "newlook_sites.R", "newlook_explore.R", "newlook_rain.R", "app_server.R")) source(f, local = env)
   env$db_query <- function(sql) stop("blocked")
   env
 })
@@ -122,7 +123,7 @@ test_that("the three pages draw on the demo data and agree with each other on wh
     session$setInputs(main_tabs = "Local", nl_go = "ctyua|nowhere"); expect_match(nl_txt(output$nl_place_top), "Local authority")
     for (k in c("lrf", "ctyua", "const", "ea")) { session$setInputs(nl_go = paste0(k, "|none")); expect_match(nl_txt(output$nl_place_top), "The forecast"); expect_match(output$nl_place_top$html, "nl-map"); expect_match(nl_txt(output$nl_place_who), "Who is exposed"); expect_match(nl_txt(output$nl_place_months), "twelve months") }
     session$setInputs(nl_go = "lrf|none"); expect_no_match(nl_txt(output$nl_place_time), "No alert or warning has been in force")
-    session$setInputs(main_tabs = "Rivers and rain"); expect_match(nl_txt(output$nl_gauge), "its threshold"); expect_match(nl_txt(output$nl_gauge_list), "Closest to a threshold"); expect_match(nl_txt(output$nl_gauge), "mm at"); expect_match(output$nl_gauge$html, "nl-rain")
+    session$setInputs(main_tabs = "Rivers and rain"); expect_match(nl_txt(output$nl_gauge), "its threshold"); expect_match(nl_txt(output$nl_gauge), "mm at"); expect_match(output$nl_gauge$html, "nl-rain")
   })
 })
 

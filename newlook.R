@@ -1,6 +1,6 @@
 # =============================================================================
 # newlook.R -- the draft of the new look: Now, Local, Rivers and rain, and a page for each target area.
-# Rapid guidance is in newlook_rapid.R, and Explore in newlook_explore.R, newlook_messages.R and newlook_sites.R.
+# Rivers and rain is in newlook_rain.R, Rapid guidance in newlook_rapid.R, and Explore in newlook_explore.R, newlook_messages.R and newlook_sites.R.
 #
 # Off unless FGS_NEW_LOOK=1. When it is on the app opens on Now, and the pages people have today stay behind "Record", unchanged. Nothing here
 # writes, and nothing here has a query of its own: every figure comes from the fetch functions in data.R.
@@ -465,7 +465,7 @@ new_look_tabs <- function() list(
     uiOutput("nl_ta_message"), uiOutput("nl_ta_time"), uiOutput("nl_ta_gauges"), uiOutput("nl_ta_who"), uiOutput("nl_ta_spread"), uiOutput("nl_ta_sites"), uiOutput("nl_ta_months"))),
   nl_rapid_tab(),
   nl_explore_tab(),
-  shiny::tabPanel("Rivers and rain", tags$div(class = "nl nl-split", tags$section(class = "nl-river", uiOutput("nl_gauge")), tags$section(class = "nl-list", uiOutput("nl_gauge_list")))))
+  nl_rain_tab())
 
 nl_icon <- function(d) HTML(sprintf("<svg width=\"22\" height=\"22\" viewBox=\"0 0 18 18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" aria-hidden=\"true\">%s</svg>", d))
 new_look_header <- function() tagList(tags$header(class = "nl nl-head",
@@ -613,10 +613,7 @@ body.nl-rivers-on .nl-day-pick { display: none; }
 .nl :is(.nl-spark, .nl-level) circle { fill: var(--nl-ink); } .nl .nl-level circle.hole { fill: var(--nl-bg); stroke: var(--nl-ink); stroke-width: 3; } .nl .grid { stroke: var(--nl-rule); stroke-width: 1; opacity: .7; } .nl .axis { stroke: var(--nl-ink); stroke-width: 1.5; } .nl .over { fill: var(--nl-over); } .nl-rain rect { fill: #3E8FCC; }
 .nl-level text.ink, .nl svg .thr-t, .nl svg .now-t { paint-order: stroke; stroke: var(--nl-bg); stroke-width: 5px; stroke-linejoin: round; } .nl svg .thr-t { fill: var(--nl-sev); font-weight: 600; font-size: 16px; } .nl svg .now-t { fill: var(--nl-ink); font-weight: 700; font-size: 22px; }
 
-.nl.nl-split { display: flex; flex-wrap: wrap; border-top: 1px solid var(--nl-rule); } .nl-split > * { min-width: 0; }
-.nl-river { flex: 2.1 1 620px; padding: 40px var(--nl-side) 48px; } .nl-river h1 { font-size: clamp(34px, 3.6vw, 52px); line-height: 1.05; } .nl-river .nl-scroll { direction: rtl; } .nl-charts { min-width: 640px; direction: ltr; } .nl-charts p { font-weight: 600; margin: 0 0 4px; position: sticky; left: 0; width: max-content; } .nl-charts p + svg + p { margin-top: 14px; } .nl-charts svg { width: 100%; display: block; }
-.nl-list { flex: 1 1 400px; background: var(--nl-tint); padding: 40px clamp(20px, 2.8vw, 40px) 48px; } .nl-list h2 { font-size: 26px; line-height: 1.15; } .nl-list h3 { margin: 28px 0 6px; font-size: 19px; } .nl-list th, .nl-list td { padding: 13px 10px; } .nl-list tbody th { font-weight: 400; }
-.nl-list tr.on > * { background: var(--nl-deep); color: #FFFFFF; font-weight: 700; } .nl-list tr.on a { color: #FFFFFF; text-decoration: none; }
+.nl-charts { min-width: 640px; direction: ltr; } .nl-charts p { font-weight: 600; margin: 0 0 4px; position: sticky; left: 0; width: max-content; } .nl-charts p + svg + p { margin-top: 14px; } .nl-charts svg { width: 100%; display: block; }
 
 .nl-placehero { background: var(--nl-deep); color: #FFFFFF; } .nl-say { flex: 1.5 1 560px; padding: 56px var(--nl-side); display: flex; flex-direction: column; justify-content: center; gap: 22px; }
 .nl .nl-say h1 { font-size: clamp(38px, 4.6vw, 66px); line-height: 1.02; } .nl .nl-say p { font-size: 24px; line-height: 1.4; max-width: 27em; } .nl .nl-say p + p { font-size: 17px; line-height: 1.5; color: #D5DEE8; max-width: none; }
@@ -656,10 +653,10 @@ body.nl-rivers-on .nl-day-pick { display: none; }
   .nl-log { display: block; } .nl-log dt { float: left; border: 0; margin-right: 6px; } .nl .nl-log dd { border-bottom: 1px solid var(--nl-rule); } .nl .nl-log dd:last-child { border: 0; }
   .nl-say { padding: 32px 20px; flex-basis: auto; } .nl .nl-say p { font-size: 20px; } .nl .nl-say p + p { font-size: 16px; } .nl-placehero { flex-direction: column; } .nl-bleed { flex: none; min-height: 320px; }
   .nl-time { min-width: 0; grid-template-columns: minmax(0, 1fr); row-gap: 6px; } .nl-time > span:empty { display: none; } .nl-time .lab { margin-top: 6px; } .nl-seven { font-size: 12px; } .nl-seven .nl-chip { padding-left: 4px; font-size: 12px; line-height: 44px; white-space: nowrap; overflow: hidden; } .nl-track { height: 30px; } .nl-track i { line-height: 30px; font-size: 13px; padding-left: 5px; } .nl-plot > u { top: 0; }
-  .nl .nl-big { font-size: 60px; } .nl-two > * { flex-basis: 100% !important; } .nl-bar { font-size: 15px; } .nl-months { gap: 3px; font-size: 13px; } .nl-river { padding: 24px 20px 32px; flex-basis: 100%; } .nl-river h1 { font-size: 34px; } .nl-list { flex-basis: 100%; }
+  .nl .nl-big { font-size: 60px; } .nl-two > * { flex-basis: 100% !important; } .nl-bar { font-size: 15px; } .nl-months { gap: 3px; font-size: 13px; }
   .nl-read span:last-child { text-align: left; }
 }
-)---", nl_rapid_css(), nl_explore_css())
+)---", nl_rapid_css(), nl_explore_css(), nl_rain_css())
 
 # ---- The server --------------------------------------------------------------------------------------------------------------------------
 
@@ -828,42 +825,6 @@ new_look_server <- function(input, output, session, app) {
         tags$p(class = "nl-note", style = "margin-top:14px", "Last 24 hours. The dashed line is the warning threshold.")))
   })
 
-  picked_gauge <- reactiveVal(NULL)
-  gauge <- reactive({ g <- gauges(); if (is.null(g) || nrow(g) == 0L) return(NULL); k <- match(picked_gauge() %||% "", g$measure_uri); as.list(g[if (is.na(k)) 1L else k, , drop = FALSE]) })
-  rain_near <- reactive({
-    g <- gauge(); if (is.null(g)) return(NULL); r <- quiet(rain_prepare(as.data.table(fetch_rain_gauges(RAIN_MAX_READING)))); if (is.null(r)) return(list(why = "The rain gauges could not be read."))
-    p <- tbl(fetch_gauge_position(g$measure_uri)); if (is.null(p) || nrow(p) == 0L || is.na(p$lat[1L])) return(list(why = "This gauge has no position, so the nearest rain gauge is not known."))
-    near <- nl_near_rain(r, as.numeric(p$lat[1L]), as.numeric(p$long[1L])); if (is.null(near)) return(list(why = "No rain gauge within 30 km has a usable reading."))
-    h <- tbl(fetch_rain_hours(near$measure_uri, RAIN_MAX_READING)); list(near = near, hours = h, why = if (is.null(h) || nrow(h) == 0L) "The hourly rain could not be read.")
-  })
-  output$nl_gauge <- renderUI({
-    g <- gauge(); if (is.null(g)) return(tagList(tags$h1("Rivers"), tags$p(class = "nl-lede", if (is.null(gauges())) no_board else "No gauge with a threshold has a recent reading.")))
-    age <- round(as.numeric(difftime(Sys.time(), g$last_time, units = "mins"))); f <- app$inforce(); tr <- traces()[[g$measure_uri]]; rn <- rain_near()
-    crossed <- if (g$headroom <= 0) nl_crossed(tr, g$threshold) else as.POSIXct(NA)
-    here <- if (is.null(f)) INFORCE_UNKNOWN else { k <- which(f$flood_area_id == g$area_id & f$severity_level %in% 1:3); if (length(k) == 0L) "Nothing is in force for its target area." else sprintf("%s in force for its target area.", IN_FORCE_LABELS[[as.character(min(f$severity_level[k]))]]) }
-    title <- if (g$headroom > 0) sprintf("%s is %s its threshold", g$name, nl_headroom_text(g$headroom)) else if (!is.na(crossed)) sprintf("%s passed its threshold at about %s", g$name, format(round(nl_utc(crossed), "hours"), "%H:%M")) else sprintf("%s has been above its threshold for a day", g$name)
-    if (g$headroom <= 0 && is.na(crossed) && (is.null(tr) || nrow(tr) < 20L || any(tr$value < g$threshold))) title <- sprintf("%s is above its threshold", g$name)
-    t0 <- if (is.null(tr) || nrow(tr) == 0L) as.numeric(g$last_time) - 86400 else as.numeric(min(tr$hour)) + 1800; X <- nl_x_axis(t0, as.numeric(g$last_time)); rh <- if (is.null(rn$why)) rn$hours[as.numeric(hour) + 3600 > t0 & as.numeric(hour) < as.numeric(g$last_time)] else NULL
-    tagList(tags$h1(title),
-      tags$p(class = "nl-lede", style = "margin:14px 0 28px", sprintf("It stands at %.2f\u00a0m, %s, and is %s. %s%s", g$last_value, nl_headroom_text(g$headroom), if (is.na(g$rate)) "reading too late to give a rate" else sub("^rising", if (g$headroom <= 0) "still rising by" else "rising by", sub("^falling", "falling by", nl_rate_text(g$rate))),
-        if (is.null(rn$near)) "" else sprintf("The nearest rain gauge has had %.1f\u00a0mm in 24 hours. ", rn$near$mm_24h), here)),
-      tags$div(class = "nl-scroll", tags$div(class = "nl-charts", tags$p("Rain, mm an hour"), if (is.null(rh) || nrow(rh) == 0L) tags$p(class = "nl-note", style = "font-weight:400", rn$why %||% "No hourly rain to draw.") else nl_rain_chart(rh, X),
-        tags$p("Level, metres"), if (is.null(tr) || nrow(tr) < 2L) tags$p(class = "nl-note", style = "font-weight:400", "The last 24 hours could not be drawn for this gauge.") else nl_level_chart(tr, g, X, crossed))),
-      tags$p(class = "nl-soft", style = "margin-top:18px", sprintf("The last reading is %d %s old. The rate uses the time between readings, so a late gauge does not look steady.%s", age, nl_plural(age, "minute"), if (is.null(rn$near)) "" else sprintf(" Rain is from %s, %.0f km away.", nl_cap(strip(rn$near$station)), max(1, rn$near$km)))),
-      tags$p(class = "nl-soft", style = "margin-top:10px", tags$a(href = "#", `data-view` = "River and Tidal Levels", "Every river gauge"), " and ", tags$a(href = "#", `data-view` = "Rain gauges", "every rain gauge")))
-  })
-  output$nl_gauge_list <- renderUI({
-    all <- gauges(); if (is.null(all)) return(tags$p(no_board)); quietg <- nl_silent_gauges(board()); cur <- gauge(); g <- nl_by_river(all); top <- utils::head(g, 10L)
-    tagList(tags$h2("Closest to a threshold"), tags$p(class = "nl-soft", style = "margin-bottom:16px", sprintf("%d of %d gauges have a recent reading.", nrow(all), length(unique(board()$measure_uri)))),
-      if (nrow(g) > 0L) tags$div(class = "nl-scroll", tags$table(tags$thead(tags$tr(tags$th(scope = "col", style = "width:42%", "River"), tags$th(scope = "col", style = "width:31%", "Threshold"), tags$th(scope = "col", style = "width:27%", "An hour"))),
-        tags$tbody(lapply(seq_len(nrow(top)), function(i) tags$tr(class = if (identical(top$name[i], cur$name)) "on",
-          tags$th(scope = "row", tags$a(href = "#", `data-nl-go` = paste0("gauge|", top$measure_uri[i]), sub("^River ", "", top$name[i]))), tags$td(sub("\u00a0m ", " ", nl_headroom_text(top$headroom[i]))),
-          tags$td(if (is.na(top$rate[i])) "Not known" else if (abs(top$rate[i]) <= 0.01) "Steady" else sprintf("%+.2f m", top$rate[i]))))))),
-      if (nrow(all) > nrow(g)) tags$p(class = "nl-note", style = "margin-top:12px", "The nearest gauge on each river. Search for any other."),
-      if (length(quietg) > 0L) tagList(tags$h3("No recent reading"),
-        tags$p(class = "nl-soft", sprintf("%s%s last reported more than three hours ago. The level there is unknown, not safe.", nl_list(utils::head(quietg, 8L)), if (length(quietg) > 8L) sprintf(", and %d more,", length(quietg) - 8L) else ""))))
-  })
-
   # ---- Local ------------------------------------------------------------------------------------------------------------------------------
   sel <- reactiveVal(list(kind = "lrf", id = NULL))
   place <- reactive({
@@ -878,7 +839,7 @@ new_look_server <- function(input, output, session, app) {
   go <- function(target) {
     kind <- sub("\\|.*$", "", target); id <- sub("^[^|]*\\|", "", target)
     if (identical(kind, "when")) updateSelectInput(session, "nl_when", selected = "now")
-    else if (identical(kind, "gauge")) { picked_gauge(id); updateTabsetPanel(session, "main_tabs", selected = "Rivers and rain") }
+    else if (identical(kind, "gauge")) { rivers$open(id); updateTabsetPanel(session, "main_tabs", selected = "Rivers and rain") }
     else if (identical(kind, "rapid")) { rapid$open(id); updateTabsetPanel(session, "main_tabs", selected = NL_RAPID) }
     else if (identical(kind, "area")) { ta(gsub("[^A-Za-z0-9_.-]", "", id)); updateTabsetPanel(session, "main_tabs", selected = NL_AREA) }
     else if (kind %in% NL_KINDS) { sel(list(kind = kind, id = id)); updateSelectInput(session, "nl_kind", selected = kind); updateTabsetPanel(session, "main_tabs", selected = "Local") }
@@ -1123,6 +1084,8 @@ new_look_server <- function(input, output, session, app) {
 
   nl_explore_server(input, output, session, list(quiet = quiet, tbl = tbl, strip = strip, today = today, then_day = then_day, links = links, app = app, inforce = inforce, day_areas = day_areas, dates = dates,
     places_of = places_of, forum_of = forum_of, exposure = exposure, board = board, gauges = gauges, traces = traces))
+
+  rivers <- nl_rain_server(input, output, session, list(quiet = quiet, tbl = tbl, strip = strip, app = app, board = board, gauges = gauges, traces = traces, forum_of = forum_of))
 
   output$nl_read_at <- renderUI({
     app$data_version(); app$inforce(); s <- app$current_statement(); t <- app$read_at("inforce"); g <- gauges()
