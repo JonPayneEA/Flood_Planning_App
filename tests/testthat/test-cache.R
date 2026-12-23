@@ -214,3 +214,10 @@ test_that("the queries that take a list of areas work for a very large event", {
   asked <- paste(d$captured, collapse = " ")
   expect_true(all(vapply(ids[c(1L, 1000L, 2500L)], grepl, logical(1), x = asked, fixed = TRUE)))
 })
+
+test_that("the level traces can be read for as many gauges as the pages ask for", {
+  d <- load_data_layer(ttl = 900); d$cache_clear()
+  uris <- sprintf("http://environment.data.gov.uk/flood-monitoring/id/measures/E%05d-level-stage-i-15_min-mASD", seq_len(300L))
+  expect_no_error(d$fetch_level_traces(uris)); asked <- paste(d$captured, collapse = " ")
+  expect_true(all(vapply(uris[c(1L, 150L, 300L)], grepl, logical(1), x = asked, fixed = TRUE)))
+})
