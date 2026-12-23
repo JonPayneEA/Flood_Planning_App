@@ -112,7 +112,7 @@ nl_start <- function(session, tab) { session$setInputs(refresh_data = 0, main_ta
 test_that("the three pages draw on the demo data and agree with each other on what is in force", {
   shiny::testServer(nl_env$server, {
     nl_start(session, "Now")
-    now <- nl_txt(output$nl_now_top); expect_match(now, "flood risk"); expect_match(now, "In force at"); if (as_utc(current_statement()$issued_at) <= nl_uk(Sys.time())) expect_match(now, "rose from|fell from|No forum")      # the demo statement is stamped 09:30 today, so before then it has not been issued
+    now <- nl_txt(output$nl_now_top); expect_match(now, "flood risk"); expect_match(now, "In force at"); if (as_utc(current_statement()$issued_at) <= nl_utc()) expect_match(now, "rose from|fell from|No forum")      # the demo statement is stamped 09:30 today, so before then it has not been issued
     expect_match(nl_txt(output$nl_now_table), "North West"); expect_match(nl_txt(output$nl_now_rivers), "Rivers closest to a warning threshold")
     f <- as.data.table(inforce_rv())[severity_level %in% 1:3]; expect_gt(nrow(f), 0L)
     session$setInputs(main_tabs = "Geographies", nl_go = "ctyua|nowhere"); expect_match(nl_txt(output$nl_place_top), "Local authority")
@@ -192,4 +192,11 @@ test_that("yesterday's counts and its timeline agree on whether anything was in 
       f <- as.data.frame(inforce_rv()); expect_equal(none, !any(f$flood_area_id %in% codes & as_utc(f$time_raised) < as.POSIXct(format(Sys.Date()), tz = "UTC")) && NROW({ e <- as.data.frame(nl_env$fetch_in_force_on(Sys.Date() - 1L)); e[e$ea_area_code %in% codes, ] }) == 0L)
     }
   })
+})
+
+test_that("times are shown in UTC all year, not moved to the summer clock", {
+  s <- as.POSIXct("2026-07-01 12:00:00", tz = "UTC"); expect_equal(format(nl_utc(s), "%H:%M"), "12:00"); expect_equal(format(nl_utc(as.POSIXct("2026-07-01 13:00:00", tz = "Europe/London")), "%H:%M"), "12:00")
+  live <- data.frame(flood_area_id = "a", severity_level = 3L, time_severity_changed = "2026-07-01 11:00:00"); x <- nl_changes(NULL, "Same.", FALSE, live, now = nl_utc(s), hours = 1.5)
+  expect_equal(format(x$rows$at, "%H:%M"), "11:00")
+  shiny::testServer(nl_env$server, { nl_start(session, "Now"); expect_match(nl_txt(output$nl_read_at), "All times UTC") })
 })

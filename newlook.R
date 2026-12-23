@@ -26,8 +26,8 @@ nl_list <- function(x) if (length(x) < 2L) paste(x) else paste(paste(x[-length(x
 nl_word <- function(n) if (!is.na(n) && n >= 1L && n <= 9L) c("one", "two", "three", "four", "five", "six", "seven", "eight", "nine")[n] else nl_num(n)
 nl_cap <- function(x) paste0(toupper(substr(x, 1L, 1L)), substring(x, 2L))
 nl_day <- function(d, how = "%A %d %B") ifelse(is.na(d), "", gsub(" 0", " ", format(as.Date(d), how)))
-# A UTC time as the clock on the wall in England. Statement and warning times are kept as they were issued, which is already that clock.
-nl_uk <- function(t) as.POSIXct(format(as.POSIXct(t, tz = "UTC"), tz = "Europe/London", usetz = FALSE, format = "%Y-%m-%d %H:%M:%S"), tz = "UTC")
+# A time as UTC, however it is labelled. Every time in the app is UTC, and is shown as UTC.
+nl_utc <- function(t = Sys.time()) as.POSIXct(as.numeric(as.POSIXct(t, tz = "UTC")), origin = "1970-01-01", tz = "UTC")
 
 # "today", "tomorrow", or "on Friday 25 December", for a forecast date read on `today`.
 # With today = NULL, for a day gone by, always the date.
@@ -95,9 +95,9 @@ nl_moves <- function(now, was, dates, was_dates, names, max_rows = 2L) {
 }
 
 # What happened in the last `hours`, newest first: how the new statement moved the forecast (`moves`, from nl_moves()), rapid flood guidance, and the alerts and
-# warnings issued, counted by forum (`forum_of`, target area code to name). Times are UK clock times. Each source may be NULL (not read): `unread` names it.
+# warnings issued, counted by forum (`forum_of`, target area code to name). Times are UTC. Each source may be NULL (not read): `unread` names it.
 # rfg = FALSE leaves rapid flood guidance out, for a day gone by.
-nl_changes <- function(stmt, moves, rfg, inforce, now = nl_uk(Sys.time()), hours = 36, max_rows = 5L, forum_of = NULL, rfg_people = NA) {
+nl_changes <- function(stmt, moves, rfg, inforce, now = nl_utc(), hours = 36, max_rows = 5L, forum_of = NULL, rfg_people = NA) {
   out <- list(); unread <- character()
   add <- function(at, text) out[[length(out) + 1L]] <<- data.frame(at = as.POSIXct(at, tz = "UTC"), text = text, stringsAsFactors = FALSE)
   recent <- function(t) !is.na(t) & as.numeric(difftime(now, t, units = "hours")) <= hours & t <= now + 3600
@@ -178,7 +178,7 @@ nl_add_live <- function(ep, inforce) {
   e$start_time <- as_utc(e$start_time); e$end_time <- as_utc(e$end_time)
   rbind(e[names(live)], live)
 }
-nl_timeline <- function(ep, names_of = NULL, from, to, now = nl_uk(Sys.time()), max_rows = 6L, severe_at = NULL) {
+nl_timeline <- function(ep, names_of = NULL, from, to, now = nl_utc(), max_rows = 6L, severe_at = NULL) {
   none <- data.frame(code = character(), name = character(), level = integer(), x0 = numeric(), x1 = numeric(), start = as.POSIXct(character(), tz = "UTC"), stringsAsFactors = FALSE)
   if (is.null(ep) || nrow(ep) == 0L) return(list(rows = none, more = 0L))
   e <- as.data.frame(ep); e$start_time <- as_utc(e$start_time); e$end_time <- as_utc(e$end_time)
@@ -315,14 +315,14 @@ nl_rain_chart <- function(rain, X) {
   lab <- min(max(x0[i], 60), 660)
   htmltools::HTML(paste0(sprintf("<svg class=\"nl-rain\" viewBox=\"0 0 860 96\" role=\"img\" aria-label=\"Hourly rain, most %.1f mm\"><path class=\"axis\" d=\"M60 1H800\"/>", rain$mm[i]),
     paste(sprintf("<rect x=\"%.1f\" y=\"1\" width=\"%.1f\" height=\"%.1f\"/>", x0, w, h), collapse = ""),
-    if (rain$mm[i] > 0) sprintf("<text class=\"ink\" x=\"%.1f\" y=\"86\">%.1f mm at %s</text>", lab, rain$mm[i], format(nl_uk(rain$hour[i]), "%H:%M", tz = "UTC")) else "", "</svg>"))
+    if (rain$mm[i] > 0) sprintf("<text class=\"ink\" x=\"%.1f\" y=\"86\">%.1f mm at %s</text>", lab, rain$mm[i], format(nl_utc(rain$hour[i]), "%H:%M", tz = "UTC")) else "", "</svg>"))
 }
 nl_level_chart <- function(tr, g, X, crossed = as.POSIXct(NA)) {
   tr <- tr[order(tr$hour), ]; t <- c(as.numeric(tr$hour) + 1800, as.numeric(g$last_time)); v <- c(tr$value, g$last_value)      # an hourly mean sits at the middle of its hour
   k <- order(t); k <- k[t[k] <= as.numeric(g$last_time)]; t <- t[k]; v <- v[k]
   all <- range(c(v, g$threshold)); pad <- max(0.35, diff(all) * 0.35); tick <- pretty(c(all[1L] - pad, all[2L] + pad), 3); r <- range(tick)
   Y <- function(z) 380 - (z - r[1L]) / diff(r) * 360; x <- X(t); y <- Y(v); ty <- Y(g$threshold); n <- length(x)
-  hrs <- seq(ceiling(min(t) / 21600) * 21600, max(t), by = 21600); hrs <- hrs[X(hrs) < 770]; uk <- nl_uk(as.POSIXct(hrs, origin = "1970-01-01", tz = "UTC"))
+  hrs <- seq(ceiling(min(t) / 21600) * 21600, max(t), by = 21600); hrs <- hrs[X(hrs) < 770]; at <- nl_utc(as.POSIXct(hrs, origin = "1970-01-01", tz = "UTC"))
   line <- paste(sprintf("%.1f %.1f", x, y), collapse = "L"); gap <- function(k) min(abs(y[k] - ty)); left <- gap(x < 300) >= gap(x > 560)
   now_y <- if (y[n] <= ty) max(20, y[n] - 24) else if (y[n] - ty > 60) y[n] - 24 else min(372, y[n] + 40)
   htmltools::HTML(paste0(
@@ -331,11 +331,11 @@ nl_level_chart <- function(tr, g, X, crossed = as.POSIXct(NA)) {
     sprintf("<clipPath id=\"nl-over\"><path d=\"M60 0H800V%.1fH60Z\"/></clipPath><path class=\"over\" clip-path=\"url(#nl-over)\" d=\"M%sL%.1f 380L%.1f 380Z\"/>", ty, line, x[n], x[1L]),
     sprintf("<path class=\"thr\" d=\"M60 %.1fH800\"/><path class=\"lev\" d=\"M%s\"/>", ty, line),
     if (is.na(crossed)) "" else sprintf("<circle class=\"hole\" cx=\"%.1f\" cy=\"%.1f\" r=\"6\"/><text class=\"ink\" x=\"%.1f\" y=\"%.1f\" text-anchor=\"%s\">Crossed at about %s</text>", X(crossed), ty, X(crossed) + if (X(crossed) > 640) -4 else 10, ty + 30,
-                                        if (X(crossed) > 640) "end" else "start", format(round(nl_uk(crossed), "hours"), "%H:%M")),
+                                        if (X(crossed) > 640) "end" else "start", format(round(nl_utc(crossed), "hours"), "%H:%M")),
     sprintf("<circle cx=\"%.1f\" cy=\"%.1f\" r=\"7\"/>", x[n], y[n]),
     sprintf("<text class=\"thr-t\" x=\"%d\" y=\"%.1f\" text-anchor=\"%s\">Warning threshold, %.2f m</text>", if (left) 68L else 792L, ty - 10, if (left) "start" else "end", g$threshold),
-    sprintf("<text class=\"now-t\" x=\"800\" y=\"%.1f\" text-anchor=\"end\">%.2f m at %s</text>", now_y, g$last_value, format(nl_uk(g$last_time), "%H:%M", tz = "UTC")),
-    paste(sprintf("<text x=\"%.1f\" y=\"406\"%s>%s</text>", X(hrs), "", ifelse(format(uk, "%H") %in% c("00", "01") | seq_along(hrs) == 1L, format(uk, "%a %H:%M"), format(uk, "%H:%M"))), collapse = ""), "</svg>"))
+    sprintf("<text class=\"now-t\" x=\"800\" y=\"%.1f\" text-anchor=\"end\">%.2f m at %s</text>", now_y, g$last_value, format(nl_utc(g$last_time), "%H:%M", tz = "UTC")),
+    paste(sprintf("<text x=\"%.1f\" y=\"406\"%s>%s</text>", X(hrs), "", ifelse(format(at, "%H") %in% c("00", "01") | seq_along(hrs) == 1L, format(at, "%a %H:%M"), format(at, "%H:%M"))), collapse = ""), "</svg>"))
 }
 
 # ---- The shell ---------------------------------------------------------------------------------------------------------------------------
@@ -510,8 +510,8 @@ new_look_server <- function(input, output, session, app) {
   DAY <- 1:5
   demo <- isTRUE(get0("DEMO_MODE", ifnotfound = FALSE))
   strip <- function(x) if (demo) sub("^Demo ", "", x) else x
-  clock <- function(t, how = "%H:%M") format(nl_uk(t), how, tz = "UTC")
-  today <- function() as.Date(nl_uk(Sys.time()))
+  clock <- function(t, how = "%H:%M") format(nl_utc(t), how, tz = "UTC")
+  today <- function() as.Date(nl_utc())
 
   # The day picker. A statement chosen there stands in for the current one on Now and Geographies, and the warnings are those in force that day. NULL means the latest.
   # The rivers are always live.
@@ -663,7 +663,7 @@ new_look_server <- function(input, output, session, app) {
     age <- round(as.numeric(difftime(Sys.time(), g$last_time, units = "mins"))); f <- app$inforce(); tr <- traces()[[g$measure_uri]]; rn <- rain_near()
     crossed <- if (g$headroom <= 0) nl_crossed(tr, g$threshold) else as.POSIXct(NA)
     here <- if (is.null(f)) INFORCE_UNKNOWN else { k <- which(f$flood_area_id == g$area_id & f$severity_level %in% 1:3); if (length(k) == 0L) "Nothing is in force for its target area." else sprintf("%s in force for its target area.", IN_FORCE_LABELS[[as.character(min(f$severity_level[k]))]]) }
-    title <- if (g$headroom > 0) sprintf("%s is %s its threshold", g$name, nl_headroom_text(g$headroom)) else if (!is.na(crossed)) sprintf("%s passed its threshold at about %s", g$name, format(round(nl_uk(crossed), "hours"), "%H:%M")) else sprintf("%s has been above its threshold for a day", g$name)
+    title <- if (g$headroom > 0) sprintf("%s is %s its threshold", g$name, nl_headroom_text(g$headroom)) else if (!is.na(crossed)) sprintf("%s passed its threshold at about %s", g$name, format(round(nl_utc(crossed), "hours"), "%H:%M")) else sprintf("%s has been above its threshold for a day", g$name)
     if (g$headroom <= 0 && is.na(crossed) && (is.null(tr) || nrow(tr) < 20L || any(tr$value < g$threshold))) title <- sprintf("%s is above its threshold", g$name)
     t0 <- if (is.null(tr) || nrow(tr) == 0L) as.numeric(g$last_time) - 86400 else as.numeric(min(tr$hour)) + 1800; X <- nl_x_axis(t0, as.numeric(g$last_time)); rh <- if (is.null(rn$why)) rn$hours[as.numeric(hour) + 3600 > t0 & as.numeric(hour) < as.numeric(g$last_time)] else NULL
     tagList(tags$h1(title),
@@ -734,12 +734,12 @@ new_look_server <- function(input, output, session, app) {
     svg <- quiet(nl_map(map_polys(), on, place_shape(), "place", sprintf("Map of forecast flood risk around %s on %s", p$name, nl_day(dates()[on]))))
     tags$section(class = "nl-hero nl-placehero",
       tags$div(class = "nl-say", tags$h1(p$name), tags$p(nl_inforce_sentence(n, gone), " ", say),
-        tags$p(sprintf("%s. %s%s", names(NL_KINDS)[NL_KINDS == p$kind], if (gone) sprintf("From statement %s, issued %s. ", stmt()$statement_id, fmt_statement_time(stmt()$issued_at, "%a %d %b %H:%M")) else if (is.null(read) || is.null(f)) "" else sprintf("In force at %s on %s. ", clock(read), nl_day(as.Date(nl_uk(read)))), if (is.null(svg) || is.na(r[on])) "" else sprintf("The map shows %s.", format(dates()[on], "%A"))))),
+        tags$p(sprintf("%s. %s%s", names(NL_KINDS)[NL_KINDS == p$kind], if (gone) sprintf("From statement %s, issued %s. ", stmt()$statement_id, fmt_statement_time(stmt()$issued_at, "%a %d %b %H:%M")) else if (is.null(read) || is.null(f)) "" else sprintf("In force at %s on %s. ", clock(read), nl_day(as.Date(nl_utc(read)))), if (is.null(svg) || is.na(r[on])) "" else sprintf("The map shows %s.", format(dates()[on], "%A"))))),
       tags$div(class = "nl-bleed", svg))
   })
 
   output$nl_place_time <- renderUI({
-    p <- place(); req(!is.null(p)); now <- nl_uk(Sys.time()); past <- then_day(); gone <- !is.null(past); d0 <- (if (gone) past else as.Date(now)) - 2L; from <- as.POSIXct(format(d0), tz = "UTC"); to <- from + 7 * 86400; days <- d0 + 0:6
+    p <- place(); req(!is.null(p)); now <- nl_utc(); past <- then_day(); gone <- !is.null(past); d0 <- (if (gone) past else as.Date(now)) - 2L; from <- as.POSIXct(format(d0), tz = "UTC"); to <- from + 7 * 86400; days <- d0 + 0:6
     ex <- exposure(); nm <- if (is.null(ex)) NULL else stats::setNames(strip(as.character(ex$area_name)), ex$area_id); f <- if (gone) { x <- app$inforce(); if (is.null(x)) NULL else as.data.frame(x)[x$flood_area_id %in% p$codes & x$severity_level %in% 1:3, , drop = FALSE] } else place_inforce()
     sev <- if (is.null(f)) NULL else stats::setNames(as.character(f$time_severity_changed[f$severity_level == 1L]), f$flood_area_id[f$severity_level == 1L])
     tl <- nl_timeline(nl_add_live(place_eps(), f), nm, from, to, now, severe_at = sev); mk <- if (gone) as_utc(stmt()$issued_at) else now; at <- 100 * as.numeric(difftime(mk, from, units = "secs")) / (7 * 86400)
@@ -795,7 +795,7 @@ new_look_server <- function(input, output, session, app) {
   output$nl_read_at <- renderUI({
     app$data_version(); app$inforce(); s <- app$current_statement(); t <- app$read_at("inforce"); g <- gauges()
     tags$div(class = "nl-read", tags$span(if (is.null(t)) "Warnings not read" else paste("Warnings read", clock(t))), tags$span(if (is.null(g)) "Gauges not read" else if (nrow(g) == 0L) "No recent gauge reading" else paste("Latest gauge reading", clock(max(g$last_time)))),
-      tags$span(if (is.null(s)) "Statement not read" else sprintf("Statement %s, %s", s$statement_id, fmt_statement_time(s$issued_at, if (as.Date(as_utc(s$issued_at)) == today()) "%H:%M" else "%a %d %b %H:%M"))), tags$span("All times UK"), tags$span(if (demo) "Draft of the new look, with invented data" else "Draft of the new look"))
+      tags$span(if (is.null(s)) "Statement not read" else sprintf("Statement %s, %s", s$statement_id, fmt_statement_time(s$issued_at, if (as.Date(as_utc(s$issued_at)) == today()) "%H:%M" else "%a %d %b %H:%M"))), tags$span("All times UTC"), tags$span(if (demo) "Draft of the new look, with invented data" else "Draft of the new look"))
   })
   invisible(NULL)
 }
