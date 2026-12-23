@@ -58,5 +58,5 @@ test_that("each missing table is said to be missing, and the rest still shows", 
 
 test_that("the page keeps the house words and has a guide entry for every table", {
   h <- as.character(nl_catch_section()); expect_match(h, "Forecast and observed|Forecast a day ahead"); expect_false(grepl("\u2014|!<|geograph|\\bplaces?\\b", gsub("placeholder", "", h))); expect_match(as.character(nl_rain_tab()), 'data-nl-view="fc"', fixed = TRUE); expect_match(h, "CC BY-SA 4.0", fixed = TRUE)
-  js <- nl_catch_js(NULL); expect_match(js, "OUT = null", fixed = TRUE); expect_false(grepl("__OUTLINE__", js, fixed = TRUE)); ids <- unique(regmatches(js, gregexpr("(?<=[^\\w.]\\$\\(')[a-z0-9]+(?='\\))", js, perl = TRUE))[[1L]]); have <- regmatches(h, gregexpr('(?<=id="nl_fc_)[a-z0-9]+', h, perl = TRUE))[[1L]]; expect_equal(setdiff(ids, have), character())
+  js <- nl_catch_js(NULL); expect_match(js, "', less in ' + less.length", fixed = TRUE); expect_match(js, "There is no record for", fixed = TRUE); expect_match(js, "OUT = null", fixed = TRUE); expect_false(grepl("__OUTLINE__", js, fixed = TRUE)); ids <- unique(regmatches(js, gregexpr("(?<=[^\\w.]\\$\\(')[a-z0-9]+(?='\\))", js, perl = TRUE))[[1L]]); have <- regmatches(h, gregexpr('(?<=id="nl_fc_)[a-z0-9]+', h, perl = TRUE))[[1L]]; expect_equal(setdiff(ids, have), character())
 })
