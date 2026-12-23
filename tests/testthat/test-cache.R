@@ -183,3 +183,34 @@ test_that("warm_cache survives failing queries and counts the ones that worked",
   expect_length(seen, 5L)
   expect_true(all(grepl(":7:1$", seen)))
 })
+
+test_that("a very long list of areas is cached like any other, and one code's difference is a different entry", {
+  d <- load_data_layer(); d$cache_clear()
+  ctr <- make_counter()
+  f <- d$with_cache(ctr$fn, "t", ttl = 60)
+  ids <- sprintf("%03dFWF%05d", seq_len(4000L) %% 1000L, seq_len(4000L))
+  a <- f(ids); b <- f(ids)
+  expect_equal(ctr$calls(), 1L); expect_equal(a, b); expect_equal(nrow(a), 4000L)
+  other <- ids; other[4000L] <- "999FWF99999"                       # same length, last code changed
+  expect_equal(f(other)$x[4000L], "999FWF99999"); expect_equal(ctr$calls(), 2L)
+  expect_true(all(nchar(ls(d$.fgs_cache, all.names = TRUE), type = "bytes") <= d$CACHE_KEY_MAX_BYTES))
+  expect_equal(d$cache_key("t", c("1", "2")), "t|1|2")               # a short key stays readable
+  expect_false(d$cache_key("t", paste(ids, collapse = ",")) == d$cache_key("u", paste(ids, collapse = ",")))
+})
+
+test_that("a missing table is remembered for a long list too", {
+  d <- load_data_layer(); d$cache_clear()
+  n <- 0L
+  f <- d$with_cache(function(x) { n <<- n + 1L; stop(missing_msg) }, "t", ttl = 60)
+  ids <- sprintf("%03dFWF%05d", seq_len(3000L) %% 1000L, seq_len(3000L))
+  expect_error(f(ids), "TABLE_OR_VIEW_NOT_FOUND"); expect_error(f(ids), "TABLE_OR_VIEW_NOT_FOUND")
+  expect_equal(n, 1L)
+})
+
+test_that("the queries that take a list of areas work for a very large event", {
+  d <- load_data_layer(ttl = 900); d$cache_clear()
+  ids <- sprintf("%03dFWF%05d", seq_len(2500L) %% 1000L, seq_len(2500L))
+  for (fn in c("fetch_sites_in_areas", "fetch_episodes_for_areas", "fetch_area_shapes")) expect_no_error(d[[fn]](ids))
+  asked <- paste(d$captured, collapse = " ")
+  expect_true(all(vapply(ids[c(1L, 1000L, 2500L)], grepl, logical(1), x = asked, fixed = TRUE)))
+})
