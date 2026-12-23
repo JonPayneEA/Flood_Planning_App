@@ -432,7 +432,7 @@ test_that("the grid, the finding, the table and the map agree on Critical sites"
   shiny::testServer(nl_env$server, {
     nl_start(session, NL_EXPLORE); session$setInputs(nl_x = paste0("subj|", NL_SITES)); num <- function() { h <- as.character(output$nl_s_grid$html); as.integer(gsub("[^0-9]", "", sub("^.*: ", "", regmatches(h, gregexpr('aria-label="[^"]*"', h))[[1L]]))) }
     d <- fread(output$nl_x_csv); expect_equal(sum(num()), nrow(d)); expect_equal(anyDuplicated(d$Code), 0L); expect_match(output$nl_x_find_say, sprintf("^%d critical sites? ", sum(d$`In force` != "Nothing in force"))); expect_match(output$nl_s_map, "addMarkers"); expect_match(output$nl_s_map, "addPolygons")
-    session$setInputs(nl_x = "cell|health|3"); h <- fread(output$nl_x_csv); expect_equal(nrow(h), num()[3L]); expect_true(all(h$`In force` == "Alert")); session$setInputs(nl_x = "cell|")
+    session$setInputs(nl_x = "cell|health|3"); h <- fread(output$nl_x_csv); expect_equal(nrow(h), num()[1L]); expect_true(all(h$`In force` == "Alert")); expect_match(nl_txt(output$nl_s_grid), "Alert Warning Severe Forecast only"); session$setInputs(nl_x = "cell|")
     session$setInputs(nl_x = paste0("open|", d$Code[1L])); expect_match(nl_txt(output$nl_x_table), "The site Type"); expect_match(output$nl_s_one, "addPolygons"); session$setInputs(nl_s_map_marker_click = list(id = d$Code[nrow(d)])); expect_match(sub("^.*<tr class=\"site\">", "", gsub("\n", " ", output$nl_x_table$html)), "nl-s-open"); expect_match(output$nl_x_table$html, paste0("open|", d$Code[nrow(d)]), fixed = TRUE)      # a site chosen on the map shows however far down the table it is
     session$setInputs(nl_x_type = "Hospital"); expect_equal(unique(fread(output$nl_x_csv)$Type), "Hospital"); session$setInputs(nl_x_type = "", nl_x_show = "now"); expect_true(all(fread(output$nl_x_csv)$`In force` != "Nothing in force"))
     session$setInputs(nl_x_show = "gap"); expect_match(output$nl_x_find_say, "in no flood warning area"); session$setInputs(nl_x = "set|Long-term risk"); g <- fread(output$nl_x_csv); expect_true(all(g$`In a flood warning area` == "No" & g$`Rivers and the sea` %in% c("High", "Medium"))); expect_equal(sum(num()), nrow(g)); expect_null(output$nl_s_gap)
@@ -468,4 +468,12 @@ test_that("the map on Now marks what is in force: one symbol where several are c
   h <- now(); expect_match(h, "data-nl-mark"); expect_match(h, "data-nl-go=\"area|", fixed = TRUE); expect_match(h, "Symbols show what is in force now"); at <- vapply(c("flood alert", "flood warning", "severe flood warning"), function(w) regexpr(paste0("class=\"long\">", w), h)[[1L]], 0); expect_true(all(at > 0)); expect_false(is.unsorted(at))
   e$fetch_area_shapes <- function(...) stop("no"); h <- now(); expect_no_match(h, "data-nl-mark="); expect_match(h, "could not be placed"); e$fetch_area_shapes <- keep[[1L]]
   e$fetch_warnings_in_force <- function(...) keep[[2L]](...)[0]; h <- now(); expect_no_match(h, "data-nl-mark=|Symbols show|could not be placed"); e$fetch_warnings_in_force <- function(...) stop("no"); expect_match(now(), "so none are marked")
+})
+
+test_that("Explore runs alert, warning, severe, and still starts with the most serious", {
+  shiny::testServer(nl_env$server, { nl_start(session, NL_EXPLORE)
+    for (s in c("Constituencies", "LRFs", "Local authorities", "EA areas")) { session$setInputs(nl_x = paste0("subj|", s)); d <- as.data.frame(fread(output$nl_x_csv)); k <- match(c("Alerts", "Warnings", "Severe"), names(d)); expect_false(anyNA(k), info = s); expect_equal(diff(k), c(1L, 1L), info = s)
+      v <- d$Severe * 1e6 + d$Warnings * 1e3 + d$Alerts; expect_false(is.unsorted(-v), info = s); expect_gt(v[1L], 0); expect_match(output$nl_x_table$html, 'aria-sort="descending"[^>]*>\\s*<button[^>]*sort\\|3') }
+    session$setInputs(nl_x = paste0("subj|", NL_MESSAGES)); expect_match(nl_txt(output$nl_x_table), "Alert Warning Severe Ended"); expect_match(gsub("\\s+", " ", output$nl_x_tools$html), "Alert</option>.*Warning</option>.*Severe</option>")
+  })
 })
