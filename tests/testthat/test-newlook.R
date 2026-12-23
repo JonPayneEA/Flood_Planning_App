@@ -112,10 +112,10 @@ nl_start <- function(session, tab) { session$setInputs(refresh_data = 0, main_ta
 test_that("the three pages draw on the demo data and agree with each other on what is in force", {
   shiny::testServer(nl_env$server, {
     nl_start(session, "Now")
-    now <- nl_txt(output$nl_now_top); expect_match(now, "flood risk"); expect_match(now, "In force at"); expect_match(now, "rose from|fell from|No forum")
+    now <- nl_txt(output$nl_now_top); expect_match(now, "flood risk"); expect_match(now, "In force at"); if (as_utc(current_statement()$issued_at) <= nl_uk(Sys.time())) expect_match(now, "rose from|fell from|No forum")      # the demo statement is stamped 09:30 today, so before then it has not been issued
     expect_match(nl_txt(output$nl_now_table), "North West"); expect_match(nl_txt(output$nl_now_rivers), "Rivers closest to a warning threshold")
     f <- as.data.table(inforce_rv())[severity_level %in% 1:3]; expect_gt(nrow(f), 0L)
-    session$setInputs(main_tabs = "Places", nl_go = "ctyua|nowhere"); expect_match(nl_txt(output$nl_place_top), "Local authority")
+    session$setInputs(main_tabs = "Geographies", nl_go = "ctyua|nowhere"); expect_match(nl_txt(output$nl_place_top), "Local authority")
     for (k in c("lrf", "ctyua", "const", "ea")) { session$setInputs(nl_go = paste0(k, "|none")); expect_match(nl_txt(output$nl_place_top), "The forecast"); expect_match(output$nl_place_top$html, "nl-map"); expect_match(nl_txt(output$nl_place_who), "Who is exposed"); expect_match(nl_txt(output$nl_place_months), "twelve months") }
     session$setInputs(nl_go = "lrf|none"); expect_no_match(nl_txt(output$nl_place_time), "No alert or warning has been in force")
     session$setInputs(main_tabs = "Rivers and rain"); expect_match(nl_txt(output$nl_gauge), "its threshold"); expect_match(nl_txt(output$nl_gauge_list), "Closest to a threshold"); expect_match(nl_txt(output$nl_gauge), "mm at"); expect_match(output$nl_gauge$html, "nl-rain")
