@@ -244,14 +244,15 @@ nl_months <- function(ep, today = Sys.Date()) {
 .nl_cache <- new.env(parent = emptyenv())     # the outline of the country, worked out once in each process
 
 # Rings of each feature as SVG path text, in kilometres with north up. Lines stay open.
-nl_paths <- function(shape) {
+nl_paths <- function(shape, digits = 1L) {
+  xy <- sprintf("%%.%df %%.%df", digits, digits)
   vapply(sf::st_geometry(shape), function(g) {
     if (sf::st_is_empty(g)) return("")
     closed <- inherits(g, c("POLYGON", "MULTIPOLYGON")) || sf::st_dimension(g) == 2L
     m <- sf::st_coordinates(g); if (is.null(dim(m)) || nrow(m) == 0L) return("")
     id <- if (ncol(m) > 2L) do.call(paste, as.data.frame(m[, -(1:2), drop = FALSE])) else rep("1", nrow(m))
     paste(vapply(split(seq_len(nrow(m)), factor(id, unique(id))), function(i)
-      paste0("M", paste(sprintf("%.1f %.1f", m[i, 1L] / 1000, -m[i, 2L] / 1000), collapse = "L"), if (closed) "Z" else ""), character(1)), collapse = "")
+      paste0("M", paste(sprintf(xy, m[i, 1L] / 1000, -m[i, 2L] / 1000), collapse = "L"), if (closed) "Z" else ""), character(1)), collapse = "")
   }, character(1))
 }
 nl_metric <- function(shape, tolerance = 400) {
@@ -293,28 +294,44 @@ nl_england <- function(p, land = NL_LAND) {
 }
 
 # The risk map: England in white, Scotland and Wales behind it, with one layer of forecast areas for each day, all in the page so that changing
-# day is instant. Very low is left white, as it is everywhere no area is drawn. Areas stop at the coast and run on over the borders, as
-# catchments do (nl_england() has already left out those that are not in England); coastal lines are drawn whole, as they can lie off it. `days` is a list of five sf objects (NULL where a day could not be read). `focus` is an sf of one place, which the map closes in on.
-nl_map <- function(days, day = 1L, focus = NULL, uid = "m", label = "Map of forecast flood risk", outline = NL_OUTLINE) {
+# day is instant. Very low is left white, as it is everywhere no area is drawn. Areas stop at the coast and run on, faded, over the
+# borders, as catchments do (nl_england() has already left out those that are not in England); coastal lines are drawn whole, as they can lie off it. `days` is a list of five sf objects (NULL where a day could not be read). `focus` is an sf of one place, which the map closes in on.
+# With a focus, that place is outlined and everything outside it is shaded back, with `borders` (sf lines or areas in National Grid) drawn thin for bearings and a
+# small map of England in the corner to show where it is.
+nl_map <- function(days, day = 1L, focus = NULL, uid = "m", label = "Map of forecast flood risk", outline = NL_OUTLINE, borders = NULL) {
   if (is.null(outline)) return(NULL)
-  box <- NL_BOX; fit <- "xMidYMid meet"
+  box <- NL_BOX; fit <- "xMidYMid meet"; tol <- 200; dig <- 1L; fp <- ""; under <- over <- corner <- ""
   if (!is.null(focus) && nrow(focus) > 0L) {
-    b <- as.numeric(sf::st_bbox(sf::st_transform(focus, 27700))) / 1000; half <- max(b[3L] - b[1L], b[4L] - b[2L], 30) * 0.6; mid <- c(b[1L] + b[3L], b[2L] + b[4L]) / 2
-    box <- c(mid - half, mid + half); fit <- "xMidYMid slice"
+    many <- nrow(focus) > 1L      # an EA area is many target areas, which thick lines would hide
+    g <- sf::st_make_valid(sf::st_geometry(sf::st_transform(sf::st_zm(focus), 27700))); b <- as.numeric(sf::st_bbox(g)) / 1000; w <- b[3L] - b[1L]; h <- b[4L] - b[2L]
+    half <- max(h, w * 0.62, 5) * 0.95; mid <- c(b[1L] + b[3L], b[2L] + b[4L]) / 2; box <- c(mid - half, mid + half); fit <- "xMidYMid slice"
+    tol <- min(200, half * 4); dig <- if (half < 60) 2L else 1L                       # finer shapes as the map closes in
+    g <- sf::st_simplify(g, preserveTopology = TRUE, dTolerance = tol); if (length(g) > 1L) g <- sf::st_union(sf::st_make_valid(g))
+    fp <- paste(nl_paths(sf::st_sf(geometry = g), dig), collapse = "")
+    if (nzchar(fp)) {
+      wide <- c(mid - half * 4, mid + half * 4); frame <- sprintf("M%.1f %.1fH%.1fV%.1fH%.1fZ", wide[1L], -wide[4L], wide[3L], -wide[2L], wide[1L])
+      lines <- if (is.null(borders)) "" else tryCatch({ v <- sf::st_as_sfc(sf::st_bbox(c(xmin = wide[1L], ymin = wide[2L], xmax = wide[3L], ymax = wide[4L]) * 1000, crs = 27700)); q <- sf::st_geometry(borders); q <- q[lengths(sf::st_intersects(q, v)) > 0L]
+        if (length(q) == 0L) "" else paste(nl_paths(sf::st_sf(geometry = q), dig), collapse = "") }, error = function(e) "")
+      under <- sprintf("<path class=\"land\" fill-rule=\"evenodd\" d=\"%s\"/>", fp)
+      over <- sprintf("<path class=\"shade\" clip-path=\"url(#clip-%s)\" fill-rule=\"evenodd\" d=\"%s%s\"/><path class=\"lines\" d=\"%s\"/>%s<path class=\"focus%s\" d=\"%s\"/>", uid, frame, fp, lines, if (many) "" else sprintf("<path class=\"halo\" d=\"%s\"/>", fp), if (many) " many" else "", fp)
+      corner <- sprintf("<svg class=\"nl-where\" viewBox=\"%.1f %.1f %.1f %.1f\" aria-hidden=\"true\"><path class=\"land\" d=\"%s\"/><path class=\"spot\" d=\"%s\"/><circle cx=\"%.1f\" cy=\"%.1f\" r=\"%.1f\"/></svg>",
+                        NL_BOX[1L], -NL_BOX[4L], NL_BOX[3L] - NL_BOX[1L], NL_BOX[4L] - NL_BOX[2L], outline[["England"]], fp, mid[1L], -mid[2L], max(sqrt(w^2 + h^2) / 2 + 10, 28))
+    }
   }
   layer <- function(i) {
     p <- days[[i]]
     inner <- if (is.null(p) || nrow(p) == 0L) "" else {
       r <- match(tolower(p$risk_level), c("very low", "low", "medium", "high")); k <- which(!is.na(r) & r >= 2L); k <- k[order(r[k])]
-      if (length(k) == 0L) "" else { l <- line_rows(p)[k]; d <- sprintf("<path class=\"%s-%s\" d=\"%s\"/>", ifelse(l, "l", "r"), NL_RISK_CLASS[r[k] + 1L], nl_paths(nl_metric(p[k, ], 200)))
-        paste0("<g clip-path=\"url(#clip-", uid, ")\">", paste(d[!l], collapse = ""), "</g>", paste(d[l], collapse = "")) }
+      if (length(k) == 0L) "" else { l <- line_rows(p)[k]; d <- sprintf("<path class=\"%s-%s\" d=\"%s\"/>", ifelse(l, "l", "r"), NL_RISK_CLASS[r[k] + 1L], nl_paths(nl_metric(p[k, ], tol), dig))
+        # drawn once inside the coast and once inside the place, which can reach past this simple coast: one clip holding both shapes cancels out where they overlap
+        # and faded over the border, so that it is plain where England ends
+        paste0(paste0("<g", c(" class=\"beyond\"", "", if (nzchar(fp)) ""), " clip-path=\"url(#", c("out-", "clip-", if (nzchar(fp)) "in-"), uid, ")\">", paste(d[!l], collapse = ""), "</g>", collapse = ""), paste(d[l], collapse = "")) }
     }
     sprintf("<g class=\"nl-day\" data-day=\"%d\"%s>%s</g>", i, if (i == day) "" else " hidden", inner)
   }
-  htmltools::HTML(sprintf(
-    "<svg class=\"nl-map\" viewBox=\"%.1f %.1f %.1f %.1f\" preserveAspectRatio=\"%s\" role=\"img\" aria-label=\"%s\"><defs><clipPath id=\"clip-%s\"><path d=\"%s%s%s\"/></clipPath></defs><path class=\"near\" d=\"%s%s\"/><path class=\"land\" d=\"%s\"/>%s</svg>",
-    box[1L], -box[4L], box[3L] - box[1L], box[4L] - box[2L], fit, htmltools::htmlEscape(label, TRUE), uid, outline[["England"]], outline[["Scotland"]], outline[["Wales"]], outline[["Scotland"]], outline[["Wales"]], outline[["England"]],
-    paste(vapply(seq_along(days), layer, character(1)), collapse = "")))
+  htmltools::HTML(paste0(sprintf("<svg class=\"nl-map\" viewBox=\"%.1f %.1f %.1f %.1f\" preserveAspectRatio=\"%s\" role=\"img\" aria-label=\"%s\"><defs><clipPath id=\"clip-%s\"><path d=\"%s\"/></clipPath><clipPath id=\"out-%s\"><path d=\"%s%s\"/></clipPath>%s</defs>", box[1L], -box[4L], box[3L] - box[1L], box[4L] - box[2L], fit,
+                                 htmltools::htmlEscape(label, TRUE), uid, outline[["England"]], uid, outline[["Scotland"]], outline[["Wales"]], if (nzchar(fp)) sprintf("<clipPath id=\"in-%s\"><path clip-rule=\"evenodd\" d=\"%s\"/></clipPath>", uid, fp) else ""),
+    "<path class=\"near\" d=\"", outline[["Scotland"]], outline[["Wales"]], "\"/><path class=\"land\" d=\"", outline[["England"]], "\"/>", under, paste(vapply(seq_along(days), layer, character(1)), collapse = ""), "<path class=\"border\" d=\"", outline[["Scotland"]], outline[["Wales"]], "\"/>", over, "</svg>", corner))
 }
 
 # A small level trace: the last 24 hours, the threshold dashed. `tr` has hour and value.
@@ -455,7 +472,11 @@ body.nl-rivers-on .nl-day-pick { display: none; }
 
 .nl-hero { display: flex; flex-wrap: wrap; } .nl-hero > * { min-width: 0; }
 .nl-mapbox { flex: 1 1 460px; background: var(--nl-deep); color: #FFFFFF; padding: 36px var(--nl-side) 32px; display: flex; flex-direction: column; gap: 20px; } .nl-mapbox > p { font-weight: 600; }
-.nl-map { width: 100%; height: 640px; flex: 1 0 auto; display: block; } .nl-map .near { fill: #24466C; } .nl-map .land { fill: #FFFFFF; }
+.nl-map { width: 100%; height: 640px; flex: 1 0 auto; display: block; } .nl-map .near { fill: #24466C; } .nl-map .land { fill: #FFFFFF; } .nl-map :is(.lines, .halo, .focus) { fill: none; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.nl-map .beyond { opacity: .6; } .nl-map .border { fill: none; stroke: #0B2545; stroke-width: 2.5px; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.nl-map .shade { fill: #0B2545; fill-opacity: .2; } .nl-map .lines { stroke: #5F7286; stroke-width: 1px; } .nl-map .halo { stroke: #FFFFFF; stroke-width: 7px; } .nl-map .focus { stroke: #0B2545; stroke-width: 3px; } .nl-map .focus.many { stroke-width: 1.5px; }
+.nl-where { position: absolute; right: 12px; bottom: 12px; width: 116px; height: 116px; background: #0B2545; border: 2px solid #FFFFFF; } .nl-where .land { fill: #8FA3B7; } .nl-where .spot { fill: #FFDD00; } .nl-where circle { fill: none; stroke: #FFDD00; stroke-width: 3px; vector-effect: non-scaling-stroke; }
+.nl .nl-bleed .nl-key { position: absolute; left: 0; bottom: 0; background: #0B2545; color: #FFFFFF; font-size: 14px; line-height: 1.4; padding: 6px 12px; max-width: calc(100% - 140px); }
 .nl-map .r-low { fill: #F5D33B; } .nl-map .r-med { fill: #F0902B; } .nl-map .r-high { fill: #C2202A; }
 .nl-map [class^="l-"] { fill: none; stroke-width: 6px; vector-effect: non-scaling-stroke; } .nl-map .l-low { stroke: #F5D33B; } .nl-map .l-med { stroke: #F0902B; } .nl-map .l-high { stroke: #C2202A; }
 .nl-days { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
@@ -743,6 +764,7 @@ new_look_server <- function(input, output, session, app) {
     switch(p$kind, lrf = { s <- quiet(fetch_lrf_shapes()); if (is.null(s)) NULL else s[s$lrf_id == p$id, ] }, ctyua = { s <- quiet(fetch_ctyua_shapes()); if (is.null(s)) NULL else s[s$ctyua_id == p$id, ] },
            const = quiet(fetch_constituency_shape(p$id)), ea = { s <- quiet(fetch_area_shapes(p$codes)); if (is.null(s) || nrow(s) == 0L) NULL else s })
   })
+  borders <- reactive({ app$data_version(); quiet(nl_metric(fetch_ctyua_shapes(), 100)) })      # the local authorities, for bearings on the map
   place_ranks <- reactive({ p <- place(); if (is.null(p)) rep(NA_integer_, 5L) else vapply(DAY, function(d) nl_place_ranks(day_areas()[[d]], links[[p$kind]](), p$id), integer(1)) })
   place_inforce <- reactive({ p <- place(); f <- inforce(); if (is.null(p) || is.null(f)) NULL else as.data.frame(f)[f$flood_area_id %in% p$codes & f$severity_level %in% 1:3, , drop = FALSE] })
   place_eps <- reactive({ p <- place(); app$data_version(); if (is.null(p)) NULL else if (length(p$codes) == 0L) data.table(ea_area_code = character(), start_time = character()) else tbl(fetch_episodes_for_areas(p$codes)) })
@@ -754,11 +776,13 @@ new_look_server <- function(input, output, session, app) {
     r <- place_ranks(); on <- if (all(is.na(r))) worst_day() else which.max(ifelse(is.na(r), -1L, r)); src <- NULL
     if (!is.na(r[on]) && r[on] >= 2L) { a <- as.data.frame(day_areas()[[on]]); a <- a[a$ea_area_code %in% p$codes & tolower(a$risk_level) == tolower(NL_RISK_WORD[r[on] + 1L]), , drop = FALSE]; src <- unique(tolower(a$source)); src <- ifelse(grepl("^river", src), "rivers", ifelse(grepl("coast|sea|tidal", src), "the sea", ifelse(grepl("^ground", src), "groundwater", ifelse(grepl("^surface", src), "surface water", src)))) }
     past <- then_day(); gone <- !is.null(past); say <- nl_forecast_sentence(r, dates(), if (gone) NULL else today()); if (length(src) > 0L) say <- sub("\\.$", paste0(", from ", nl_list(src), "."), say)
-    svg <- quiet(nl_map(map_polys(), on, place_shape(), "place", sprintf("Map of forecast flood risk around %s on %s", p$name, nl_day(dates()[on]))))
+    shape <- place_shape(); edge <- !is.null(shape) && nrow(shape) > 0L; lines <- if (edge) borders()
+    svg <- quiet(nl_map(map_polys(), on, shape, "place", sprintf("Map of %s, outlined, with the forecast flood risk around it on %s", p$name, nl_day(dates()[on])), borders = lines))
+    key <- if (is.null(svg)) "The map could not be drawn." else if (!edge) "The boundary could not be read, so this is all of England." else paste0(if (p$kind == "ea") "Outlined: its target areas." else "Outlined: ", if (p$kind != "ea") paste0(p$name, "."), if (!is.null(lines)) " Thin lines: local authorities.")
     tags$section(class = "nl-hero nl-placehero",
       tags$div(class = "nl-say", tags$h1(p$name), tags$p(nl_inforce_sentence(n, gone), " ", say),
         tags$p(sprintf("%s. %s%s", names(NL_KINDS)[NL_KINDS == p$kind], if (gone) sprintf("From statement %s, issued %s. ", stmt()$statement_id, fmt_statement_time(stmt()$issued_at, "%a %d %b %H:%M")) else if (is.null(read) || is.null(f)) "" else sprintf("In force at %s on %s. ", clock(read), nl_day(as.Date(nl_utc(read)))), if (is.null(svg) || is.na(r[on])) "" else sprintf("The map shows %s.", format(dates()[on], "%A"))))),
-      tags$div(class = "nl-bleed", svg))
+      tags$div(class = "nl-bleed", svg, tags$p(class = "nl-key", key)))
   })
 
   output$nl_place_time <- renderUI({

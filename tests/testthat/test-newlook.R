@@ -93,7 +93,7 @@ test_that("the map has one layer for each day and only the chosen one is shown",
   p <- sf::st_sf(risk_level = c("High", "Very low"), geometry = sf::st_sfc(sq(-2), sq(-1), crs = 4326)); h <- as.character(nl_map(list(p, NULL, p[0, ], p, p), 4L, outline = out))
   expect_equal(lengths(regmatches(h, gregexpr("class=\"nl-day\"", h))), 5L); expect_equal(lengths(regmatches(h, gregexpr(" hidden>", h))), 4L)
   expect_match(h, "data-day=\"4\">", fixed = TRUE); expect_match(h, "class=\"r-high\"", fixed = TRUE); expect_no_match(h, "r-vlow")       # Very low stays white
-  z <- as.character(nl_map(list(p, p, p, p, p), 1L, p[1, ], outline = out)); expect_match(z, "slice"); expect_no_match(z, 'viewBox="75.0')
+  z <- as.character(nl_map(list(p, p, p, p, p), 1L, p[1, ], outline = out)); expect_match(z, "slice"); expect_no_match(z, 'class="nl-map" viewBox="75.0')
   expect_equal(nl_round_demo(p)$risk_level, c("Low", "Medium", "High"))
 })
 
@@ -206,11 +206,25 @@ test_that("only risk in England is drawn, counted and put in the headline", {
   out <- nl_outline(file.path(app_root, "outline.tsv")); land <- nl_land(out); wales <- b(260000, 180000, 310000, 220000); devon <- b(230000, 60000, 290000, 110000); p <- at(c("Medium", "Low"), wales, devon)
   expect_equal(as.numeric(sum(sf::st_area(land))) / 1e6, 130300, tolerance = 0.05); expect_equal(nl_england(p, land)$risk_level, "Low"); expect_null(nl_england(NULL, land)); expect_equal(nrow(nl_england(p, NULL)), 2L)
   expect_equal(nrow(nl_england(at("Medium", b(330000, 200000, 346000, 215000)), land)), 0L)      # Wales, close to the border
-  h <- as.character(nl_map(rep(list(p), 5L), 1L, outline = out)); clip <- sub(".*<clipPath[^>]*>(.*)</clipPath>.*", "\\1", h); expect_match(clip, substr(out[["Wales"]], 1L, 60L), fixed = TRUE)      # an area over the border is not cut at it
+  h <- as.character(nl_map(rep(list(p), 5L), 1L, outline = out)); cut <- function(id) sub(sprintf(".*<clipPath id=\"%s-m\">(.*?)</clipPath>.*", id), "\\1", h, perl = TRUE)
+  expect_no_match(cut("clip"), substr(out[["Wales"]], 1L, 60L), fixed = TRUE); expect_match(cut("out"), substr(out[["Wales"]], 1L, 60L), fixed = TRUE)      # full colour in England only; the rest of an area is faded
+  expect_match(h, "class=\"beyond\" clip-path=\"url(#out-m)", fixed = TRUE); expect_match(h, "class=\"border\"", fixed = TRUE)
   expect_match(sub(".*class=\"near\" d=\"([^\"]*)\".*", "\\1", h), substr(out[["Wales"]], 1L, 60L), fixed = TRUE)
   l <- at("Medium", sf::st_linestring(rbind(c(150000, 20000), c(230000, 40000)))); x <- as.character(nl_map(rep(list(l), 5L), 1L, outline = out)); expect_match(x, "</g><path class=\"l-med\"", fixed = TRUE)      # outside the clip
   e <- nl_env; keep <- e$fetch_risk_polygons; round <- e$nl_round_demo; on.exit({ assign("fetch_risk_polygons", keep, envir = e); assign("nl_round_demo", round, envir = e) }); assign("nl_round_demo", function(g) g, envir = e)
   page <- function(q) { assign("fetch_risk_polygons", function(statement_id, day_index) q, envir = e); shiny::testServer(e$server, { nl_start(session, "Now"); got <<- nl_txt(output$nl_now_top) }); got }; got <- NULL
   e2 <- e$fetch_ea_areas_for_statement; assign("fetch_ea_areas_for_statement", function(statement_id, day_index) { a <- e2(4812, 3); a[, risk_level := "Low"][] }, envir = e); on.exit(assign("fetch_ea_areas_for_statement", e2, envir = e), add = TRUE)
   x <- page(p); expect_match(x, "Low flood risk"); expect_no_match(x, "[a-z] [0-9]+ Medium"); expect_match(x, "also covers Wales, where its risk is higher"); x <- page(at("Medium", devon)); expect_match(x, "[a-z] [0-9]+ Medium"); expect_no_match(x, "Wales")
+})
+
+test_that("a place is outlined on its map, close enough to see, with its bearings and a map of where it is", {
+  b <- function(x0, y0, x1, y1) sf::st_polygon(list(rbind(c(x0, y0), c(x1, y0), c(x1, y1), c(x0, y1), c(x0, y0)))); at <- function(...) sf::st_sf(geometry = sf::st_sfc(..., crs = 27700)); out <- nl_outline(file.path(app_root, "outline.tsv"))
+  derby <- sf::st_transform(at(b(432000, 330000, 442000, 338000)), 4326); h <- as.character(nl_map(vector("list", 5L), 1L, derby, outline = out, borders = at(b(420000, 320000, 440000, 340000), b(100000, 20000, 120000, 30000))))
+  v <- as.numeric(strsplit(sub(".*?viewBox=\"([^\"]*)\".*", "\\1", h, perl = TRUE), " ")[[1L]]); expect_lt(v[3L], 25); expect_gt(v[3L], 10)
+  expect_match(h, "class=\"focus\" d=\"M", fixed = TRUE); expect_match(h, "nl-where", fixed = TRUE); line <- sub(".*class=\"lines\" d=\"([^\"]*)\".*", "\\1", h); expect_match(line, "420.00 -320.00", fixed = TRUE); expect_no_match(line, "100.00 -20.00", fixed = TRUE)
+  p <- sf::st_transform(sf::st_sf(risk_level = "High", geometry = sf::st_geometry(at(b(425000, 325000, 450000, 345000)))), 4326); x <- as.character(nl_map(rep(list(p), 5L), 1L, derby, outline = out))
+  expect_match(x, "url(#in-m)\"><path class=\"r-high", fixed = TRUE); for (d in regmatches(x, gregexpr("<clipPath.*?</clipPath>", x, perl = TRUE))[[1L]]) expect_length(gregexpr("<path", d)[[1L]], 1L)      # two shapes in one clip cancel out where they overlap
+  expect_no_match(as.character(nl_map(vector("list", 5L), 1L, outline = out)), "nl-where|class=\"focus")
+  shiny::testServer(nl_env$server, { nl_start(session, "Local")
+    for (k in c("lrf", "ctyua", "const", "ea")) { session$setInputs(nl_go = paste0(k, "|none")); expect_match(output$nl_place_top$html, if (k == "ea") "class=\"focus many\" d=\"M" else "class=\"focus\" d=\"M", fixed = TRUE); expect_match(nl_txt(output$nl_place_top), if (k == "ea") "Outlined: its target areas" else "Outlined: ") } })
 })
