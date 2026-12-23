@@ -567,6 +567,17 @@ fetch_latest_statement <- function() {
   out
 }
 
+fetch_statement_days <- function(n = 1000L) {
+  st <- fetch_recent_statements(n); rank <- c(`very low` = 1L, low = 2L, medium = 3L, high = 4L)
+  worst <- vapply(st$statement_id, function(id) { v <- unlist(lapply(1:5, function(d) rank[tolower(fetch_risk_polygons(id, d)$risk_level)])); if (length(v) == 0L) NA_integer_ else max(v) }, integer(1))
+  st[, .(statement_id, issued_at, headline)][, worst := worst][]
+}
+# From the same invented episodes as the area pages, so that the two agree.
+fetch_in_force_on <- function(day) {
+  a <- demo_ea_areas()$table; e <- rbindlist(lapply(a$ea_area_code, fetch_area_episodes), fill = TRUE); t <- as.POSIXct(format(as.Date(day)), tz = "UTC")
+  e <- e[start_time < t + 86400 & (is.na(end_time) | end_time >= t)]; e[, ea_area_name := a$ea_area_name[match(ea_area_code, a$ea_area_code)]][]
+}
+
 fetch_risk_polygons <- function(statement_id, day_index) {
   demo_polygons(demo_current()$scenario, as.integer(statement_id), as.integer(day_index))
 }

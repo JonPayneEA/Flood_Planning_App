@@ -147,3 +147,9 @@ test_that("a setting the user already made is not overridden", {
   load_app_constants()
   expect_identical(getOption("cli.progress_handlers_only"), "cli")
 })
+
+test_that("a warehouse time labelled Etc/UTC compares with a UTC time without a warning, and keeps its instant", {
+  d <- load_data_layer(); t <- as.POSIXct("2026-12-23 09:16:47", tz = "Etc/UTC"); l <- as.POSIXct("2026-07-01 09:00:00", tz = "Europe/London")
+  x <- data.table::data.table(a = t, b = l, c = "x"); expect_warning(x$a < as.POSIXct("2026-12-24", tz = "UTC"), "tzone"); d$one_utc(x)
+  expect_no_warning(expect_true(x$a < as.POSIXct("2026-12-24", tz = "UTC"))); expect_equal(as.numeric(x$a), as.numeric(t)); expect_equal(attr(x$b, "tzone"), "Europe/London")
+})

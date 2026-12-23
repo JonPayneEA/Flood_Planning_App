@@ -83,6 +83,13 @@ db_log <- function(text) message("[", format(Sys.time(), "%H:%M:%S"), "] ", text
 #   identifier reduced to letters, digits and underscores, never raw user input.
 # -----------------------------------------------------------------------------
 
+# The warehouse labels its times "Etc/UTC" where the app says "UTC". They are the same clock, but R warns each time it compares the two, so the label is made the
+# same as each result arrives. The times do not change, and any other zone is left alone.
+one_utc <- function(d) {
+  for (n in names(d)) if (inherits(d[[n]], "POSIXct") && isTRUE(attr(d[[n]], "tzone")[1L] %in% c("Etc/UTC", "Etc/UCT", "UCT", "Etc/GMT", "GMT"))) setattr(d[[n]], "tzone", "UTC")
+  invisible(d)
+}
+
 db_query <- function(sql) {
   if (DEMO_MODE) stop("Demo mode: no warehouse query can run, by design.")
 
@@ -107,7 +114,7 @@ db_query <- function(sql) {
     }
   )
   note(outage_success(.fgs_db$outage, Sys.time()))
-  setDT(result)
+  setDT(result); one_utc(result)
   answered <- TRUE
   result[]
 }
@@ -1791,6 +1798,20 @@ fetch_constituency_forecast_history <- function(constituency_id, from, to) {
 }
 
 # The Met Office named storms with an impact window (job 40). Storms named but with no impact dates, and rows that could not be read, are left out.
+# Every statement held, newest first, with the highest risk any of its polygons carries (4 High to 1 Very low, NA when it has none), for the day picker.
+fetch_statement_days <- function(n = 1000L) {
+  db_query(sprintf("
+    SELECT s.statement_id, s.issued_at, s.headline, p.worst
+    FROM %s s
+    LEFT JOIN (SELECT statement_id, MAX(CASE LOWER(risk_level) WHEN 'high' THEN 4 WHEN 'medium' THEN 3 WHEN 'low' THEN 2 ELSE 1 END) AS worst FROM %s GROUP BY statement_id) p
+      ON p.statement_id = s.statement_id
+    ORDER BY s.issued_at DESC
+    LIMIT %d
+  ", TBL_STATEMENTS, TBL_RISK_POLYGONS, as.integer(n)))
+}
+# The alerts and warnings in force at any time on one day.
+fetch_in_force_on <- function(day) { t <- as.POSIXct(format(as.Date(day)), tz = "UTC"); fetch_issued_between(t, t + 86400) }
+
 fetch_named_events <- function() {
   db_query(sprintf("SELECT season, name, named_date, impact_start, impact_end FROM %s WHERE status = 'impact' AND impact_start IS NOT NULL ORDER BY impact_start DESC", TBL_NAMED_EVENTS))
 }
@@ -2061,6 +2082,7 @@ fetch_ctyua_shapes                 <- with_cache(fetch_ctyua_shapes,            
 fetch_coverage_bands                <- with_cache(fetch_coverage_bands,                "coverage_bands", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_lrf_links                    <- with_cache(fetch_lrf_links,                    "lrf_links", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_lrf_shapes                   <- with_cache(fetch_lrf_shapes,                   "lrf_shapes", ttl = max(CACHE_TTL_SECONDS, 0) * 6, group = "geometry")
+fetch_statement_days               <- with_cache(fetch_statement_days,               "statement_days", ttl = min(CACHE_TTL_SECONDS, 300))
 fetch_named_events                 <- with_cache(fetch_named_events,                 "named_events", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_issued_between               <- with_cache(fetch_issued_between,               "issued_between", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_data_sources                 <- with_cache(fetch_data_sources,                 "data_sources", ttl = min(CACHE_TTL_SECONDS, 300))

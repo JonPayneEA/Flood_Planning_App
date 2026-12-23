@@ -2,7 +2,7 @@
 # newlook.R -- the draft of the new look: three pages, Now, Geographies, and Rivers and rain.
 #
 # Off unless FGS_NEW_LOOK=1. When it is on the app opens on Now, and the pages people have today stay behind "Record", unchanged. Nothing here
-# writes, and nothing here has a query of its own: every figure comes from the fetch functions the other pages use.
+# writes, and nothing here has a query of its own: every figure comes from the fetch functions in data.R.
 #
 # In order: the wording and figures (plain functions, tested on their own), the drawings (SVG made on the server, so there are no map tiles to
 # load), the page shell and its styles, then new_look_server(), which app_server.R calls with the values it already holds.
@@ -30,8 +30,9 @@ nl_day <- function(d, how = "%A %d %B") ifelse(is.na(d), "", gsub(" 0", " ", for
 nl_uk <- function(t) as.POSIXct(format(as.POSIXct(t, tz = "UTC"), tz = "Europe/London", usetz = FALSE, format = "%Y-%m-%d %H:%M:%S"), tz = "UTC")
 
 # "today", "tomorrow", or "on Friday 25 December", for a forecast date read on `today`.
+# With today = NULL, for a day gone by, always the date.
 nl_day_phrase <- function(d, today = Sys.Date()) {
-  k <- as.integer(as.Date(d) - as.Date(today))
+  k <- if (is.null(today)) (if (is.na(d)) NA_integer_ else -1L) else as.integer(as.Date(d) - as.Date(today))
   if (is.na(k)) "" else if (k == 0L) "today" else if (k == 1L) "tomorrow" else sub(" 0", " ", format(as.Date(d), "on %A %d %B"))
 }
 
@@ -40,7 +41,7 @@ nl_day_phrase <- function(d, today = Sys.Date()) {
 nl_headline <- function(ranks, dates, places = NULL, n_places = NA, today = Sys.Date()) {
   if (all(is.na(ranks))) return("The flood risk forecast could not be read")
   worst <- max(ranks, na.rm = TRUE)
-  if (worst <= 1L) return(if (anyNA(ranks)) "No flood risk above Very low in the days that could be read" else "Flood risk is Very low for the next five days")
+  if (worst <= 1L) return(if (anyNA(ranks)) "No flood risk above Very low in the days that could be read" else if (is.null(today)) paste("Flood risk was Very low for the five days from", nl_day(dates[1L])) else "Flood risk is Very low for the next five days")
   hit <- which(ranks == worst); day <- nl_day_phrase(dates[hit[1L]], today)
   if (length(hit) > 1L && hit[2L] == hit[1L] + 1L) day <- paste("from", sub("^on ", "", day))
   where <- if (length(places) == 0L) "" else if (length(places) <= 2L) paste(" in", nl_list(places)) else sprintf(" in %d of %d forums", length(places), as.integer(n_places))
@@ -60,23 +61,23 @@ nl_place_ranks <- function(areas, links, ids, min_pct = get0("TARGET_AREA_MIN_PC
 nl_poly_rank <- function(p) if (is.null(p)) NA_integer_ else { r <- match(tolower(p$risk_level), c("very low", "low", "medium", "high")); max(0L, r[!is.na(r)]) }
 
 # What is in force, in a sentence: "One severe flood warning and two flood alerts are in force." `n` is severe, warnings, alerts, NA when not read.
-nl_inforce_sentence <- function(n) {
-  if (anyNA(n)) return("The warnings in force could not be read.")
-  if (sum(n) == 0L) return("Nothing is in force.")
+nl_inforce_sentence <- function(n, past = FALSE) {
+  if (anyNA(n)) return(if (past) "The warnings in force that day could not be read." else "The warnings in force could not be read.")
+  if (sum(n) == 0L) return(if (past) "Nothing was in force that day." else "Nothing is in force.")
   one <- function(k, w) if (k == 0L) NULL else paste(nl_word(k), if (k == 1L) w else paste0(w, "s"))
   p <- c(one(n[1L], "severe flood warning"), one(n[2L], "flood warning"), one(n[3L], "flood alert"))
-  nl_cap(paste0(nl_list(p), if (sum(n) == 1L) " is" else " are", " in force."))
+  nl_cap(paste0(nl_list(p), if (sum(n) == 1L) (if (past) " was" else " is") else (if (past) " were" else " are"), if (past) " in force that day." else " in force."))
 }
 
 # The forecast for one place, in a sentence, from its five daily ranks.
 nl_forecast_sentence <- function(ranks, dates, today = Sys.Date()) {
   if (all(is.na(ranks))) return("The forecast for it could not be read.")
   worst <- max(ranks, na.rm = TRUE)
-  if (worst <= 1L) return(if (anyNA(ranks)) "The forecast could be read for some days only: those are Very low." else "The forecast stays Very low for the next five days.")
+  if (worst <= 1L) return(if (anyNA(ranks)) "The forecast could be read for some days only: those are Very low." else if (is.null(today)) sprintf("The forecast was Very low for the five days from %s.", nl_day(dates[1L])) else "The forecast stays Very low for the next five days.")
   hit <- which(ranks == worst); run <- hit[seq_along(hit) == hit - hit[1L] + 1L]
-  first <- nl_day_phrase(dates[hit[1L]], today)
-  sprintf("The forecast %s %s %s%s.", if (hit[1L] == 1L) "is" else "rises to", NL_RISK_WORD[worst + 1L], first,
-          if (length(run) == 2L) paste(" and stays there on", format(as.Date(dates[run[2L]]), "%A")) else if (length(run) > 2L) paste(" and stays there until", format(as.Date(dates[max(run)]), "%A")) else "")
+  first <- nl_day_phrase(dates[hit[1L]], today); past <- is.null(today); stay <- if (past) " and stayed there" else " and stays there"
+  sprintf("The forecast %s %s %s%s.", if (hit[1L] == 1L) (if (past) "was" else "is") else (if (past) "rose to" else "rises to"), NL_RISK_WORD[worst + 1L], first,
+          if (length(run) == 2L) paste0(stay, " on ", format(as.Date(dates[run[2L]]), "%A")) else if (length(run) > 2L) paste0(stay, " until ", format(as.Date(dates[max(run)]), "%A")) else "")
 }
 
 # How the forecast moved between two statements, forum by forum: "Wednesday rose from Medium to High in North West." `now` and `was` are matrices of ranks, forums by
@@ -95,6 +96,7 @@ nl_moves <- function(now, was, dates, was_dates, names, max_rows = 2L) {
 
 # What happened in the last `hours`, newest first: how the new statement moved the forecast (`moves`, from nl_moves()), rapid flood guidance, and the alerts and
 # warnings issued, counted by forum (`forum_of`, target area code to name). Times are UK clock times. Each source may be NULL (not read): `unread` names it.
+# rfg = FALSE leaves rapid flood guidance out, for a day gone by.
 nl_changes <- function(stmt, moves, rfg, inforce, now = nl_uk(Sys.time()), hours = 36, max_rows = 5L, forum_of = NULL, rfg_people = NA) {
   out <- list(); unread <- character()
   add <- function(at, text) out[[length(out) + 1L]] <<- data.frame(at = as.POSIXct(at, tz = "UTC"), text = text, stringsAsFactors = FALSE)
@@ -104,7 +106,7 @@ nl_changes <- function(stmt, moves, rfg, inforce, now = nl_uk(Sys.time()), hours
     if (recent(at)) for (m in if (is.null(moves)) sprintf("Statement %s issued.", stmt$statement_id) else moves) add(at, m)
   }
   if (is.null(moves)) unread <- c(unread, "how the forecast moved")
-  if (is.null(rfg)) unread <- c(unread, "rapid flood guidance") else {
+  if (is.null(rfg)) unread <- c(unread, "rapid flood guidance") else if (!isFALSE(rfg)) {
     cur <- rfg_current(rfg)
     if (!is.null(cur)) { at <- as_utc(cur$issued_at); if (recent(at)) add(at, paste0("Rapid flood guidance came into force", if (is.na(rfg_people)) "" else sprintf(", with about %s people under it", nl_people(rfg_people)), ".")) }
   }
@@ -182,7 +184,7 @@ nl_timeline <- function(ep, names_of = NULL, from, to, now = nl_uk(Sys.time()), 
   e <- as.data.frame(ep); e$start_time <- as_utc(e$start_time); e$end_time <- as_utc(e$end_time)
   if ("stale_open" %in% names(e)) e <- e[!(e$stale_open %in% TRUE), , drop = FALSE]
   end <- e$end_time; end[is.na(end)] <- now
-  k <- !is.na(e$start_time) & e$start_time < now & end > from; e <- e[k, , drop = FALSE]; end <- end[k]
+  k <- !is.na(e$start_time) & e$start_time < min(now, to) & end > from; e <- e[k, , drop = FALSE]; end <- end[k]
   if (nrow(e) == 0L) return(list(rows = none, more = 0L))
   span <- as.numeric(difftime(to, from, units = "secs")); at <- function(t) pmin(1, pmax(0, as.numeric(difftime(t, from, units = "secs")) / span))
   nm <- if (is.null(names_of)) NA_character_ else unname(names_of[e$ea_area_code])
@@ -195,6 +197,37 @@ nl_timeline <- function(ep, names_of = NULL, from, to, now = nl_uk(Sys.time()), 
   }
   codes <- unique(o$code[order(o$level, -as.numeric(o$start))])
   list(rows = o[o$code %in% utils::head(codes, max_rows), , drop = FALSE][order(match(o$code[o$code %in% utils::head(codes, max_rows)], codes)), , drop = FALSE], more = max(0L, length(codes) - max_rows))
+}
+
+# The choices of the day picker: the latest statement, then every earlier one under its month, with the highest risk it forecast. `days` is
+# fetch_statement_days(). A day with two statements shows their times.
+nl_day_choices <- function(days, current_id = NA) {
+  top <- list(Latest = c(`Latest statement` = "now")); if (is.null(days) || nrow(days) == 0L) return(top)
+  d <- as.data.frame(days); at <- as_utc(d$issued_at); k <- !is.na(at) & !is.na(d$statement_id) & !duplicated(d$statement_id); d <- d[k, , drop = FALSE]; at <- at[k]
+  o <- order(-as.numeric(at)); d <- d[o, , drop = FALSE]; at <- at[o]; twice <- as.Date(at) %in% as.Date(at)[duplicated(as.Date(at))]
+  risk <- if (!("worst" %in% names(d))) "" else ifelse(is.na(d$worst), ", no risk areas", paste0(", ", NL_RISK_WORD[pmax(0L, pmin(4L, as.integer(d$worst))) + 1L]))
+  v <- stats::setNames(as.character(d$statement_id), paste0(nl_day(as.Date(at), "%a %d %b"), ifelse(twice, format(at, " at %H:%M", tz = "UTC"), ""), risk))
+  keep <- !(d$statement_id %in% current_id); month <- format(at, "%B %Y", tz = "UTC")[keep]
+  c(top, lapply(split(v[keep], factor(month, unique(month))), as.list))
+}
+# The alerts and warnings in force at any time on a day gone by, shaped like the live feed. `ep` is fetch_in_force_on(), NULL when not read. The history says that
+# a warning turned severe, not when, so `issued_level` is the level it was first issued at.
+nl_inforce_past <- function(ep) {
+  if (is.null(ep)) return(NULL)
+  e <- as.data.frame(ep); e <- e[!(e$stale_open %in% TRUE), , drop = FALSE]; at <- as_utc(e$start_time); base <- ifelse(e$ea_area_type == "flood_warning", 2L, 3L)
+  data.frame(flood_area_id = as.character(e$ea_area_code), description = as.character(e$ea_area_name), issued_level = as.integer(base), severity_level = ifelse(e$had_severe %in% TRUE, 1L, as.integer(base)),
+             time_raised = at, time_severity_changed = at, stringsAsFactors = FALSE)
+}
+
+# The history is written after the live feed, so for a recent day the warnings still in force are added from the live rows raised by the end of it (`to`). One that
+# had turned severe by then counts as severe. `past` stays NULL when the history was not read.
+nl_past_with_live <- function(past, live, to) {
+  if (is.null(past) || is.null(live) || nrow(live) == 0L) return(past)
+  f <- as.data.frame(live); f <- f[f$severity_level %in% 1:3 & !duplicated(f$flood_area_id), , drop = FALSE]; ch <- as_utc(f$time_severity_changed); at <- as_utc(f$time_raised); at[is.na(at)] <- ch[is.na(at)]
+  k <- !is.na(at) & at < to; f <- f[k, , drop = FALSE]; at <- at[k]; ch <- ch[k]; if (nrow(f) == 0L) return(past)
+  severe <- f$severity_level == 1L & (is.na(ch) | ch < to); past$severity_level[past$flood_area_id %in% f$flood_area_id[severe]] <- 1L
+  base <- ifelse(f$severity_level == 3L, 3L, 2L); new <- !(f$flood_area_id %in% past$flood_area_id)
+  rbind(past, data.frame(flood_area_id = as.character(f$flood_area_id), description = as.character(f$description), issued_level = base, severity_level = ifelse(severe, 1L, base), time_raised = at, time_severity_changed = at, stringsAsFactors = FALSE)[new, , drop = FALSE])
 }
 
 # Alerts and warnings issued in each of the last twelve months, this one last. NULL when the history could not be read.
@@ -313,14 +346,16 @@ new_look_tabs <- function() list(
   shiny::tabPanel("Rivers and rain", tags$div(class = "nl nl-split", tags$section(class = "nl-river", uiOutput("nl_gauge")), tags$section(class = "nl-list", uiOutput("nl_gauge_list")))))
 
 nl_icon <- function(d) HTML(sprintf("<svg width=\"22\" height=\"22\" viewBox=\"0 0 18 18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" aria-hidden=\"true\">%s</svg>", d))
-new_look_header <- function() tags$header(class = "nl nl-head",
+new_look_header <- function() tagList(tags$header(class = "nl nl-head",
   tags$a(href = "#main-content", class = "nl-brand", `data-view` = "Now", "Flood Intelligence Tool"),
   tags$button(type = "button", class = "nl-tog", `data-nl-tog` = "find", `aria-expanded` = "false", `aria-label` = "Search", nl_icon("<circle cx=\"7.5\" cy=\"7.5\" r=\"5.5\"/><path d=\"M12 12l5 5\"/>")),
   tags$button(type = "button", class = "nl-tog", `data-nl-tog` = "menu", `aria-expanded` = "false", `aria-label` = "Menu", nl_icon("<path d=\"M2 4h14M2 9h14M2 14h14\"/>")),
   tags$nav(`aria-label` = "Main", lapply(NL_TABS, function(v) tags$a(href = "#", `data-view` = v, v)), tags$a(href = "#", `data-view` = "Overview", title = "The pages in use today", "Record")),
   tags$div(class = "nl-find", nl_icon("<circle cx=\"7.5\" cy=\"7.5\" r=\"5.5\"/><path d=\"M12 12l5 5\"/>"),
            selectizeInput("nl_find", "Find a geography or gauge", NULL, width = "260px", options = list(placeholder = "Find a geography or gauge", maxOptions = 30L))),
-  tags$div(class = "nl-pick", selectInput("nl_kind", "Type of geography", NL_KINDS, selectize = FALSE, width = "auto"), selectInput("nl_place", "Geography", character(), selectize = FALSE, width = "auto")))
+  tags$div(class = "nl-day-pick", selectInput("nl_when", "Day of the statement", c(`Latest statement` = "now"), selectize = FALSE, width = "auto")),
+  tags$div(class = "nl-pick", selectInput("nl_kind", "Type of geography", NL_KINDS, selectize = FALSE, width = "auto"), selectInput("nl_place", "Geography", character(), selectize = FALSE, width = "auto"))),
+  tags$div(class = "nl nl-then", uiOutput("nl_then")))
 
 new_look_footer <- function() tags$footer(class = "nl nl-foot", uiOutput("nl_read_at", inline = TRUE),
   tags$p("This uses Environment Agency flood and river level data from the real-time data API (Beta). Available under the ",
@@ -333,7 +368,7 @@ new_look_js <- function() sub("__TABS__", jsonlite::toJSON(NL_TABS), fixed = TRU
   var TABS = __TABS__;
   function shut() { document.querySelectorAll('[data-nl-tog]').forEach(function (b) { b.setAttribute('aria-expanded', 'false'); document.body.classList.remove('nl-open-' + b.getAttribute('data-nl-tog')); }); }
   function show(v) {
-    var on = TABS.indexOf(v) > -1; document.body.classList.toggle('nl-on', on); document.body.classList.toggle('nl-places', v === 'Geographies'); shut();
+    var on = TABS.indexOf(v) > -1; document.body.classList.toggle('nl-on', on); document.body.classList.toggle('nl-places', v === 'Geographies'); document.body.classList.toggle('nl-rivers-on', v === 'Rivers and rain'); shut();
     document.querySelectorAll('.nl-head nav a').forEach(function (a) { if (a.getAttribute('data-view') === v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     if (on) window.scrollTo(0, 0);
   }
@@ -361,10 +396,10 @@ new_look_js <- function() sub("__TABS__", jsonlite::toJSON(NL_TABS), fixed = TRU
 
 new_look_css <- function() r"---(
 @font-face { font-family: 'Archivo'; src: url('fonts/archivo.woff2') format('woff2'); font-weight: 100 900; font-display: swap; }
-.nl-head, .nl-foot { display: none; }
+.nl-head, .nl-foot, .nl-then { display: none; }
 body.nl-on .app-masthead, body.nl-on .app-nav, body.nl-on .app-subnav, body.nl-on .app-footer, body.nl-on .data-as-of { display: none !important; }
 body.nl-on > .container-fluid { display: flex; flex-direction: column; } body.nl-on > .container-fluid > * { flex: none; }
-body.nl-on .nl-head { display: flex; } body.nl-on .nl-foot { display: block; }
+body.nl-on .nl-head { display: flex; } body.nl-on .nl-then { display: block; } body.nl-on .nl-foot { display: block; }
 body.nl-on .app-main { max-width: none; width: 100%; padding: 0; }
 body.nl-on .demo-ribbon { order: 8; padding-left: var(--nl-side); } body.nl-on .demo-controls { order: 9; margin: 0; padding-left: var(--nl-side); padding-right: var(--nl-side); }
 body.nl-on .stale-banner, body.nl-on .gaps-banner { margin: 0; border-width: 0; padding: 12px var(--nl-side); font-family: Archivo, Arial, sans-serif; font-size: 16px; }
@@ -393,7 +428,10 @@ body.nl-on { background: var(--nl-bg); }
 .nl-find:focus-within { outline: 3px solid #FFDD00; outline-offset: 2px; } .nl-find .selectize-input::after { display: none !important; }
 .nl-find .selectize-input input { width: 100% !important; font-size: 16px; color: var(--nl-ink); } .nl-find .selectize-input input::placeholder { color: var(--nl-soft); opacity: 1; }
 .nl-pick { display: none; gap: 12px; flex-wrap: wrap; } body.nl-places .nl-pick { display: flex; } body.nl-places .nl-find { display: none; }
-.nl.nl-head .nl-pick select { font-family: inherit; font-size: 16px; height: 44px; min-height: 0; width: auto; max-width: 100%; border: 0; border-bottom: 2px solid var(--nl-ink); border-radius: 0; background: var(--nl-bg) !important; color: var(--nl-ink) !important; box-shadow: none; padding: 0 4px 0 0; appearance: auto; -webkit-appearance: auto; }
+body.nl-rivers-on .nl-day-pick { display: none; }
+.nl-past { background: #FFDD00; color: #0B2545; padding: 12px var(--nl-side); display: flex; flex-wrap: wrap; gap: 6px 20px; align-items: center; } .nl-past p { flex: 1 1 320px; }
+.nl .nl-past a { color: #0B2545; font-weight: 600; padding: 8px 0; } .nl .nl-past a:focus-visible { outline-color: #0B2545; }
+.nl.nl-head :is(.nl-pick, .nl-day-pick) select { font-family: inherit; font-size: 16px; height: 44px; min-height: 0; width: auto; max-width: 100%; border: 0; border-bottom: 2px solid var(--nl-ink); border-radius: 0; background: var(--nl-bg) !important; color: var(--nl-ink) !important; box-shadow: none; padding: 0 4px 0 0; appearance: auto; -webkit-appearance: auto; }
 .nl.nl-head .nl-pick #nl_place { font-weight: 600; }
 
 .nl-hero { display: flex; flex-wrap: wrap; } .nl-hero > * { min-width: 0; }
@@ -449,7 +487,7 @@ body.nl-on { background: var(--nl-bg); }
 @media (max-width: 640px) {
   .nl-head { gap: 0 16px; padding: 14px 20px; flex-wrap: wrap; } .nl .nl-brand { flex: 1 1 auto; font-size: 17px; } .nl-tog { display: flex; align-items: center; justify-content: center; width: 44px; height: 32px; border: 0; background: transparent; color: inherit; padding: 0; margin-right: -10px; }
   .nl-head nav, body.nl-on .nl-find { display: none; flex-basis: 100%; } body.nl-open-menu .nl-head nav { display: grid; padding-top: 10px; } body.nl-open-find .nl-head .nl-find { display: flex; margin-top: 12px; } .nl-find .shiny-input-container { width: 100% !important; }
-  body.nl-places .nl-pick { flex-basis: 100%; margin-top: 8px; }
+  body.nl-places .nl-pick, .nl-day-pick { flex-basis: 100%; margin-top: 8px; }
   .nl h2 { font-size: 24px; } .nl .nl-lede { font-size: 18px; } .nl-sec { padding: 32px 20px; } .nl-sec.tint { padding-top: 32px; }
   .nl-now .nl-hero { flex-direction: column; } .nl-story { display: contents; } .nl .nl-story > * { margin: 0 20px; } .nl-now .nl-hero > .nl-mapbox { order: 4; flex: none; padding: 16px 20px 20px; gap: 14px; }
   .nl-story > .s1 { order: 1; font-size: 15px; padding-top: 8px; } .nl-story > h1 { order: 2; font-size: 38px; letter-spacing: -.03em; } .nl .nl-story > .s3 { order: 3; margin: 18px 20px 24px; } .nl-story > .nl-lede, .nl-story .s3 .nl-soft, .nl .long, .nl .nl-soft-w { display: none; } .nl .short { display: block; } .nl .short.after { display: inline; font-weight: 400; }
@@ -475,9 +513,27 @@ new_look_server <- function(input, output, session, app) {
   clock <- function(t, how = "%H:%M") format(nl_uk(t), how, tz = "UTC")
   today <- function() as.Date(nl_uk(Sys.time()))
 
-  sid        <- reactive({ s <- app$current_statement(); if (is.null(s)) NULL else as.integer(s$statement_id) })
+  # The day picker. A statement chosen there stands in for the current one on Now and Geographies, and the warnings are those in force that day. NULL means the latest.
+  # The rivers are always live.
+  days <- reactive({ app$data_version(); d <- tbl(fetch_statement_days()); if (is.null(d) || nrow(d) == 0L) { d <- copy(as.data.table(app$recent())); if (nrow(d) == 0L) NULL else d } else d })
+  then <- reactive({
+    id <- suppressWarnings(as.integer(input$nl_when %||% "now")); d <- days(); cur <- app$current_statement(); if (is.na(id) || is.null(d) || (!is.null(cur) && id == as.integer(cur$statement_id))) return(NULL)
+    d <- as.data.frame(d); d <- d[d$statement_id %in% id, , drop = FALSE]; if (nrow(d) == 0L) NULL else as.list(d[1L, , drop = FALSE])
+  })
+  stmt     <- reactive(then() %||% app$current_statement())
+  then_day <- reactive({ s <- then(); if (is.null(s)) NULL else as.Date(as_utc(s$issued_at)) })
+  inforce  <- reactive({ d <- then_day(); if (is.null(d)) app$inforce() else { app$data_version(); nl_past_with_live(nl_inforce_past(tbl(fetch_in_force_on(d))), app$inforce(), as.POSIXct(format(d + 1L), tz = "UTC")) } })
+  observe({ cur <- app$current_statement(); ch <- nl_day_choices(days(), if (is.null(cur)) NA else as.integer(cur$statement_id)); if (!is.null(cur)) names(ch$Latest) <- paste0("Latest, ", nl_day(as.Date(as_utc(cur$issued_at)), "%a %d %b"))
+    was <- isolate(input$nl_when) %||% "now"; updateSelectInput(session, "nl_when", choices = ch, selected = if (was %in% unlist(ch)) was else "now") })
+  output$nl_then <- renderUI({
+    d <- then_day(); if (is.null(d)) return(NULL); f <- app$inforce(); n <- if (is.null(f)) rep(NA_integer_, 3L) else vapply(1:3, function(l) length(unique(f$flood_area_id[f$severity_level == l])), integer(1))
+    tags$div(class = "nl-past", role = "status", tags$p(tags$strong(if (identical(input$main_tabs, "Rivers and rain")) "Rivers and rain are shown as they are now, not on the day you chose." else sprintf("You are looking back at %s, not at today.", nl_day(d, "%A %d %B %Y"))),
+      " ", if (anyNA(n)) "The warnings in force now could not be read." else sub("^Nothing is in force", "Nothing is in force now", sub(" in force\\.$", " in force now.", nl_inforce_sentence(n)))), tags$a(href = "#", `data-nl-go` = "when|now", "Back to the latest"))
+  })
+
+  sid        <- reactive({ s <- stmt(); if (is.null(s)) NULL else as.integer(s$statement_id) })
   # The five days: day 1 is the day of issue.
-  dates      <- reactive({ s <- app$current_statement(); if (is.null(s)) rep(as.Date(NA), 5L) else as.Date(as_utc(s$issued_at)) + 0:4 })
+  dates      <- reactive({ s <- stmt(); if (is.null(s)) rep(as.Date(NA), 5L) else as.Date(as_utc(s$issued_at)) + 0:4 })
   day_polys  <- reactive({ app$data_version(); id <- sid(); lapply(DAY, function(d) if (is.null(id)) NULL else quiet(fetch_risk_polygons(id, d))) })
   map_polys  <- reactive(lapply(day_polys(), function(p) if (demo) quiet(nl_round_demo(p)) else p))
   day_ranks  <- reactive(vapply(day_polys(), nl_poly_rank, integer(1)))
@@ -505,14 +561,14 @@ new_look_server <- function(input, output, session, app) {
   # Every forum with what is in force and its risk on each day, the most serious first. NULL when the forums could not be read.
   forums <- reactive({
     p <- places_of("lrf"); if (is.null(p)) return(NULL)
-    r <- lrf_rollup(app$inforce(), NULL, links$lrf(), p)
+    r <- lrf_rollup(inforce(), NULL, links$lrf(), p)
     for (d in DAY) r[[paste0("d", d)]] <- nl_place_ranks(day_areas()[[d]], links$lrf(), r$lrf_id)
     m <- as.matrix(r[paste0("d", DAY)]); m[is.na(m)] <- -1L
     r[order(-ifelse(is.na(r$severe), 0L, r$severe), -apply(m, 1L, max), -rowSums(m), -ifelse(is.na(r$warnings), 0L, r$warnings), -ifelse(is.na(r$alerts), 0L, r$alerts), r$name), , drop = FALSE]
   })
   # How the statement moved each forum's risk from the one before it.
   moves <- reactive({
-    fo <- forums(); id <- sid(); x <- as.data.frame(app$recent()); if (is.null(fo) || is.null(id) || nrow(x) == 0L) return(NULL)
+    fo <- forums(); id <- sid(); x <- as.data.frame(days()); if (is.null(fo) || is.null(id) || nrow(x) == 0L) return(NULL)
     x <- x[!is.na(x$statement_id) & x$statement_id < id, , drop = FALSE]; if (nrow(x) == 0L) return(NULL)
     was <- x[which.max(x$statement_id), ]; a <- areas_of(as.integer(was$statement_id)); if (sum(vapply(a, NROW, integer(1))) == 0L) return(NULL)
     m <- vapply(DAY, function(d) nl_place_ranks(a[[d]], links$lrf(), fo$lrf_id), integer(nrow(fo))); n <- as.matrix(fo[paste0("d", DAY)]); if (anyNA(m) || anyNA(n)) return(NULL)
@@ -529,11 +585,12 @@ new_look_server <- function(input, output, session, app) {
 
   # ---- Now --------------------------------------------------------------------------------------------------------------------------------
   output$nl_now_top <- renderUI({
-    s <- app$current_statement(); r <- day_ranks(); fo <- forums(); w <- worst_day(); f <- app$inforce(); top <- if (all(is.na(r))) NA else max(r, na.rm = TRUE)
+    s <- stmt(); r <- day_ranks(); fo <- forums(); w <- worst_day(); f <- inforce(); past <- then_day(); gone <- !is.null(past); on <- if (gone) past else today(); top <- if (all(is.na(r))) NA else max(r, na.rm = TRUE)
     at <- if (is.null(fo) || is.na(top) || top < 2L) NULL else fo$name[apply(as.matrix(fo[paste0("d", DAY)]) == top, 1L, function(v) any(v, na.rm = TRUE))]
-    upd <- quiet(fetch_rfg_updates()); cur <- if (is.null(upd)) NULL else rfg_current(upd); tot <- if (is.null(cur)) NULL else quiet(rfg_totals(fetch_rfg_exposure(cur$update_key)))
+    upd <- if (gone) FALSE else quiet(fetch_rfg_updates()); cur <- if (is.null(upd) || gone) NULL else rfg_current(upd); tot <- if (is.null(cur)) NULL else quiet(rfg_totals(fetch_rfg_exposure(cur$update_key)))
     under <- if (is.null(tot) || nrow(tot) == 0L) NA else if (!is.na(tot$people_valid[1L])) tot$people_valid[1L] else tot$people[1L]
-    ch <- nl_changes(s, moves(), upd, f, forum_of = forum_of(), rfg_people = under)
+    ch <- if (!gone) nl_changes(s, moves(), upd, f, forum_of = forum_of(), rfg_people = under) else
+      nl_changes(s, moves(), FALSE, if (is.null(f)) NULL else transform(f, severity_level = issued_level), now = as.POSIXct(format(past + 1L), tz = "UTC"), hours = 24, forum_of = forum_of())
     n <- if (is.null(f)) rep(NA_integer_, 3L) else vapply(1:3, function(l) length(unique(f$flood_area_id[f$severity_level == l])), integer(1))
     count <- function(v, long, short, tone) tags$div(tags$b(class = if (is.na(v)) "t-quiet" else if (v == 0L) "t-zero" else tone, if (is.na(v)) "-" else nl_num(v)), tags$span(class = "long", if (is.na(v)) paste0(long, "s, not read") else nl_plural(v, long)), tags$span(class = "short", short))
     hit <- if (is.null(fo) || anyNA(fo$severe)) NA_integer_ else sum(fo$severe + fo$warnings + fo$alerts > 0L); read <- app$read_at("inforce")
@@ -545,19 +602,20 @@ new_look_server <- function(input, output, session, app) {
         tags$div(class = "nl-days", role = "group", `aria-label` = "Forecast day", lapply(DAY, function(i) tags$button(type = "button", class = paste0("c-", if (is.na(r[i])) "na" else NL_RISK_CLASS[r[i] + 1L]), `data-nl-day` = i, `data-name` = nl_day(dates()[i]),
           `aria-pressed` = if (i == w) "true" else "false", `aria-label` = paste0(nl_day(dates()[i]), ", ", if (is.na(r[i])) "not read" else NL_RISK_WORD[r[i] + 1L]), if (is.na(dates()[i])) paste("Day", i) else tagList(format(dates()[i], "%a"), tags$em(style = "font-style:normal", sub("^0", "", format(dates()[i], "%d")))), tags$span(if (is.na(r[i])) "Not read" else NL_RISK_WORD[r[i] + 1L]))))),
       tags$div(class = "nl-story",
-        tags$p(class = "nl-soft s1", sprintf("%s. ", nl_day(today())), tags$span(class = "long", if (is.null(s)) "The latest Flood Guidance Statement could not be read." else sprintf("Flood Guidance Statement %s, issued %s.", s$statement_id, fmt_statement_time(s$issued_at, if (as.Date(as_utc(s$issued_at)) == today()) "%H:%M" else "%a %d %b %H:%M"))), if (demo) " Invented data, for demonstration."),
-        tags$h1(nl_headline(r, dates(), at, if (is.null(fo)) NA else nrow(fo), today())),
+        tags$p(class = "nl-soft s1", sprintf("%s. ", nl_day(on, if (gone) "%A %d %B %Y" else "%A %d %B")), tags$span(class = "long", if (is.null(s)) "The latest Flood Guidance Statement could not be read." else sprintf("Flood Guidance Statement %s, issued %s.", s$statement_id, fmt_statement_time(s$issued_at, if (as.Date(as_utc(s$issued_at)) == on) "%H:%M" else "%a %d %b %H:%M"))), if (demo) " Invented data, for demonstration."),
+        tags$h1(nl_headline(r, dates(), at, if (is.null(fo)) NA else nrow(fo), if (gone) NULL else today())),
         if (!is.null(s) && !is.na(s$headline) && nzchar(s$headline)) tags$p(class = "nl-lede", s$headline),
         tags$div(class = "s3", tags$div(class = "nl-three", count(n[1L], "severe flood warning", "severe", "t-sev"), count(n[2L], "flood warning", "warnings", "t-sev"), count(n[3L], "flood alert", "alerts", "t-alert")),
-          tags$p(class = if (is.null(f)) "" else "nl-soft", style = "margin-top:24px", if (is.null(f)) "The warnings in force could not be read. Something may be in force." else
-            paste0("In force", if (is.null(read)) "" else paste(" at", clock(read)), if (is.na(hit) || is.null(fo) || sum(n) == 0L) "" else sprintf(", across %s of %s forums", nl_word(hit), nl_word(nrow(fo))), "."))),
-        tags$div(class = "s5", tags$h3("What changed since yesterday"),
-          if (nrow(ch$rows) > 0L) tags$dl(class = "nl-log", lapply(seq_len(nrow(ch$rows)), function(i) tagList(tags$dt(format(ch$rows$at[i], if (as.Date(ch$rows$at[i]) == today()) "%H:%M" else "%a %H:%M", tz = "UTC")), tags$dd(ch$rows$text[i])))),
+          tags$p(class = if (is.null(f)) "" else "nl-soft", style = "margin-top:24px", if (is.null(f)) (if (gone) "The warnings in force that day could not be read. Something may have been in force." else "The warnings in force could not be read. Something may be in force.") else
+            paste0(if (gone) paste("In force at some time on", nl_day(on)) else "In force", if (gone || is.null(read)) "" else paste(" at", clock(read)), if (is.na(hit) || is.null(fo) || sum(n) == 0L) "" else sprintf(", across %s of %s forums", nl_word(hit), nl_word(nrow(fo))), ".", if (gone && n[1L] > 0L) " A warning that was severe at any stage counts as severe." else ""))),
+        tags$div(class = "s5", tags$h3(if (gone) "What changed that day" else "What changed since yesterday"),
+          if (nrow(ch$rows) > 0L) tags$dl(class = "nl-log", lapply(seq_len(nrow(ch$rows)), function(i) tagList(tags$dt(format(ch$rows$at[i], if (as.Date(ch$rows$at[i]) == on) "%H:%M" else "%a %H:%M", tz = "UTC")), tags$dd(ch$rows$text[i])))),
           if (nrow(ch$rows) == 0L && length(ch$unread) == 0L) tags$p("Nothing has changed."),
           if (ch$more > 0L) tags$p(class = "nl-note", sprintf("And %d more.", ch$more)),
-          if (length(ch$unread) > 0L) tags$p(class = "nl-note", sprintf("Not read: %s.", nl_list(ch$unread))))),
-      tags$div(class = "nl-ph", tags$h2("Forums with warnings in force"),
-        if (is.null(inf)) tags$p("The warnings in force could not be read.") else if (nrow(inf) == 0L) tags$p("No forum has a warning or alert in force.") else tags$table(tags$tbody(lapply(seq_len(nrow(inf)), function(i)
+          if (length(ch$unread) > 0L) tags$p(class = "nl-note", sprintf("Not read: %s.", nl_list(ch$unread))),
+          if (gone) tags$p(class = "nl-note", "Rapid flood guidance is not included for past days."))),
+      tags$div(class = "nl-ph", tags$h2(if (gone) "Forums with warnings that day" else "Forums with warnings in force"),
+        if (is.null(inf)) tags$p("The warnings in force could not be read.") else if (nrow(inf) == 0L) tags$p(if (gone) "No forum had a warning or alert in force." else "No forum has a warning or alert in force.") else tags$table(tags$tbody(lapply(seq_len(nrow(inf)), function(i)
           tags$tr(tags$th(scope = "row", tags$a(href = "#", `data-nl-go` = paste0("lrf|", inf$lrf_id[i]), inf$name[i])), tags$td(words(inf$severe[i], inf$warnings[i], inf$alerts[i]))))))))
   })
 
@@ -569,7 +627,7 @@ new_look_server <- function(input, output, session, app) {
     chip <- function(v) tags$td(class = "risk", tags$span(class = paste("nl-chip", if (is.na(v)) "na" else NL_RISK_CLASS[v + 1L]), if (is.na(v)) "Not read" else NL_RISK_WORD[v + 1L]))
     tags$section(class = "nl-sec", style = "padding-bottom:24px", tags$h2(title), tags$p(class = "nl-soft", style = "margin-bottom:20px", "Highest forecast risk over the target areas in each Local Resilience Forum. Open a forum for its full page."),
       tags$div(class = "nl-scroll", tags$table(class = "nl-wide",
-        tags$thead(tags$tr(tags$th(scope = "col", style = "width:18%", "Forum"), tags$th(scope = "col", style = "width:22%", "In force now"),
+        tags$thead(tags$tr(tags$th(scope = "col", style = "width:18%", "Forum"), tags$th(scope = "col", style = "width:22%", if (is.null(then_day())) "In force now" else "In force that day"),
                            lapply(DAY, function(i) tags$th(scope = "col", style = "width:12%", if (is.na(dates()[i])) paste("Day", i) else nl_day(dates()[i], "%a %d"))))),
         tags$tbody(lapply(seq_len(nrow(fo)), function(i) tags$tr(tags$th(scope = "row", tags$a(href = "#", `data-nl-go` = paste0("lrf|", fo$lrf_id[i]), fo$name[i])),
           tags$td(words(fo$severe[i], fo$warnings[i], fo$alerts[i])), lapply(DAY, function(d) chip(fo[[paste0("d", d)]][i]))))))))
@@ -582,6 +640,7 @@ new_look_server <- function(input, output, session, app) {
   no_board <- "The river levels could not be read, so their state is unknown."
 
   output$nl_now_rivers <- renderUI({
+    if (!is.null(then_day())) return(NULL)      # the rivers are live only
     g <- nl_by_river(gauges())
     tags$section(class = "nl-sec", style = "padding-top:40px", tags$h2(style = "margin-bottom:20px", "Rivers closest to a warning threshold"),
       if (is.null(g)) tags$p(no_board) else if (nrow(g) == 0L) tags$p("No gauge with a threshold has a recent reading.") else tagList(
@@ -640,7 +699,8 @@ new_look_server <- function(input, output, session, app) {
   observeEvent(input$nl_place, { p <- place(); if (!is.null(p) && input$nl_place %in% p$all$lrf_id && !identical(input$nl_place, p$id)) sel(list(kind = p$kind, id = input$nl_place)) }, ignoreInit = TRUE)
   go <- function(target) {
     kind <- sub("\\|.*$", "", target); id <- sub("^[^|]*\\|", "", target)
-    if (identical(kind, "gauge")) { picked_gauge(id); updateTabsetPanel(session, "main_tabs", selected = "Rivers and rain") }
+    if (identical(kind, "when")) updateSelectInput(session, "nl_when", selected = "now")
+    else if (identical(kind, "gauge")) { picked_gauge(id); updateTabsetPanel(session, "main_tabs", selected = "Rivers and rain") }
     else if (kind %in% NL_KINDS) { sel(list(kind = kind, id = id)); updateSelectInput(session, "nl_kind", selected = kind); updateTabsetPanel(session, "main_tabs", selected = "Geographies") }
   }
   observeEvent(input$nl_go, go(as.character(input$nl_go)))
@@ -661,7 +721,7 @@ new_look_server <- function(input, output, session, app) {
            const = quiet(fetch_constituency_shape(p$id)), ea = { s <- quiet(fetch_area_shapes(p$codes)); if (is.null(s) || nrow(s) == 0L) NULL else s })
   })
   place_ranks <- reactive({ p <- place(); if (is.null(p)) rep(NA_integer_, 5L) else vapply(DAY, function(d) nl_place_ranks(day_areas()[[d]], links[[p$kind]](), p$id), integer(1)) })
-  place_inforce <- reactive({ p <- place(); f <- app$inforce(); if (is.null(p) || is.null(f)) NULL else as.data.frame(f)[f$flood_area_id %in% p$codes & f$severity_level %in% 1:3, , drop = FALSE] })
+  place_inforce <- reactive({ p <- place(); f <- inforce(); if (is.null(p) || is.null(f)) NULL else as.data.frame(f)[f$flood_area_id %in% p$codes & f$severity_level %in% 1:3, , drop = FALSE] })
   place_eps <- reactive({ p <- place(); app$data_version(); if (is.null(p)) NULL else if (length(p$codes) == 0L) data.table(ea_area_code = character(), start_time = character()) else tbl(fetch_episodes_for_areas(p$codes)) })
   exposure <- reactive({ app$data_version(); tbl(fetch_area_exposure()) })
 
@@ -670,35 +730,35 @@ new_look_server <- function(input, output, session, app) {
     f <- place_inforce(); n <- if (is.null(f)) rep(NA_integer_, 3L) else vapply(1:3, function(l) length(unique(f$flood_area_id[f$severity_level == l])), integer(1)); read <- app$read_at("inforce")
     r <- place_ranks(); on <- if (all(is.na(r))) worst_day() else which.max(ifelse(is.na(r), -1L, r)); src <- NULL
     if (!is.na(r[on]) && r[on] >= 2L) { a <- as.data.frame(day_areas()[[on]]); a <- a[a$ea_area_code %in% p$codes & tolower(a$risk_level) == tolower(NL_RISK_WORD[r[on] + 1L]), , drop = FALSE]; src <- unique(tolower(a$source)); src <- ifelse(grepl("^river", src), "rivers", ifelse(grepl("coast|sea|tidal", src), "the sea", ifelse(grepl("^ground", src), "groundwater", ifelse(grepl("^surface", src), "surface water", src)))) }
-    say <- nl_forecast_sentence(r, dates(), today()); if (length(src) > 0L) say <- sub("\\.$", paste0(", from ", nl_list(src), "."), say)
+    past <- then_day(); gone <- !is.null(past); say <- nl_forecast_sentence(r, dates(), if (gone) NULL else today()); if (length(src) > 0L) say <- sub("\\.$", paste0(", from ", nl_list(src), "."), say)
     svg <- quiet(nl_map(map_polys(), on, place_shape(), "place", sprintf("Map of forecast flood risk around %s on %s", p$name, nl_day(dates()[on]))))
     tags$section(class = "nl-hero nl-placehero",
-      tags$div(class = "nl-say", tags$h1(p$name), tags$p(nl_inforce_sentence(n), " ", say),
-        tags$p(sprintf("%s. %s%s", names(NL_KINDS)[NL_KINDS == p$kind], if (is.null(read) || is.null(f)) "" else sprintf("In force at %s on %s. ", clock(read), nl_day(as.Date(nl_uk(read)))), if (is.null(svg) || is.na(r[on])) "" else sprintf("The map shows %s.", format(dates()[on], "%A"))))),
+      tags$div(class = "nl-say", tags$h1(p$name), tags$p(nl_inforce_sentence(n, gone), " ", say),
+        tags$p(sprintf("%s. %s%s", names(NL_KINDS)[NL_KINDS == p$kind], if (gone) sprintf("From statement %s, issued %s. ", stmt()$statement_id, fmt_statement_time(stmt()$issued_at, "%a %d %b %H:%M")) else if (is.null(read) || is.null(f)) "" else sprintf("In force at %s on %s. ", clock(read), nl_day(as.Date(nl_uk(read)))), if (is.null(svg) || is.na(r[on])) "" else sprintf("The map shows %s.", format(dates()[on], "%A"))))),
       tags$div(class = "nl-bleed", svg))
   })
 
   output$nl_place_time <- renderUI({
-    p <- place(); req(!is.null(p)); now <- nl_uk(Sys.time()); d0 <- as.Date(now) - 2L; from <- as.POSIXct(format(d0), tz = "UTC"); to <- from + 7 * 86400; days <- d0 + 0:6
-    ex <- exposure(); nm <- if (is.null(ex)) NULL else stats::setNames(strip(as.character(ex$area_name)), ex$area_id); f <- place_inforce()
+    p <- place(); req(!is.null(p)); now <- nl_uk(Sys.time()); past <- then_day(); gone <- !is.null(past); d0 <- (if (gone) past else as.Date(now)) - 2L; from <- as.POSIXct(format(d0), tz = "UTC"); to <- from + 7 * 86400; days <- d0 + 0:6
+    ex <- exposure(); nm <- if (is.null(ex)) NULL else stats::setNames(strip(as.character(ex$area_name)), ex$area_id); f <- if (gone) { x <- app$inforce(); if (is.null(x)) NULL else as.data.frame(x)[x$flood_area_id %in% p$codes & x$severity_level %in% 1:3, , drop = FALSE] } else place_inforce()
     sev <- if (is.null(f)) NULL else stats::setNames(as.character(f$time_severity_changed[f$severity_level == 1L]), f$flood_area_id[f$severity_level == 1L])
-    tl <- nl_timeline(nl_add_live(place_eps(), f), nm, from, to, now, severe_at = sev); at <- 100 * as.numeric(difftime(now, from, units = "secs")) / (7 * 86400)
+    tl <- nl_timeline(nl_add_live(place_eps(), f), nm, from, to, now, severe_at = sev); mk <- if (gone) as_utc(stmt()$issued_at) else now; at <- 100 * as.numeric(difftime(mk, from, units = "secs")) / (7 * 86400)
     mark <- tags$u(style = sprintf("left:%.2f%%", at)); r <- place_ranks()[match(days, dates())]
     bar <- function(x) { w <- 100 * (x$x1 - x$x0); tags$i(class = paste0("v", x$level, if (w < 4.6) " slim"), style = sprintf("left:%.2f%%;width:%.2f%%", 100 * x$x0, w), title = paste(c("Severe flood warning", "Flood warning", "Flood alert")[x$level], "from", format(x$start, "%a %H:%M", tz = "UTC")),
       if (x$level == 1L && w > 13 && !is.null(sev) && x$code %in% names(sev)) tagList("Severe", tags$span(class = "long", format(x$start, " from %H:%M", tz = "UTC"))) else if (w >= 4.6 && !(x$level == 2L && w < 7)) tags$span(class = "long", c("Severe", "Warning", "Alert")[x$level])) }
-    tags$section(class = "nl-sec", tags$h2("What has happened, and what comes next"),
-      if (is.null(place_eps())) tags$p("The alerts and warnings of the last days could not be read, so only the forecast is shown.") else if (nrow(tl$rows) == 0L) tags$p(class = "nl-soft", "No alert or warning has been in force here since ", format(d0, "%A"), "."),
+    tags$section(class = "nl-sec", tags$h2(if (gone) "What was forecast, and what happened" else "What has happened, and what comes next"),
+      if (is.null(place_eps())) tags$p(if (gone) "The alerts and warnings of those days could not be read, so only the forecast is shown." else "The alerts and warnings of the last days could not be read, so only the forecast is shown.") else if (nrow(tl$rows) == 0L) tags$p(class = "nl-soft", if (gone) sprintf("No alert or warning was in force here from %s to %s.", nl_day(d0), nl_day(min(d0 + 6L, as.Date(now)))) else sprintf("No alert or warning has been in force here since %s.", format(d0, "%A"))),
       tags$div(class = "nl-scroll", tags$div(class = "nl-time",
         tags$span(), tags$div(class = "nl-seven", lapply(days, function(d) tags$span(nl_day(as.Date(d, origin = "1970-01-01"), "%a %d")))),
         lapply(unique(tl$rows$code), function(cd) { x <- tl$rows[tl$rows$code == cd, , drop = FALSE]
           tagList(tags$span(class = "lab", HTML(area_report_link(cd, htmltools::htmlEscape(x$name[1L]))), tags$span(class = "short after", paste0(" (", c("severe", "warning", "alert")[min(x$level)], ")"))), tags$div(class = "nl-plot", mark, tags$div(class = "nl-track", lapply(seq_len(nrow(x)), function(i) bar(x[i, ]))))) }),
         tags$span(class = "lab", "Forecast risk"), tags$div(class = "nl-plot", mark, tags$div(class = "nl-seven", lapply(seq_along(days), function(i) if (!(days[i] %in% dates())) tags$span() else tags$span(class = paste("nl-chip", if (is.na(r[i])) "na" else NL_RISK_CLASS[r[i] + 1L]), if (is.na(r[i])) "Not read" else NL_RISK_WORD[r[i] + 1L])))),
-        tags$span(), tags$div(class = "nl-plot end", mark, tags$span(style = sprintf("left:%.2f%%", at), sprintf("Now, %s", format(now, "%H:%M", tz = "UTC")))))),
-      if (tl$more > 0L) tags$p(class = "nl-note", sprintf("And %d more target %s with an alert or warning since %s.", tl$more, nl_plural(tl$more, "area"), format(d0, "%A"))))
+        tags$span(), tags$div(class = "nl-plot end", mark, tags$span(style = sprintf("left:%.2f%%", at), sprintf(if (gone) "Issued, %s" else "Now, %s", format(mk, "%H:%M", tz = "UTC")))))),
+      if (tl$more > 0L) tags$p(class = "nl-note", sprintf("And %d more target %s with an alert or warning %s.", tl$more, nl_plural(tl$more, "area"), if (gone) "in these seven days" else paste("since", format(d0, "%A")))))
   })
 
   output$nl_place_who <- renderUI({
-    p <- place(); req(!is.null(p)); f <- place_inforce()
+    p <- place(); req(!is.null(p)); f <- place_inforce(); gone <- !is.null(then_day())
     who <- if (p$kind == "const") {
       cx <- tbl(fetch_constituency_exposure()); c <- if (is.null(cx)) NULL else cx[constituency_code == p$id]
       if (is.null(c) || nrow(c) != 1L || is.na(c$people_rs_high_medium)) NULL else list(n = c$people_rs_high_medium, text = "people live in a High or Medium band for rivers and the sea.",
@@ -716,11 +776,11 @@ new_look_server <- function(input, output, session, app) {
       tags$div(tags$h2("Who is exposed"), if (is.null(who)) tags$p("The exposure figures could not be read.") else tagList(tags$p(class = "nl-big", nl_people(who$n)), tags$p(class = "nl-of", who$text),
         if (!is.na(share)) tags$div(class = "nl-bar", seg("in", share, who$inside, who$a), seg("out", 100 - share, who$outside, who$b)),
         tags$p(class = "nl-note", "This is who lives there, not who will flood. People come from the Census 2021 output areas, shared among addresses, so small counts are estimates."))),
-      tags$div(tags$h2(style = "margin-bottom:14px", "Critical sites under a warning"),
-        if (is.null(f)) tags$p("The warnings in force could not be read, so this page cannot say which sites are under one.") else if (length(codes) == 0L) tags$p("Nothing is in force here, so no site is under a warning.") else if (inherits(st, "error")) tags$p("The critical sites could not be read.") else if (nrow(x) == 0L) tags$p("No critical site is held for the target areas in force here.") else tagList(
+      tags$div(tags$h2(style = "margin-bottom:14px", if (gone) "Critical sites under a warning that day" else "Critical sites under a warning"),
+        if (is.null(f)) tags$p("The warnings in force could not be read, so this page cannot say which sites", if (gone) "were" else "are", "under one.") else if (length(codes) == 0L) tags$p(if (gone) "Nothing was in force here, so no site was under a warning." else "Nothing is in force here, so no site is under a warning.") else if (inherits(st, "error")) tags$p("The critical sites could not be read.") else if (nrow(x) == 0L) tags$p("No critical site is held for the target areas with a warning or alert here.") else tagList(
           tags$div(class = "nl-scroll", tags$table(tags$thead(tags$tr(tags$th(scope = "col", style = "width:46%", "Site"), tags$th(scope = "col", style = "width:27%", "Type"), tags$th(scope = "col", style = "width:27%", "Level"))),
             tags$tbody(lapply(seq_len(min(4L, nrow(x))), function(i) tags$tr(tags$th(scope = "row", sub("^Gp ", "GP ", nl_cap(strip(site_display_name(x$name[i], x$site_type[i]))))), tags$td(x$site_type[i]), tags$td(class = if (x$severity[i] == 3L) "t-alert" else "t-sev", tags$strong(c("Severe", "Warning", "Alert")[x$severity[i]]))))))),
-          tags$p(style = "margin-top:14px", tags$a(href = "#", `data-view` = "Sites at risk", if (nrow(x) > 4L) sprintf("See all %d sites", nrow(x)) else "See the sites page"), tags$span(class = "nl-note", " Restricted: handle as the data is classified."))))))
+          tags$p(style = "margin-top:14px", if (!gone) tags$a(href = "#", `data-view` = "Sites at risk", if (nrow(x) > 4L) sprintf("See all %d sites", nrow(x)) else "See the sites page") else if (nrow(x) > 4L) sprintf("And %d more.", nrow(x) - 4L), tags$span(class = "nl-note", " Restricted: handle as the data is classified."))))))
   })
 
   output$nl_place_months <- renderUI({

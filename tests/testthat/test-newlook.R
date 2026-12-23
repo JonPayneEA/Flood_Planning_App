@@ -138,3 +138,58 @@ test_that("the pages people have today are untouched unless the draft is switche
   ui <- paste(readLines(file.path(app_root, "app_ui.R"), warn = FALSE), collapse = "\n")
   for (n in c("new_look_css", "new_look_js", "new_look_header", "new_look_footer", "new_look_tabs")) expect_match(ui, sprintf("if \\(NEW_LOOK\\)[^\n]*%s\\(", n))
 })
+
+test_that("the day picker lists earlier statements by month, with their risk, and marks a day that had two", {
+  d <- data.frame(statement_id = 1:5, issued_at = c("2026-11-30T10:30:00", "2026-12-01T10:30:00", "2026-12-01T15:00:00", "2026-12-02T10:30:00", "2026-12-03T10:30:00"), worst = c(4L, NA, 2L, 1L, 3L))
+  x <- nl_day_choices(d, 5L); expect_named(x, c("Latest", "December 2026", "November 2026")); expect_equal(unname(x$Latest), "now")
+  expect_equal(names(x[[2]]), c("Wed 2 Dec, Very low", "Tue 1 Dec at 15:00, Low", "Tue 1 Dec at 10:30, no risk areas")); expect_equal(unlist(x[[3]]), c(`Mon 30 Nov, High` = "1"))
+  expect_named(nl_day_choices(NULL), "Latest"); expect_equal(names(nl_day_choices(d[1:2, 1:2])[[2]]), "Tue 1 Dec")
+})
+
+test_that("a day gone by is worded in the past, with dates and never today or tomorrow", {
+  d <- as.Date("2026-12-04") + 0:4
+  expect_equal(nl_headline(c(1L, 3L, 3L, 1L, 1L), d, "North West", 6L, NULL), "Medium flood risk in North West from Saturday 5 December")
+  expect_equal(nl_headline(rep(0L, 5), d, today = NULL), "Flood risk was Very low for the five days from Friday 4 December")
+  expect_equal(nl_forecast_sentence(c(1L, 3L, 3L, 3L, 1L), d, NULL), "The forecast rose to Medium on Saturday 5 December and stayed there until Monday.")
+  expect_equal(nl_forecast_sentence(c(3L, 3L, 1L, 1L, 1L), d, NULL), "The forecast was Medium on Friday 4 December and stayed there on Saturday.")
+  expect_equal(nl_inforce_sentence(c(0L, 1L, 0L), TRUE), "One flood warning was in force that day."); expect_equal(nl_inforce_sentence(c(0L, 0L, 0L), TRUE), "Nothing was in force that day.")
+  expect_null(nl_inforce_past(NULL))
+  p <- nl_inforce_past(data.frame(ea_area_code = c("a", "b", "c"), ea_area_name = "x", ea_area_type = c("flood_warning", "flood_alert", "flood_alert"), start_time = "2026-12-04 08:00:00", had_severe = c(TRUE, FALSE, FALSE), stale_open = c(FALSE, FALSE, TRUE)))
+  expect_equal(p$severity_level, c(1L, 3L)); expect_equal(p$issued_level, c(2L, 3L))
+})
+
+test_that("a chosen day shows its own statement and warnings, says it is not today, and goes back", {
+  shiny::testServer(nl_env$server, {
+    nl_start(session, "Now"); expect_no_match(nl_txt(output$nl_then), "looking back"); live <- nl_txt(output$nl_now_top)
+    session$setInputs(nl_when = "4809"); now <- nl_txt(output$nl_now_top); day <- Sys.Date() - 3L
+    expect_match(now, "Statement 4809"); expect_match(now, "In force at some time on"); expect_match(now, "What changed that day"); expect_no_match(now, "tomorrow|since yesterday")
+    expect_match(nl_txt(output$nl_then), "You are looking back at .* not at today\\. .* in force now\\."); expect_match(nl_txt(output$nl_now_table), "In force that day"); expect_no_match(paste(nl_txt(output$nl_now_rivers), collapse = ""), "Rivers")
+    f <- nl_inforce_past(nl_env$fetch_in_force_on(day)); n <- length(unique(f$flood_area_id[f$severity_level == 3L])); expect_match(now, sprintf("\\b%d flood alert", n))
+    session$setInputs(main_tabs = "Geographies"); expect_match(nl_txt(output$nl_place_top), "in force that day.*From statement 4809"); expect_match(nl_txt(output$nl_place_time), "What was forecast, and what happened.*Issued, 09:30")
+    session$setInputs(main_tabs = "Rivers and rain"); expect_match(nl_txt(output$nl_then), "as they are now")
+    session$setInputs(main_tabs = "Now", nl_when = "now"); expect_no_match(nl_txt(output$nl_then), "looking back"); expect_match(nl_txt(output$nl_now_top), "What changed since yesterday")
+  })
+})
+
+test_that("when a past day's warnings cannot be read the page says so", {
+  e <- nl_env; keep <- e$fetch_in_force_on; on.exit(assign("fetch_in_force_on", keep, envir = e)); assign("fetch_in_force_on", function(...) stop("down"), envir = e)
+  shiny::testServer(e$server, { nl_start(session, "Now"); session$setInputs(nl_when = "4809"); now <- nl_txt(output$nl_now_top); expect_match(now, "Something may have been in force"); expect_no_match(now, "Nothing (was )?in force") })
+})
+
+test_that("a recent day adds the warnings still in force that the history has not caught up with", {
+  to <- as.POSIXct("2026-12-23", tz = "UTC"); live <- data.frame(flood_area_id = c("a", "b", "c", "d"), description = "x", severity_level = c(1L, 3L, 3L, 1L), time_raised = c("2026-12-21 10:00:00", "2026-12-22 12:00:00", "2026-12-23 01:00:00", "2026-12-22 09:00:00"),
+                                                                 time_severity_changed = c("2026-12-22 08:00:00", "2026-12-22 12:00:00", "2026-12-23 01:00:00", "2026-12-23 02:00:00"))
+  h <- nl_inforce_past(data.frame(ea_area_code = "a", ea_area_name = "x", ea_area_type = "flood_warning", start_time = "2026-12-21 10:00:00", had_severe = FALSE, stale_open = FALSE)); x <- nl_past_with_live(h, live, to)
+  expect_equal(x$flood_area_id, c("a", "b", "d")); expect_equal(x$severity_level, c(1L, 3L, 2L))      # c came later; d was not yet severe
+  expect_null(nl_past_with_live(NULL, live, to)); expect_equal(nl_past_with_live(h, NULL, to), h)
+})
+
+test_that("yesterday's counts and its timeline agree on whether anything was in force", {
+  shiny::testServer(nl_env$server, {
+    nl_start(session, "Geographies"); session$setInputs(nl_when = "4811")
+    for (id in unique(as.character(nl_env$fetch_lrf_links()$lrf_id))) {
+      session$setInputs(nl_go = paste0("lrf|", id)); none <- grepl("Nothing was in force that day", nl_txt(output$nl_place_top)); codes <- { l <- as.data.frame(nl_env$fetch_lrf_links()); l$ea_area_code[l$lrf_id == id & l$intersection_pct >= 0.01] }
+      f <- as.data.frame(inforce_rv()); expect_equal(none, !any(f$flood_area_id %in% codes & as_utc(f$time_raised) < as.POSIXct(format(Sys.Date()), tz = "UTC")) && NROW({ e <- as.data.frame(nl_env$fetch_in_force_on(Sys.Date() - 1L)); e[e$ea_area_code %in% codes, ] }) == 0L)
+    }
+  })
+})
