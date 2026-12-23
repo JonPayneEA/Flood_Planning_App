@@ -457,3 +457,15 @@ test_that("quiet days draw: no forecast on some days or on any, nothing in force
   none("fetch_warnings_in_force"); look("^No critical site is in a target area", FALSE)                                                                                                               # and nothing in force
   for (k in n[4:9]) none(k); look("^No critical site is in a target area")                                                                                                                            # and nothing held at all
 })
+
+test_that("the map on Now marks what is in force: one symbol where several are close, the most serious on top, and what cannot be placed is said", {
+  f <- data.frame(flood_area_id = c("a", "b", "c", "d", "e"), description = c("Ay <b>", "Bee", "Cee", "", "Ended"), severity_level = c(3L, 1L, 2L, 3L, 4L)); p <- data.frame(ea_area_code = c("a", "b", "c"), lng = c(-1.50, -1.52, 0.5), lat = c(53.5, 53.52, 51.5))
+  m <- nl_marks(f, p); expect_equal(m$code, c("b", "c", "a")); expect_equal(m$group, c(1L, 2L, 1L)); expect_equal(attr(m, "unplaced"), 1L); expect_true(all(m$x > 75 & m$x < 660 & m$y > 2 & m$y < 662))
+  v <- nl_mark_svg(m); n <- lengths(regmatches(v, gregexpr("<image", v))); expect_equal(n, 2L); expect_match(v, "One flood alert and one severe flood warning close together", fixed = TRUE); expect_match(v, ">2</text>", fixed = TRUE)
+  expect_lt(regexpr("icons/flood-warning", v), regexpr("icons/severe-flood-warning", v)); expect_no_match(nl_mark_svg(nl_marks(f[1, ], p)), "<b>", fixed = TRUE)
+  expect_equal(nrow(nl_marks(f, NULL)), 0L); expect_equal(attr(nl_marks(f, NULL), "unplaced"), 4L); expect_equal(nrow(nl_marks(f[0, ], p)), 0L); expect_equal(nl_mark_svg(nl_marks(f[0, ], p)), "")
+  e <- nl_env; k <- c("fetch_area_shapes", "fetch_warnings_in_force"); keep <- mget(k, envir = e); on.exit(for (i in k) assign(i, keep[[i]], envir = e)); now <- function() { got <- NULL; shiny::testServer(e$server, { nl_start(session, "Now"); got <<- output$nl_now_top$html }); got }
+  h <- now(); expect_match(h, "data-nl-mark"); expect_match(h, "data-nl-go=\"area|", fixed = TRUE); expect_match(h, "Symbols show what is in force now"); at <- vapply(c("flood alert", "flood warning", "severe flood warning"), function(w) regexpr(paste0("class=\"long\">", w), h)[[1L]], 0); expect_true(all(at > 0)); expect_false(is.unsorted(at))
+  e$fetch_area_shapes <- function(...) stop("no"); h <- now(); expect_no_match(h, "data-nl-mark="); expect_match(h, "could not be placed"); e$fetch_area_shapes <- keep[[1L]]
+  e$fetch_warnings_in_force <- function(...) keep[[2L]](...)[0]; h <- now(); expect_no_match(h, "data-nl-mark=|Symbols show|could not be placed"); e$fetch_warnings_in_force <- function(...) stop("no"); expect_match(now(), "so none are marked")
+})

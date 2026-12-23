@@ -348,7 +348,7 @@ nl_corner <- function(path, mid, r, outline = NL_OUTLINE) {
 # borders, as catchments do (nl_england() has already left out those that are not in England); coastal lines are drawn whole, as they can lie off it. `days` is a list of five sf objects (NULL where a day could not be read). `focus` is an sf of one place, which the map closes in on.
 # With a focus, that place is outlined and everything outside it is shaded back, with `borders` (sf lines or areas in National Grid) drawn thin for bearings and a
 # small map of England in the corner to show where it is.
-nl_map <- function(days, day = 1L, focus = NULL, uid = "m", label = "Map of forecast flood risk", outline = NL_OUTLINE, borders = NULL) {
+nl_map <- function(days, day = 1L, focus = NULL, uid = "m", label = "Map of forecast flood risk", outline = NL_OUTLINE, borders = NULL, marks = "") {
   if (is.null(outline)) return(NULL)
   box <- NL_BOX; fit <- "xMidYMid meet"; tol <- 200; dig <- 1L; fp <- ""; under <- over <- corner <- ""
   if (!is.null(focus) && nrow(focus) > 0L) {
@@ -378,9 +378,41 @@ nl_map <- function(days, day = 1L, focus = NULL, uid = "m", label = "Map of fore
     }
     sprintf("<g class=\"nl-day\" data-day=\"%d\"%s>%s</g>", i, if (i == day) "" else " hidden", inner)
   }
-  htmltools::HTML(paste0(sprintf("<svg class=\"nl-map\" viewBox=\"%.1f %.1f %.1f %.1f\" preserveAspectRatio=\"%s\" role=\"img\" aria-label=\"%s\"><defs><clipPath id=\"clip-%s\"><path d=\"%s\"/></clipPath><clipPath id=\"out-%s\"><path d=\"%s%s\"/></clipPath>%s</defs>", box[1L], -box[4L], box[3L] - box[1L], box[4L] - box[2L], fit,
-                                 htmltools::htmlEscape(label, TRUE), uid, outline[["England"]], uid, outline[["Scotland"]], outline[["Wales"]], if (nzchar(fp)) sprintf("<clipPath id=\"in-%s\"><path clip-rule=\"evenodd\" d=\"%s\"/></clipPath>", uid, fp) else ""),
-    "<path class=\"near\" d=\"", outline[["Scotland"]], outline[["Wales"]], "\"/><path class=\"land\" d=\"", outline[["England"]], "\"/>", under, paste(vapply(seq_along(days), layer, character(1)), collapse = ""), "<path class=\"border\" d=\"", outline[["Scotland"]], outline[["Wales"]], "\"/>", over, "</svg>", corner))
+  htmltools::HTML(paste0(sprintf("<svg class=\"nl-map\" viewBox=\"%.1f %.1f %.1f %.1f\" preserveAspectRatio=\"%s\" role=\"%s\" aria-label=\"%s\"><defs><clipPath id=\"clip-%s\"><path d=\"%s\"/></clipPath><clipPath id=\"out-%s\"><path d=\"%s%s\"/></clipPath>%s</defs>", box[1L], -box[4L], box[3L] - box[1L], box[4L] - box[2L], fit,
+                                 if (nzchar(marks)) "group" else "img", htmltools::htmlEscape(label, TRUE), uid, outline[["England"]], uid, outline[["Scotland"]], outline[["Wales"]], if (nzchar(fp)) sprintf("<clipPath id=\"in-%s\"><path clip-rule=\"evenodd\" d=\"%s\"/></clipPath>", uid, fp) else ""),
+    "<path class=\"near\" d=\"", outline[["Scotland"]], outline[["Wales"]], "\"/><path class=\"land\" d=\"", outline[["England"]], "\"/>", under, paste(vapply(seq_along(days), layer, character(1)), collapse = ""), "<path class=\"border\" d=\"", outline[["Scotland"]], outline[["Wales"]], "\"/>", over, marks, "</svg>", corner))
+}
+
+# What is in force, for the symbols on the map of England: one row for each target area that has a point, most serious first, with its place in kilometres of National
+# Grid and the group it is drawn in. Target areas closer than `near` kilometres share one symbol, at the most serious of them, or a wet day would bury the map.
+# `pts` is from area_marker_points(). The `unplaced` attribute counts the target areas with no point.
+nl_marks <- function(f, pts, near = 46) {
+  x <- as.data.frame(f); x <- x[x$severity_level %in% 1:3, , drop = FALSE]; x <- x[order(x$severity_level, as.character(x$description), x$flood_area_id), , drop = FALSE]; x <- x[!duplicated(x$flood_area_id), , drop = FALSE]
+  m <- match(as.character(x$flood_area_id), if (is.null(pts)) character() else as.character(pts$ea_area_code)); ok <- !is.na(m); x <- x[ok, , drop = FALSE]
+  o <- data.frame(code = as.character(x$flood_area_id), name = as.character(x$description), level = as.integer(x$severity_level), x = numeric(nrow(x)), y = numeric(nrow(x)), group = integer(nrow(x)), stringsAsFactors = FALSE)
+  if (nrow(o) > 0L) {
+    o$name <- ifelse(is.na(o$name) | !nzchar(o$name), o$code, o$name)
+    xy <- sf::st_coordinates(sf::st_transform(sf::st_as_sf(pts[m[ok], c("lng", "lat")], coords = c("lng", "lat"), crs = 4326), 27700)) / 1000; o$x <- unname(xy[, 1L]); o$y <- unname(xy[, 2L])
+    lead <- integer()
+    for (i in seq_len(nrow(o))) { d <- sqrt((o$x[lead] - o$x[i])^2 + (o$y[lead] - o$y[i])^2); if (length(d) > 0L && min(d) < near) o$group[i] <- which.min(d) else { lead <- c(lead, i); o$group[i] <- length(lead) } }
+  }
+  attr(o, "unplaced") <- sum(!ok); o
+}
+NL_MARK_FILE <- c("severe-flood-warning", "flood-warning", "flood-alert"); NL_MARK_WORD <- c("severe flood warning", "flood warning", "flood alert")
+
+# "Two flood alerts and one severe flood warning", for the levels in one group.
+nl_mark_words <- function(level) nl_cap(nl_list(unlist(lapply(3:1, function(l) { n <- sum(level == l); if (n > 0L) paste(nl_word(n), nl_plural(n, NL_MARK_WORD[l])) }))))
+
+# The symbols themselves, as SVG for nl_map(): the most serious last, so that it is on top.
+nl_mark_svg <- function(m) {
+  if (is.null(m) || nrow(m) == 0L) return("")
+  lead <- which(!duplicated(m$group)); lead <- lead[order(-m$level[lead], m$y[lead])]
+  paste(vapply(lead, function(i) {
+    k <- m$group == m$group[i]; n <- sum(k); h <- c(38, 34, 30)[m$level[i]]; w <- h * 152 / 144; say <- if (n == 1L) paste0(m$name[i], ", ", NL_MARK_WORD[m$level[i]]) else paste0(nl_mark_words(m$level[k]), " close together")
+    sprintf("<g transform=\"translate(%.1f %.1f)\"><g class=\"nl-mark\" tabindex=\"0\" role=\"button\" aria-expanded=\"false\" data-nl-mark=\"%d\" aria-label=\"%s\"><title>%s</title><path class=\"back\" d=\"M0 %.1fL%.1f %.1fH%.1fZ\"/><image href=\"icons/%s.png\" x=\"%.1f\" y=\"%.1f\" width=\"%.1f\" height=\"%.1f\"/>%s</g></g>",
+            m$x[i], -m$y[i], m$group[i], htmltools::htmlEscape(say, TRUE), htmltools::htmlEscape(say), -h * .42, w * .43, h * .42, -w * .43, NL_MARK_FILE[m$level[i]], -w / 2, -h / 2, w, h,
+            if (n == 1L) "" else sprintf("<rect x=\"%.1f\" y=\"%.1f\" width=\"%d\" height=\"18\"/><text x=\"%.1f\" y=\"%.1f\">%d</text>", w * .3, -h / 2 - 5, 9L + 9L * nchar(n), w * .3 + (9 + 9 * nchar(n)) / 2, -h / 2 + 9, n))
+  }, character(1)), collapse = "")
 }
 
 # A small level trace: the last 24 hours, the threshold dashed. `tr` has hour and value.
@@ -473,9 +505,17 @@ new_look_js <- function() sub("__TABS__", jsonlite::toJSON(c(NL_TABS, NL_AREA)),
     document.addEventListener('change', function (e) { var k = e.target.getAttribute && e.target.getAttribute('data-nl-xs'); if (k) Shiny.setInputValue('nl_x', k + '|' + e.target.value, {priority: 'event'}); });
     jQuery(document).on('shown.bs.tab', '#main_tabs a', function (e) { show(jQuery(e.target).attr('data-value')); });
   });
+  function mark(m) {      // a symbol on the map opens the list of its target areas, or shuts it
+    var box = m.closest('.nl-mapbox'), n = m.getAttribute('data-nl-mark'), open = m.getAttribute('aria-expanded') !== 'true';
+    box.querySelectorAll('[data-nl-mark]').forEach(function (g) { g.setAttribute('aria-expanded', open && g === m ? 'true' : 'false'); });
+    box.querySelectorAll('.nl-mark-list').forEach(function (l) { l.hidden = !(open && l.getAttribute('data-mark') === n); if (!l.hidden) l.scrollIntoView({block: 'nearest'}); });
+  }
+  document.addEventListener('keydown', function (e) { var m = (e.key === 'Enter' || e.key === ' ') && e.target.closest && e.target.closest('[data-nl-mark]'); if (m) { e.preventDefault(); mark(m); } });
   document.addEventListener('click', function (e) {
     var t = e.target.closest && e.target.closest('[data-nl-tog]');
     if (t) { var was = t.getAttribute('aria-expanded') === 'true'; shut(); if (!was) { t.setAttribute('aria-expanded', 'true'); document.body.classList.add('nl-open-' + t.getAttribute('data-nl-tog')); } return; }
+    var m = e.target.closest && e.target.closest('[data-nl-mark]');
+    if (m) { mark(m); return; }
     var d = e.target.closest && e.target.closest('[data-nl-day]');
     if (d) {
       var box = d.closest('.nl-mapbox'), n = d.getAttribute('data-nl-day');
@@ -543,6 +583,12 @@ body.nl-rivers-on .nl-day-pick { display: none; }
 .nl .nl-bleed .nl-key { position: absolute; left: 0; bottom: 0; background: #0B2545; color: #FFFFFF; font-size: 14px; line-height: 1.4; padding: 6px 12px; max-width: calc(100% - 140px); }
 .nl-map .r-low { fill: #F5D33B; } .nl-map .r-med { fill: #F0902B; } .nl-map .r-high { fill: #C2202A; }
 .nl-map [class^="l-"] { fill: none; stroke-width: 6px; vector-effect: non-scaling-stroke; } .nl-map .l-low { stroke: #F5D33B; } .nl-map .l-med { stroke: #F0902B; } .nl-map .l-high { stroke: #C2202A; }
+.nl-mark { cursor: pointer; outline: none; } .nl-mark .back { fill: #FFFFFF; stroke: #FFFFFF; stroke-width: 7px; stroke-linejoin: round; } .nl-mark:is(:hover, :focus-visible, [aria-expanded="true"]) .back { stroke: #0B2545; stroke-width: 10px; }
+.nl-mark rect { fill: #0B2545; stroke: #FFFFFF; stroke-width: 1.5px; } .nl .nl-mark text { fill: #FFFFFF; font-size: 14px; font-weight: 700; text-anchor: middle; }
+.nl-mark-key { display: flex; flex-wrap: wrap; gap: 6px 22px; font-weight: 600; } .nl-mark-key span { display: inline-flex; align-items: center; gap: 8px; } .nl-mapbox .warn-icon { width: 28px; height: auto; flex: none; margin: 0; }
+.nl .nl-mapbox .nl-mark-say { font-weight: 400; font-size: 15px; margin: -10px 0 0; }
+.nl-mark-list { background: #FFFFFF; color: #0B2545; padding: 14px 16px; max-height: 260px; overflow-y: auto; } .nl .nl-mark-list p { font-weight: 700; margin: 0 0 6px; } .nl-mark-list ul { list-style: none; margin: 0; padding: 0; }
+.nl-mark-list li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid #C9D2DB; } .nl .nl-mark-list a { color: #0B2545; font-weight: 600; min-width: 0; } .nl-mark-lev { margin-left: auto; text-align: right; font-size: 15px; }
 .nl-days { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
 .nl-days button { font: inherit; font-size: 15px; font-weight: 600; text-align: left; border: 0; border-top: 6px solid var(--c, #8A99A8); border-radius: 0; background: var(--nl-deep2); color: #FFFFFF; padding: 10px 10px 12px; min-height: 64px; cursor: pointer; }
 .nl-days button span { display: block; font-weight: 400; } .nl-days button[aria-pressed="true"] { background: #FFFFFF; color: #0B2545; }
@@ -606,7 +652,7 @@ body.nl-rivers-on .nl-day-pick { display: none; }
   .nl-now .nl-hero { flex-direction: column; } .nl-story { display: contents; } .nl .nl-story > * { margin: 0 20px; } .nl-now .nl-hero > .nl-mapbox { order: 4; flex: none; padding: 16px 20px 20px; gap: 14px; }
   .nl-story > .s1 { order: 1; font-size: 15px; padding-top: 8px; } .nl-story > h1 { order: 2; font-size: 38px; letter-spacing: -.03em; } .nl .nl-story > .s3 { order: 3; margin: 18px 20px 24px; } .nl-story > .nl-lede, .nl-story .s3 .nl-soft, .nl .long, .nl .nl-soft-w { display: none; } .nl .short { display: block; } .nl .short.after { display: inline; font-weight: 400; }
   .nl-story .s5 { order: 6; padding-bottom: 28px; } .nl-ph { display: block; order: 5; padding: 22px 20px; } .nl-now #nl_now_table, .nl-now #nl_now_rivers { display: none !important; }
-  .nl-three { margin-top: 0; } .nl-three b { font-size: 46px; } .nl-three span { margin-top: 2px; font-size: 15px; } .nl-map { height: 385px; } .nl-days { gap: 3px; } .nl-days button { padding: 6px 2px; min-height: 48px; text-align: center; } .nl-days button span, .nl-days button em { display: none; }
+  .nl-three { margin-top: 0; } .nl-three b { font-size: 46px; } .nl-three span { margin-top: 2px; font-size: 15px; } .nl-map { height: 385px; } .nl-mark { transform: scale(1.35); } .nl-days { gap: 3px; } .nl-days button { padding: 6px 2px; min-height: 48px; text-align: center; } .nl-days button span, .nl-days button em { display: none; }
   .nl-log { display: block; } .nl-log dt { float: left; border: 0; margin-right: 6px; } .nl .nl-log dd { border-bottom: 1px solid var(--nl-rule); } .nl .nl-log dd:last-child { border: 0; }
   .nl-say { padding: 32px 20px; flex-basis: auto; } .nl .nl-say p { font-size: 20px; } .nl .nl-say p + p { font-size: 16px; } .nl-placehero { flex-direction: column; } .nl-bleed { flex: none; min-height: 320px; }
   .nl-time { min-width: 0; grid-template-columns: minmax(0, 1fr); row-gap: 6px; } .nl-time > span:empty { display: none; } .nl-time .lab { margin-top: 6px; } .nl-seven { font-size: 12px; } .nl-seven .nl-chip { padding-left: 4px; font-size: 12px; line-height: 44px; white-space: nowrap; overflow: hidden; } .nl-track { height: 30px; } .nl-track i { line-height: 30px; font-size: 13px; padding-left: 5px; } .nl-plot > u { top: 0; }
@@ -693,14 +739,28 @@ new_look_server <- function(input, output, session, app) {
   })
   forum_of <- reactive({ l <- links$lrf(); if (is.null(l)) return(NULL); l <- as.data.frame(l); l <- l[order(-ifelse(is.na(l$intersection_pct), 0, l$intersection_pct)), ]; l <- l[!duplicated(l$ea_area_code), ]; stats::setNames(nl_short_name(l$lrf_name), l$ea_area_code) })
 
-  words <- function(severe, warnings, alerts) {      # "1 severe, 2 alerts", with only the severe and the warnings picked out
+  words <- function(severe, warnings, alerts) {      # "2 alerts, 1 severe", with only the severe and the warnings picked out
     if (anyNA(c(severe, warnings, alerts))) return(tags$span(class = "t-quiet", "Not available"))
     if (severe + warnings + alerts == 0L) return(tags$span(class = "t-quiet", "Nothing in force"))
-    p <- list(if (severe > 0L) tags$strong(class = "t-sev", sprintf("%d severe", severe)), if (warnings > 0L) tags$strong(class = "t-sev", sprintf("%d %s", warnings, nl_plural(warnings, "warning"))), if (alerts > 0L) sprintf("%d %s", alerts, nl_plural(alerts, "alert")))
+    p <- list(if (alerts > 0L) sprintf("%d %s", alerts, nl_plural(alerts, "alert")), if (warnings > 0L) tags$strong(class = "t-sev", sprintf("%d %s", warnings, nl_plural(warnings, "warning"))), if (severe > 0L) tags$strong(class = "t-sev", sprintf("%d severe", severe)))
     p <- Filter(Negate(is.null), p); HTML(paste(vapply(p, as.character, ""), collapse = ", "))
   }
 
   # ---- Now --------------------------------------------------------------------------------------------------------------------------------
+  mark_pts <- local({ had <- pts <- NULL; function(ids) { ids <- sort(unique(as.character(ids))); if (length(ids) == 0L) return(NULL); if (!identical(ids, had)) { p <- quiet(area_marker_points(fetch_area_shapes(ids))); if (is.null(p) || nrow(p) == 0L) return(NULL); pts <<- p; had <<- ids }; pts } })      # worked out again only when the target areas change
+  marks <- reactive({ f <- inforce(); if (is.null(f)) return(NULL); f <- as.data.frame(f); f <- f[f$severity_level %in% 1:3, , drop = FALSE]; quiet(nl_marks(f, mark_pts(f$flood_area_id))) })
+  mark_note <- function(f, mk, gone, on) {      # the key, what a symbol opens, and what could not be marked
+    if (is.null(f)) return(tags$p(class = "nl-mark-say", if (gone) "The warnings in force that day could not be read, so none are marked." else "The warnings in force could not be read, so none are marked. Something may be in force."))
+    if (!any(f$severity_level %in% 1:3)) return(NULL)
+    if (is.null(mk)) return(tags$p(class = "nl-mark-say", "The alerts and warnings could not be placed on the map."))
+    left <- attr(mk, "unplaced"); many <- anyDuplicated(mk$group) > 0L
+    tagList(lapply(unique(mk$group), function(g) { k <- which(mk$group == g); tags$div(class = "nl-mark-list", `data-mark` = g, hidden = NA, tags$p(paste0(nl_mark_words(mk$level[k]), if (gone) " that day" else " in force")),
+        tags$ul(lapply(k, function(i) tags$li(warning_icon(c("severe", "warning", "alert")[mk$level[i]]), tags$a(href = "#", `data-nl-go` = paste0("area|", mk$code[i]), mk$name[i]), tags$span(class = "nl-mark-lev", nl_cap(NL_MARK_WORD[mk$level[i]])))))) }),
+      if (nrow(mk) > 0L) tags$div(class = "nl-mark-key", tags$span(warning_icon("alert"), "Alert"), tags$span(warning_icon("warning"), "Warning"), tags$span(warning_icon("severe"), "Severe")),
+      tags$p(class = "nl-mark-say", paste0(if (nrow(mk) > 0L) paste0(if (gone) paste("Symbols show what was in force on", nl_day(on)) else "Symbols show what is in force now", ", whichever forecast day you choose. Select one for its target area", if (many) "s. A number means several are close together" else "", "."),
+        if (left > 0L) sprintf("%s%s target %s in force could not be placed: no boundary is held.", if (nrow(mk) > 0L) " " else "", nl_cap(nl_word(left)), nl_plural(left, "area")) else "")))
+  }
+
   output$nl_now_top <- renderUI({
     s <- stmt(); r <- day_ranks(); fo <- forums(); w <- worst_day(); f <- inforce(); past <- then_day(); gone <- !is.null(past); on <- if (gone) past else today(); top <- if (all(is.na(r))) NA else max(r, na.rm = TRUE)
     at <- if (is.null(fo) || is.na(top) || top < 2L) NULL else fo$name[apply(as.matrix(fo[paste0("d", DAY)]) == top, 1L, function(v) any(v, na.rm = TRUE))]
@@ -711,10 +771,10 @@ new_look_server <- function(input, output, session, app) {
     n <- if (is.null(f)) rep(NA_integer_, 3L) else vapply(1:3, function(l) length(unique(f$flood_area_id[f$severity_level == l])), integer(1))
     count <- function(v, long, short, tone) tags$div(tags$b(class = if (is.na(v)) "t-quiet" else if (v == 0L) "t-zero" else tone, if (is.na(v)) "-" else nl_num(v)), tags$span(class = "long", if (is.na(v)) paste0(long, "s, not read") else nl_plural(v, long)), tags$span(class = "short", short))
     hit <- if (is.null(fo) || anyNA(fo$severe)) NA_integer_ else sum(fo$severe + fo$warnings + fo$alerts > 0L); read <- app$read_at("inforce")
-    svg <- quiet(nl_map(map_polys(), w, NULL, "now", "Map of England shaded by forecast flood risk for the chosen day")); inf <- if (is.null(fo) || is.na(hit)) NULL else fo[fo$severe + fo$warnings + fo$alerts > 0L, , drop = FALSE]
+    mk <- marks(); svg <- quiet(nl_map(map_polys(), w, NULL, "now", if (is.null(mk) || nrow(mk) == 0L) "Map of England shaded by forecast flood risk for the chosen day" else "Map of England shaded by forecast flood risk for the chosen day, with symbols where alerts and warnings are in force", marks = nl_mark_svg(mk))); inf <- if (is.null(fo) || is.na(hit)) NULL else fo[fo$severe + fo$warnings + fo$alerts > 0L, , drop = FALSE]
     tags$section(class = "nl-hero",
       tags$div(class = "nl-mapbox", tags$p(tags$span(class = "nl-soft-w", "Flood risk forecast for "), tags$span(class = "nl-dayname", `aria-live` = "polite", nl_day(dates()[w]))),
-        if (is.null(svg)) tags$p("The map could not be drawn.") else svg,
+        if (is.null(svg)) tags$p("The map could not be drawn.") else tagList(svg, mark_note(f, mk, gone, on)),
         if (anyNA(r)) tags$p(style = "font-weight:400", "The forecast could not be read for every day. White does not mean low risk on a day marked Not read."),
         tags$div(class = "nl-days", role = "group", `aria-label` = "Forecast day", lapply(DAY, function(i) tags$button(type = "button", class = paste0("c-", if (is.na(r[i])) "na" else NL_RISK_CLASS[r[i] + 1L]), `data-nl-day` = i, `data-name` = nl_day(dates()[i]),
           `aria-pressed` = if (i == w) "true" else "false", `aria-label` = paste0(nl_day(dates()[i]), ", ", if (is.na(r[i])) "not read" else NL_RISK_WORD[r[i] + 1L]), if (is.na(dates()[i])) paste("Day", i) else tagList(format(dates()[i], "%a"), tags$em(style = "font-style:normal", sub("^0", "", format(dates()[i], "%d")))), tags$span(if (is.na(r[i])) "Not read" else NL_RISK_WORD[r[i] + 1L]))))),
@@ -723,7 +783,7 @@ new_look_server <- function(input, output, session, app) {
         tags$h1(nl_headline(r, dates(), at, if (is.null(fo)) NA else nrow(fo), if (gone) NULL else today())),
         if (!is.null(s) && !is.na(s$headline) && nzchar(s$headline)) tags$p(class = "nl-lede", s$headline),
         if (higher_outside()) tags$p(class = "nl-soft", "The statement also covers Wales, where its risk is higher. Everything else on this page is for England."),
-        tags$div(class = "s3", tags$div(class = "nl-three", count(n[1L], "severe flood warning", "severe", "t-sev"), count(n[2L], "flood warning", "warnings", "t-sev"), count(n[3L], "flood alert", "alerts", "t-alert")),
+        tags$div(class = "s3", tags$div(class = "nl-three", count(n[3L], "flood alert", "alerts", "t-alert"), count(n[2L], "flood warning", "warnings", "t-sev"), count(n[1L], "severe flood warning", "severe", "t-sev")),
           tags$p(class = if (is.null(f)) "" else "nl-soft", style = "margin-top:24px", if (is.null(f)) (if (gone) "The warnings in force that day could not be read. Something may have been in force." else "The warnings in force could not be read. Something may be in force.") else
             paste0(if (gone) paste("In force at some time on", nl_day(on)) else "In force", if (gone || is.null(read)) "" else paste(" at", clock(read)), if (is.na(hit) || is.null(fo) || sum(n) == 0L) "" else sprintf(", across %s of %s forums", nl_word(hit), nl_word(nrow(fo))), ".", if (gone && n[1L] > 0L) " A warning that was severe at any stage counts as severe." else ""))),
         tags$div(class = "s5", tags$h3(if (gone) "What changed that day" else "What changed since yesterday"),
