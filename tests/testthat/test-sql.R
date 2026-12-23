@@ -242,3 +242,11 @@ test_that("the day picker reads every statement with its highest risk, and a day
   expect_match(d$captured[1L], "LEFT JOIN", fixed = TRUE); expect_match(d$captured[1L], "GROUP BY statement_id", fixed = TRUE); expect_no_match(d$captured[1L], "DROP"); expect_match(d$captured[1L], "geometry_source = 'risk_areas'", fixed = TRUE)
   expect_match(d$captured[2L], "e.start_time < TIMESTAMP '2026-12-05 00:00:00'", fixed = TRUE); expect_match(d$captured[2L], "e.end_time >= TIMESTAMP '2026-12-04 00:00:00'", fixed = TRUE)
 })
+
+test_that("the squares of a target area are read whole or not at all", {
+  d <- load_data_layer("risk_areas"); seen <- character(); n <- 200000
+  assign("db_query", function(sql) { seen <<- c(seen, sql); if (grepl("COUNT", sql)) data.frame(n = n) else data.frame(easting = 1) }, envir = d)
+  expect_null(d$fetch_box_squares(1000, 2000, 3000, 4000)); expect_length(seen, 1L)
+  n <- 10; expect_equal(nrow(d$fetch_box_squares(1000, 2000, 3000, 4001)), 1L); expect_match(seen[length(seen)], "easting BETWEEN 900 AND 3000 AND northing BETWEEN 1900 AND 4001"); expect_no_match(seen[length(seen)], "LIMIT")
+  d$fetch_area_neighbourhoods("A1'; DROP TABLE x"); expect_match(seen[length(seen)], "area_id = 'A1DROPTABLEx'", fixed = TRUE)
+})

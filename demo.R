@@ -901,6 +901,20 @@ fetch_area_sites <- function(area_id) {
              site_type = type, band = c("None", "Very Low", "Low", "Medium", "High")[rank + 1L], rofrs_rank = as.integer(rank))
 }
 
+# Invented neighbourhoods for a demo area, sharing its people. The more deprived ones hold more of the people at risk.
+fetch_area_neighbourhoods <- function(area_id) {
+  d <- demo_area_exposure(); i <- match(area_id, d$area_id)
+  none <- data.table(lsoa = character(), lsoa_name = character(), people = numeric(), people_rs_high_medium = numeric(), imd_score = numeric(), imd_rank = numeric(), imd_decile = integer())
+  if (is.na(i)) return(none)
+  set.seed(sum(utf8ToInt(area_id))); n <- sample(4:9, 1L); rank <- sort(sample.int(33000L, n)); w <- runif(n, .5, 1.5); people <- d$people[i] * w / sum(w); h <- people * seq(1.6, .4, length.out = n)
+  data.table(lsoa = sprintf("E01DEMO%02d", seq_len(n)), lsoa_name = sprintf("Demo %03d%s", 1L + seq_len(n) %/% 4L, LETTERS[1L + seq_len(n) %% 4L]), people = round(people),
+             people_rs_high_medium = round(pmin(people, d$people_rs_high_medium[i] * h / sum(h))), imd_score = round(75 * (1 - rank / 33755)^1.6 + 2, 1), imd_rank = rank, imd_decile = as.integer(ceiling(rank / 3375.5)))
+}
+fetch_box_squares <- function(xmin, ymin, xmax, ymax, limit = 150000L) {
+  p <- sf::st_coordinates(sf::st_transform(sf::st_as_sf(data.frame(x = c(xmin, xmax), y = c(ymin, ymax)), coords = c("x", "y"), crs = 27700), 4326))
+  as.data.table(fetch_risk_grid(p[1L, 1L], p[1L, 2L], p[2L, 1L], p[2L, 2L], 0, 1e6))[, .(easting, northing, people, imd_decile, haz_rs, risk_score)]
+}
+
 # Invented responders for a demo area: a few of each geography, sharing the area's people.
 fetch_area_geographies <- function(area_id = NULL) {
   d <- demo_area_exposure()

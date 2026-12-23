@@ -1241,6 +1241,26 @@ fetch_area_sites <- function(area_id) {
   ", TBL_AREA_SITES, id))
 }
 
+# fetch_area_neighbourhoods(): one area split by neighbourhood (LSOA), with each one's deprivation score, rank and decile (job 35).
+fetch_area_neighbourhoods <- function(area_id) {
+  id <- gsub("[^A-Za-z0-9_.-]", "", as.character(area_id))
+  db_query(sprintf("
+    SELECT lsoa, lsoa_name, people, people_rs_high_medium, imd_score, imd_rank, imd_decile
+    FROM %s
+    WHERE area_id = '%s'
+    ORDER BY imd_rank, lsoa
+  ", TBL_AREA_NEIGHBOURHOODS, id))
+}
+
+# fetch_box_squares(): every 100 m square in a British National Grid box, for counting. Unlike fetch_risk_grid() it never merges or leaves out squares: with more
+# than `limit` in the box it reads none and returns NULL, because a histogram of part of an area would mislead.
+fetch_box_squares <- function(xmin, ymin, xmax, ymax, limit = 150000L) {
+  where <- sprintf("WHERE easting BETWEEN %.0f AND %.0f AND northing BETWEEN %.0f AND %.0f", xmin - 100, xmax, ymin - 100, ymax)
+  n <- as.numeric(db_query(sprintf("SELECT COUNT(*) AS n FROM %s %s", TBL_EXPOSURE_GRID, where))$n[1L])
+  if (is.na(n) || n > limit) return(NULL)
+  db_query(sprintf("SELECT easting, northing, people, imd_decile, haz_rs, risk_score FROM %s %s", TBL_EXPOSURE_GRID, where))
+}
+
 # fetch_area_geographies(): who responds to an area: the districts, counties, police forces, constituencies and regions it lies in
 #   (and wards), with the people in each. One area for the detail page, or every area (area_id NULL) for the export.
 fetch_area_geographies <- function(area_id = NULL) {
@@ -2098,6 +2118,8 @@ fetch_area_exposure                <- with_cache(fetch_area_exposure,           
 fetch_area_shape                   <- with_cache(fetch_area_shape,                   "area_shape", group = "geometry")
 fetch_area_constituency_links      <- with_cache(fetch_area_constituency_links,      "area_cons_links", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_area_sites                   <- with_cache(fetch_area_sites,                   "area_sites", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
+fetch_area_neighbourhoods           <- with_cache(fetch_area_neighbourhoods,           "area_neighbourhoods", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
+fetch_box_squares                   <- with_cache(fetch_box_squares,                   "box_squares", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_area_geographies              <- with_cache(fetch_area_geographies,              "area_geographies", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_area_overlap_pairs            <- with_cache(fetch_area_overlap_pairs,            "area_pairs", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_econ_assumptions               <- with_cache(fetch_econ_assumptions,               "econ_assumptions", ttl = min(CACHE_TTL_SECONDS, 120))

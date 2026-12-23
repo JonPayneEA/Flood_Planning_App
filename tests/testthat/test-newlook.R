@@ -228,3 +228,42 @@ test_that("a place is outlined on its map, close enough to see, with its bearing
   shiny::testServer(nl_env$server, { nl_start(session, "Local")
     for (k in c("lrf", "ctyua", "const", "ea")) { session$setInputs(nl_go = paste0(k, "|none")); expect_match(output$nl_place_top$html, if (k == "ea") "class=\"focus many\" d=\"M" else "class=\"focus\" d=\"M", fixed = TRUE); expect_match(nl_txt(output$nl_place_top), if (k == "ea") "Outlined: its target areas" else "Outlined: ") } })
 })
+
+test_that("the finding on deprivation compares those at risk with everyone, and says nothing on small numbers", {
+  n <- function(p, h, d) data.table(people = p, people_rs_high_medium = h, imd_decile = d)
+  expect_match(nl_imd_finding(n(c(880, 2220), c(600, 640), c(2, 6))), "carry more of the risk: 48% .* against 28% of everyone here")
+  expect_match(nl_imd_finding(n(c(500, 500), c(50, 450), c(1, 9))), "carry less"); expect_match(nl_imd_finding(n(c(500, 500), c(210, 200), c(1, 9))), "about evenly")
+  expect_match(nl_imd_finding(n(c(500, 500), c(210, 200), c(3, 9))), "^None"); expect_null(nl_imd_finding(n(c(500, 500), c(20, 20), c(1, 9)))); expect_null(nl_imd_finding(NULL))
+  expect_equal(nl_score_bins(c(0, 9.99, 10, 89.9, 90, 100, NA)), c(2, 1, 0, 0, 0, 0, 0, 0, 1, 2)); expect_equal(nl_deciles(c(5, 7, 1), c(1, 1, NA)), c(12, rep(0, 9)))
+})
+
+test_that("target areas that only touch are not taken as lying over one another", {
+  b <- function(x0, x1) sf::st_polygon(list(rbind(c(x0, 0), c(x1, 0), c(x1, 1000), c(x0, 1000), c(x0, 0)))); sh <- function(id, ...) sf::st_transform(sf::st_sf(ea_area_code = id, geometry = sf::st_sfc(..., crs = 27700)), 4326)
+  s <- sh("A", b(400000, 402000)); expect_equal(nl_overlapping(s, sh(c("touch", "over", "sliver", "inside"), b(402000, 403000), b(390000, 410000), b(401950, 405000), b(400500, 400600))), c("over", "inside")); expect_equal(nl_overlapping(s, NULL), character())
+})
+
+test_that("the most serious day is told in the statement's words", {
+  d <- data.frame(day = 1:5, rank = c(1, 4, 3, 0, 0), impact = c(NA, "Significant", "Minor", NA, NA), likelihood = c(NA, "High", "Low", NA, NA), sources = c(NA, "River / Surface", "River", NA, NA)); t <- as.Date("2026-12-23") + 0:4
+  expect_equal(nl_worst_day(d, t), "The most serious day is Thursday 24 December: high likelihood of significant impacts, from rivers and surface water."); d$rank <- 1; expect_null(nl_worst_day(d, t)); expect_null(nl_worst_day(NULL, t))
+})
+
+test_that("the target area page agrees with the feeds, and says what it could not read", {
+  shiny::testServer(nl_env$server, {
+    nl_start(session, "Target area"); expect_match(nl_txt(output$nl_ta_say), "Search for a flood warning area")
+    f <- as.data.frame(inforce_rv()); f <- f[order(f$severity_level), ]; id <- f$flood_area_id[1L]; a <- as.data.frame(nl_env$fetch_area_exposure()); a <- a[a$area_id == id, ]
+    session$setInputs(nl_go = paste0("area|", id)); say <- nl_txt(output$nl_ta_say); expect_match(say, id, fixed = TRUE); expect_match(say, "in force"); expect_match(say, "The forecast")
+    expect_match(nl_txt(output$nl_ta_message), "Who it concerns.*Local Resilience Forum.*EA area"); expect_match(nl_txt(output$nl_ta_time), "This target area.*Forecast risk"); expect_match(nl_txt(output$nl_ta_gauges), "Its river gauges")
+    expect_match(nl_txt(output$nl_ta_who), nl_people(a$people_rs_high_medium), fixed = TRUE); expect_match(nl_txt(output$nl_ta_months), "last twelve months")
+    sp <- nl_txt(output$nl_ta_spread); n <- nl_env$fetch_area_neighbourhoods(id); expect_match(sp, sprintf("%.1f", max(n$imd_score)), fixed = TRUE); expect_equal(lengths(regmatches(output$nl_ta_spread$html, gregexpr("nl-hist\"", output$nl_ta_spread$html))), 2L)
+    none <- setdiff(nl_env$fetch_area_exposure()$area_id, f$flood_area_id)[1L]; session$setInputs(nl_go = paste0("area|", none)); expect_match(nl_txt(output$nl_ta_say), "Nothing in force"); expect_match(nl_txt(output$nl_ta_message), "there is no message")
+    session$setInputs(nl_go = "area|NOSUCH"); expect_match(nl_txt(output$nl_ta_say), "No target area has this code")
+  })
+})
+
+test_that("the target area page stands without the neighbourhood table, the squares or the boundary", {
+  old <- mget(c("fetch_area_neighbourhoods", "fetch_box_squares", "fetch_area_shape", "fetch_area_nafra"), envir = nl_env, inherits = TRUE); on.exit(for (k in names(old)) assign(k, old[[k]], envir = nl_env))
+  assign("fetch_area_neighbourhoods", function(area_id) stop("[TABLE_OR_VIEW_NOT_FOUND] The table or view `c`.`s`.`ea_area_neighbourhoods` cannot be found"), envir = nl_env); assign("fetch_box_squares", function(...) NULL, envir = nl_env)
+  shiny::testServer(nl_env$server, { nl_start(session, "Target area"); id <- nl_env$fetch_area_exposure()$area_id[1L]; session$setInputs(nl_go = paste0("area|", id)); s <- nl_txt(output$nl_ta_spread); expect_match(s, "once job 35 has been run again"); expect_match(s, "too large to count square by square") })
+  assign("fetch_area_shape", function(...) stop("no"), envir = nl_env)
+  shiny::testServer(nl_env$server, { nl_start(session, "Target area"); id <- nl_env$fetch_area_exposure()$area_id[1L]; session$setInputs(nl_go = paste0("area|", id)); expect_match(nl_txt(output$nl_ta_key), "boundary could not be read"); expect_match(nl_txt(output$nl_ta_spread), "squares cannot be counted"); expect_match(nl_txt(output$nl_ta_time), "This target area") })
+})
