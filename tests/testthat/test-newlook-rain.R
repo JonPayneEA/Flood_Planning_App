@@ -4,7 +4,7 @@
 source(file.path(app_root, "theme.R"), local = FALSE)
 nr_consts <- load_app_constants()
 for (n in setdiff(ls(nr_consts, all.names = TRUE), ls(globalenv(), all.names = TRUE))) assign(n, get(n, nr_consts), envir = globalenv())
-NR_FILES <- c("newlook.R", "newlook_rapid.R", "newlook_messages.R", "newlook_sites.R", "newlook_explore.R", "newlook_rain.R", "newlook_radar.R", "newlook_catch.R")
+NR_FILES <- c("newlook.R", "newlook_rapid.R", "newlook_messages.R", "newlook_sites.R", "newlook_explore.R", "newlook_rain.R", "newlook_radar.R", "newlook_catch.R", "newlook_net.R")
 for (f in NR_FILES) source(file.path(app_root, f), local = FALSE)
 RAIN_STEPS_BACK <- 110L; assign("RAIN_STEPS_BACK", 110L, envir = globalenv())
 

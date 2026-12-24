@@ -1090,6 +1090,7 @@ fetch_rt_readings <- function(measure_uris, days, sum_uris = character()) {
 # Invented thresholds for the demonstration's level measures: an action level and a response level a little above the usual
 # range, so the lines show on the chart and a storm crosses them.
 fetch_fw_thresholds <- function(measure_uris) {
+  if (any(startsWith(as.character(measure_uris), "demo:net:"))) return(demo_net_thresholds(measure_uris))
   reg <- demo_rt_register()[measure_uri %in% measure_uris & parameter %in% "level"]
   if (nrow(reg) == 0L) return(data.table(measure_uri = character(), type = character(), purpose = character(), season = character(),
                                          label_prefix = character(), target_area = character(), value = numeric(), unit_name = character(), unit_match = character()))
@@ -1676,7 +1677,39 @@ demo_catch_mm <- function(i, h) { k <- 0.55 + 0.9 * demo_wobble(i, 1); hill <- f
 demo_catch_said <- function(i, h, lead, run) { late <- pmin(1, 1.15 - lead / 130); demo_catch_mm(i, h + 1) * late * (0.8 + 0.35 * demo_wobble(run / 3600 %% 997, 3)) * (0.7 + 0.5 * demo_wobble(i, 7)) }
 demo_catch_reach <- function(r) { h <- (r / 3600) %% 24; ifelse(h %in% c(3, 15), 120, ifelse(h %% 3 == 0, 54, 12)) }
 fetch_catchments <- function() copy(DEMO_CATCHMENTS)
-fetch_catchment_rain <- function() { e <- demo_catch_hour(); rbindlist(lapply(seq_len(nrow(DEMO_CATCHMENTS)), function(i) { mm <- demo_catch_mm(i, 74:0); data.table(t = e - (74:0) * 3600, code = DEMO_CATCHMENTS$code[i], mm = mm, radar = round(mm * (0.55 + 0.5 * demo_wobble(i, 5)), 2), by_radar = as.integer(i %% 6L == 0L & 74:0 < 2), km = round(2 + 6 * demo_wobble(i, 9), 1)) })) }
+# River network: the real gauges of one river, by reference, with the land each drains, under invented names. Every level and threshold is made up. High water is between the second gauge and
+# the third, two gauges have no threshold, and one has sent nothing for eight hours. `peak` is when it is highest, in hours from now.
+DEMO_NET <- fread("code|name|river|km2|quality|downstream|same|peak|rise|limit
+760101|Stainrigg|River Garrow|67.1|checked|760112|DC04|-4.5|1.5|0.9
+760112|Garrow Foot|River Garrow|221.6|unchecked|760115||-1.5|1.7|0.85
+760115|Thornsby|River Garrow|341.1|unchecked|760502||1.5|1.9|0.75
+760502|Thornsby Weir|River Garrow|618.7|checked|762505|DC05|5|1.9|1.1
+762505|Great Aldby|River Garrow|1369.4|unchecked|762540|DC06|9|1.8|1.3
+762540|Lingmoor|River Garrow|1793.9|unchecked|765512||12|1.8|1.35
+765512|Garrow Mount|River Garrow|2276.0|checked||DC08|15|2.0|1.4
+761605|Elder Bridge|River Elder|148.9|checked|761659||7|0.5|1.9
+761659|Elder Mill|River Elder|218.4|unchecked|762007||6|0.7|1.6
+762007|Hollin Bridge|River Elder|407.5|unchecked|762505|DC01|5|1.1|1.35
+761706|Tarn Bridge|Tarn Beck|34.5|unchecked|761659||-3|0.8|1.5
+761260|Lowan Grange|River Lowan|60.3|unchecked|761104||-2|1.4|1.1
+761104|Lowmoor Bridge|River Lowan|153.9|checked|762007|DC23|1|1.4|1.05
+765005|Gill Head|Gill Sike|34.9|doubtful|765052|DC18|-5|0.6|1.6
+765052|Corrie Bridge|River Corrie|133.8|unchecked|765013||-2|1.0|1.15
+765013|Cauldmoor|River Corrie|248.5|checked|765045|DC07|1|1.2|1.1
+765045|Weaver Street|River Corrie|261.0|unchecked|765900||2|1.2|1.4
+765900|Mill Race|Mill Race|262.0|unchecked|765512||2|1.0|
+765850|Roan Dale|Roan Beck|64.1|unchecked|765013||-3|0.9|1.6
+764050|Pettle Bridge|River Pettle|148.8|unchecked|764010||0|0.9|
+764010|Harrow Green|River Pettle|161.6|unchecked|764070|DC10|1|0.9|1.5
+764070|Carter Bridge|River Pettle|161.6|unchecked|765512||2|0.9|1.5
+762510|Perch Bridge|Perch Beck|11.5|unchecked|762540||-6|0.5|1.5
+763308|Heatherholme|River Irth|336.7|checked|762540|DC09|3|1.3|", sep = "|", colClasses = c(code = "character", downstream = "character", same = "character"), na.strings = "")
+demo_net_level <- function(i, h) { g <- DEMO_NET[i]; x <- -h - g$peak; round(0.35 + 0.1 * demo_wobble(i, 2) + demo_catch_size() * g$rise * exp(-(x / ifelse(x < 0, 7, 14))^2), 3) }      # `h` hours before now. It rises faster than it falls
+demo_net_thresholds <- function(uris) { g <- DEMO_NET[sprintf("demo:net:%s", code) %in% uris & !is.na(limit)]; g[, .(measure_uri = sprintf("demo:net:%s", code), type = "RES", purpose = "FW", season = "All", label_prefix = "RES FW", target_area = paste0("DEMO-NET-", code), value = round(0.4 + rise * limit, 2), unit_name = "m", unit_match = "exact")] }
+fetch_network_gauges <- function() DEMO_NET[, .(code, name, river, km2, quality, reason = ifelse(quality == "doubtful", "Two rivers are within 160 m of the gauge", ""), downstream)]
+fetch_network_levels <- function(codes, last_step) { i <- which(DEMO_NET$code %in% codes); s <- 0:(NET_STEPS_BACK - 1L); rbindlist(lapply(i, function(k) { u <- if (DEMO_NET$code[k] == "762510") s[s < NET_STEPS_BACK - 32L] else s; data.table(measure_uri = paste0("demo:net:", DEMO_NET$code[k]), code = DEMO_NET$code[k], steps = paste(sprintf("%d:%.3f", u, demo_net_level(k, (NET_STEPS_BACK - u) / 4)), collapse = ",")) })) }
+fetch_catchment_rain <- function() { e <- demo_catch_hour(); net <- DEMO_NET[, .(code, i = ifelse(is.na(same), 60L + .I, match(same, DEMO_CATCHMENTS$code)))]; rbind(demo_catchment_rain(), rbindlist(lapply(seq_len(nrow(net)), function(k) { mm <- demo_catch_mm(net$i[k], 74:0); data.table(t = e - (74:0) * 3600, code = net$code[k], mm = mm, radar = mm, by_radar = 0L, km = 4) }))) }
+demo_catchment_rain <- function() { e <- demo_catch_hour(); rbindlist(lapply(seq_len(nrow(DEMO_CATCHMENTS)), function(i) { mm <- demo_catch_mm(i, 74:0); data.table(t = e - (74:0) * 3600, code = DEMO_CATCHMENTS$code[i], mm = mm, radar = round(mm * (0.55 + 0.5 * demo_wobble(i, 5)), 2), by_radar = as.integer(i %% 6L == 0L & 74:0 < 2), km = round(2 + 6 * demo_wobble(i, 9), 1)) })) }
 fetch_catchment_gauge_rain <- function(box, frame, end, cap = 100) { n <- 40L; k <- 200L + seq_len(n); data.table(measure_uri = sprintf("http://demo.invalid/id/measures/CR%02d-rainfall-t-900", seq_len(n)), lat = 54.2 + 0.85 * demo_wobble(k, 1), long = -3.45 + 1.15 * demo_wobble(k, 2), steps = vapply(k, function(i) paste(sprintf("%d:%.1f", 74:0, demo_catch_mm(i, 74:0)), collapse = ","), "")) }
 fetch_forecast_runs <- function(from, to) { r <- seq(ceiling(from / 3600) * 3600, min(to, demo_catch_hour() - 4 * 3600), by = 3600); data.table(r = r, a = r + 3.6 * 3600, reach = demo_catch_reach(r), missing = 0L) }
 fetch_run_hours <- function(runs) { e <- demo_catch_hour(); rbindlist(lapply(runs, function(r) data.table(r = r, code = DEMO_CATCHMENTS$code, steps = vapply(seq_len(nrow(DEMO_CATCHMENTS)), function(i) paste(sprintf("%d:%.2f", 1:40, demo_catch_said(i, (e - r) / 3600 - 1:40, 1:40, r)), collapse = ","), "")))) }

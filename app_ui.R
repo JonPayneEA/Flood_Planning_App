@@ -1777,7 +1777,7 @@ ui <- function(request) {
               tags$script(HTML(theme_js())), tags$script(HTML(watchlist_js())), tags$script(HTML(saved_views_js())),
               if (TIMING_LOG) tags$script(HTML(timing_js())),
               tags$script(HTML(app_nav_js())),
-              if (NEW_LOOK) tags$script(HTML(new_look_js())), if (NEW_LOOK) tags$script(HTML(paste0(nl_rain_js(), nl_catch_js())))),
+              if (NEW_LOOK) tags$script(HTML(new_look_js())), if (NEW_LOOK) tags$script(HTML(paste0(nl_rain_js(), nl_catch_js(), nl_net_js())))),
     if (DEMO_MODE) tags$div(class = "demo-ribbon", "Demonstration: synthetic data. Nothing is connected, saved or sent."),
     tags$a(class = "skip-link", href = "#main-content", "Skip to main content"),
     if (NEW_LOOK) new_look_header(),

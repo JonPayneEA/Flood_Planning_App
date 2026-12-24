@@ -787,6 +787,32 @@ fetch_catchments <- function() db_query(sprintf("
     SELECT station_reference AS code, station_name AS name, river_name AS river, km2, published_km2, quality, reason, downstream_reference AS downstream, geometry
     FROM %s WHERE geometry IS NOT NULL
   ", TBL_CATCHMENTS))
+# River network (newlook_net.R). fetch_network_gauges(): every gauge job 46 stored, with the next one downstream, also those with no outline: the links run through them.
+# fetch_network_levels(): the level at each of these gauges in every quarter of an hour, joined as "step:level" with step 0 NET_STEPS_BACK quarters before `last_step`. One row for each
+#   level measure, also with no reading. A quarter with no reading is absent. 48 hours, 6 before them for the trend, and 3 for gauges that report late.
+NET_STEPS_BACK <- 228L
+fetch_network_gauges <- function() db_query(sprintf("
+    SELECT station_reference AS code, station_name AS name, river_name AS river, km2, quality, reason, downstream_reference AS downstream FROM %s
+  ", TBL_CATCHMENTS))
+fetch_network_levels <- function(codes, last_step) {
+  codes <- vapply(codes, catch_code, "", USE.NAMES = FALSE); if (length(codes) == 0L) stop("no gauges asked for"); last <- suppressWarnings(as.numeric(last_step)[1L]); if (is.na(last) || !is.finite(last)) stop("last_step must be a number"); first <- floor(last) - NET_STEPS_BACK
+  db_query(sprintf("
+    WITH g AS (
+      SELECT measure_uri, station_reference AS code FROM %s
+      WHERE station_reference IN (%s) AND parameter = 'level' AND lower(qualifier) = 'stage'
+    ), q AS (
+      SELECT r.measure_uri, CAST(unix_timestamp(r.date_time) / 900 AS BIGINT) - %.0f AS step, ROUND(AVG(r.value), 3) AS level
+      FROM %s r JOIN g ON g.measure_uri = r.measure_uri
+      WHERE r.reading_date >= CAST(timestamp_seconds(%.0f) AS DATE)
+        AND r.date_time >= timestamp_seconds(%.0f) AND r.date_time <= timestamp_seconds(%.0f)
+        AND unix_timestamp(r.date_time) %% 900 = 0
+        AND r.value IS NOT NULL
+      GROUP BY r.measure_uri, CAST(unix_timestamp(r.date_time) / 900 AS BIGINT)
+    )
+    SELECT g.measure_uri, g.code, array_join(collect_list(concat(CAST(q.step AS STRING), ':', CAST(q.level AS STRING))), ',') AS steps
+    FROM g LEFT JOIN q ON q.measure_uri = g.measure_uri GROUP BY g.measure_uri, g.code
+  ", TBL_RT_REGISTER, paste0("'", codes, "'", collapse = ", "), first, TBL_RT_ALL, first * 900, first * 900, floor(last) * 900))
+}
 fetch_catchment_rain <- function() db_query(sprintf("
     SELECT unix_timestamp(hour_end) AS t, station_reference AS code, rain_mm AS mm, radar_mm AS radar, CASE WHEN method = 'gauges' THEN 0 ELSE 1 END AS by_radar, nearest_gauge_km AS km
     FROM %s WHERE hour_end > (SELECT MAX(hour_end) FROM %s WHERE rain_mm IS NOT NULL) - INTERVAL 75 HOURS
@@ -2400,6 +2426,8 @@ fetch_radar_pictures               <- with_cache(fetch_radar_pictures,          
 fetch_radar_clusters               <- with_cache(fetch_radar_clusters,               "radar_clusters", ttl = min(CACHE_TTL_SECONDS, 600), group = "radar")
 fetch_radar_spots                  <- with_cache(fetch_radar_spots,                  "radar_spots", ttl = min(CACHE_TTL_SECONDS, 600), group = "radar")
 fetch_catchments                   <- with_cache(fetch_catchments,                   "catchments", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
+fetch_network_gauges               <- with_cache(fetch_network_gauges,               "network_gauges", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
+fetch_network_levels               <- with_cache(fetch_network_levels,               "network_levels", ttl = min(CACHE_TTL_SECONDS, 120))
 fetch_catchment_rain               <- with_cache(fetch_catchment_rain,               "catchment_rain", ttl = min(CACHE_TTL_SECONDS, 300))
 fetch_catchment_gauge_rain         <- with_cache(fetch_catchment_gauge_rain,         "catchment_gauge_rain", ttl = min(CACHE_TTL_SECONDS, 300))
 fetch_forecast_runs                <- with_cache(fetch_forecast_runs,                "forecast_runs", ttl = min(CACHE_TTL_SECONDS, 300))
