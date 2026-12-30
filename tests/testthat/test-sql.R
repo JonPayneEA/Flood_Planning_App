@@ -285,3 +285,9 @@ test_that("the catchment reads take only times, numbers and gauge references", {
   for (bad in list("1' OR '1'='1", NA, "", "a b")) { expect_error(d$fetch_catchment_runs(bad, 1, 2), "not a gauge reference"); expect_error(d$fetch_catchment_record(bad), "not a gauge reference") }
   expect_error(d$fetch_run_hours("1) OR (1=1"), "must be a number"); expect_error(d$fetch_catchment_gauge_rain(c("x", 1, 2, 3), 1:3, 1), "four numbers"); expect_error(d$fetch_catchment_gauge_rain(1:4, c(1, NA, 3), 1), "three numbers")
 })
+
+test_that("issued and forecast reads whole days, counts in the warehouse and takes only dates", {
+  d <- load_data_layer(); d$fetch_issued_counts(); d$fetch_issued_rows("2026-11-01", as.Date("2026-11-05")); d$fetch_forecast_days(); q <- d$captured; expect_length(q, 3L)
+  expect_match(q[1L], "SUBSTR(e.ea_area_code, 6, 1) AS src", fixed = TRUE); expect_match(q[1L], "GROUP BY day, level, src", fixed = TRUE); expect_match(q[2L], "BETWEEN DATE '2026-11-01' AND DATE '2026-11-05'", fixed = TRUE); expect_match(q[2L], "LIMIT 5000", fixed = TRUE); expect_match(q[3L], "fgs_intersections_log", fixed = TRUE); expect_match(q[3L], "'risk_areas') = 'risk_areas'", fixed = TRUE)
+  expect_error(d$fetch_issued_rows("x' OR 1=1", "2026-11-05"))
+})

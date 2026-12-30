@@ -2145,6 +2145,37 @@ fetch_forecast_notice <- function(from, to) {
 }
 
 # -----------------------------------------------------------------------------
+# Explore: issued and forecast (jobs 11, 25 and 26; newlook_issued.R)
+#
+# fetch_issued_counts(): how many alerts and warnings were issued on each day, by level (1 severe, 2 warning, 3 alert), source letter (the sixth character of the area code), the
+#   highest risk a forecast showed over the area for that day (0 none), from any forecast and from those of earlier days, whether job 26 has worked it out and whether the
+#   area still exists. Every day in one read: the storms are compared from it.
+# fetch_issued_rows(): the same for each alert or warning between two days, newest first, at most NL_F_ROWS.
+# fetch_forecast_days(): the days a statement was issued whose overlaps are complete. A day no statement covers has no forecast, which is not the same as no risk.
+# -----------------------------------------------------------------------------
+NL_F_ROWS <- 5000L
+issued_from <- function() sprintf("
+      SELECT e.episode_id, e.ea_area_code, e.start_time, COALESCE(c.issue_date, to_date(e.start_time)) AS day,
+             CASE WHEN e.had_severe OR e.peak_level = 'severe_flood_warning' THEN 1 WHEN e.peak_level = 'flood_warning' OR (e.peak_level IS NULL AND LOWER(e.area_type) = 'flood_warning') THEN 2 ELSE 3 END AS level,
+             SUBSTR(e.ea_area_code, 6, 1) AS src, COALESCE(c.issue_day_rank, 0) AS rank_any, COALESCE(c.rank_before, 0) AS rank_before,
+             CASE WHEN c.episode_id IS NULL THEN 0 ELSE 1 END AS worked, CASE WHEN n.ea_area_code IS NULL THEN 0 ELSE 1 END AS current, n.ea_area_name, c.first_cover_ge2 AS first_cover
+      FROM %s e
+      LEFT JOIN %s c ON c.episode_id = e.episode_id
+      LEFT JOIN (SELECT ea_area_code, MAX(ea_area_name) AS ea_area_name FROM (SELECT ea_area_code, ea_area_name FROM %s UNION ALL SELECT ea_area_code, ea_area_name FROM %s) GROUP BY ea_area_code) n ON n.ea_area_code = e.ea_area_code
+      WHERE LOWER(e.area_type) IN ('flood_alert', 'flood_warning') AND e.start_time IS NOT NULL", TBL_WARNING_EPISODES, TBL_WARNING_FGS, TBL_EA_FWA, TBL_EA_FAA)
+fetch_issued_counts <- function() db_query(sprintf("
+    SELECT day, level, src, rank_any, rank_before, worked, current, COUNT(*) AS n FROM (%s) GROUP BY day, level, src, rank_any, rank_before, worked, current
+  ", issued_from()))
+fetch_issued_rows <- function(from, to) db_query(sprintf("
+    SELECT * FROM (%s) WHERE day BETWEEN DATE '%s' AND DATE '%s' ORDER BY start_time DESC LIMIT %d
+  ", issued_from(), sql_day(from), sql_day(to), NL_F_ROWS))
+fetch_forecast_days <- function() db_query(sprintf("
+    SELECT DISTINCT to_date(s.issued_at) AS day
+    FROM %s l JOIN %s s ON s.statement_id = l.statement_id AND COALESCE(s.last_modified_at, '') = COALESCE(l.last_modified_at, '')
+    WHERE COALESCE(l.geometry_source, 'risk_areas') = '%s' AND s.issued_at IS NOT NULL
+  ", TBL_INTERSECT_LOG, TBL_STATEMENTS, GEOMETRY_SOURCE))
+
+# -----------------------------------------------------------------------------
 # Explore: critical sites (job 35; restricted)
 #
 # fetch_critical_sites(): the sites inside these target areas, or inside any when `area_codes` is NULL: a row for each site and each target area it is in, these or not,
@@ -2386,6 +2417,9 @@ fetch_message_file <- with_cache(fetch_message_file, "message_file", ttl = max(C
 fetch_message_span <- with_cache(fetch_message_span, "message_span", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_message_text <- with_cache(fetch_message_text, "message_text", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_message_search <- with_cache(fetch_message_search, "message_search", ttl = min(CACHE_TTL_SECONDS, 300))
+fetch_issued_counts <- with_cache(fetch_issued_counts, "issued_counts", ttl = min(CACHE_TTL_SECONDS, 300))
+fetch_issued_rows <- with_cache(fetch_issued_rows, "issued_rows", ttl = min(CACHE_TTL_SECONDS, 300))
+fetch_forecast_days <- with_cache(fetch_forecast_days, "forecast_days", ttl = min(CACHE_TTL_SECONDS, 300))
 fetch_forecast_notice <- with_cache(fetch_forecast_notice, "forecast_notice", ttl = min(CACHE_TTL_SECONDS, 300))
 fetch_critical_sites <- with_cache(fetch_critical_sites, "critical_sites", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_sites_no_warning <- with_cache(fetch_sites_no_warning, "sites_no_warning", ttl = max(CACHE_TTL_SECONDS, 0) * 6)

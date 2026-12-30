@@ -1536,8 +1536,8 @@ fetch_constituency_forecast_history <- function(constituency_id, from, to) {
 # Demo storms: one that covers the demo statements, and an older one that covers none.
 fetch_named_events <- function() {
   d <- Sys.Date()
-  data.table(season = c("2026-27", "2025-26"), name = c("Demo", "Old demo"), named_date = c(d - 6L, d - 400L),
-             impact_start = c(d - 4L, d - 399L), impact_end = c(d - 1L, d - 398L))
+  data.table(season = c("2026-27", "2025-26", "2025-26", "2025-26"), name = c("Demo", "Third demo", "Second demo", "Old demo"), named_date = c(d - 6L, d - 216L, d - 220L, d - 400L),
+             impact_start = c(d - 4L, d - 215L, d - 218L, d - 399L), impact_end = c(d - 1L, d - 214L, d - 216L, d - 398L))
 }
 
 # Demo episodes: a spread of areas, each issued inside the window it is asked for, so the map and the list have something to show.
@@ -1550,6 +1550,18 @@ fetch_issued_between <- function(from, to) demo_with_seed(5521, {
   data.table(episode_id = sprintf("demo_%d", seq_len(n)), ea_area_code = a$ea_area_code[k], ea_area_name = a$ea_area_name[k], ea_area_type = a$ea_area_type[k],
              start_time = st, end_time = st + runif(n, 3, 30) * 3600, peak_level = NA_character_, had_severe = a$ea_area_type[k] == "flood_warning" & runif(n) < .15, stale_open = FALSE)
 })
+
+# Demo alerts and warnings for Issued and forecast: a few on most days, many round each demo storm, with the risk the invented forecast showed. No forecast is held for one day of a storm.
+demo_issued <- function() demo_memo("issued", demo_with_seed(6120, {
+  a <- demo_ea_areas()$table; d0 <- Sys.Date(); s <- fetch_named_events(); day <- d0 - rep(0:430, rpois(431L, 1.6)); for (i in seq_len(nrow(s))) day <- c(day, s$impact_start[i] + round(rnorm(c(170L, 60L, 110L, 90L)[i], as.integer(s$impact_end[i] - s$impact_start[i]) / 2, 1.3))); day <- pmin(day, d0); n <- length(day)
+  k <- sample.int(nrow(a), n, replace = TRUE); storm <- day %in% as.Date(unlist(lapply(seq_len(nrow(s)), function(i) as.integer(s$impact_start[i] - 1L):as.integer(s$impact_end[i] + 1L))), origin = "1970-01-01"); src <- sample(c("F", "C", "T", "B", "G"), nrow(a), replace = TRUE, prob = c(.66, .12, .08, .06, .08))[k]
+  any <- ifelse(storm, sample(0:4, n, TRUE, c(.1, .12, .37, .32, .09)), sample(0:4, n, TRUE, c(.3, .3, .34, .05, .01))); lead <- ifelse(any >= 2L, sample(0:4, n, TRUE), NA); before <- ifelse(any > 0L & (is.na(lead) | lead > 0L), pmax(0L, any - rbinom(n, 1L, .3)), 0L); gap <- day == s$impact_start[4L]; warn <- a$ea_area_type[k] == "flood_warning"
+  data.table(episode_id = sprintf("demo_i%05d", seq_len(n)), ea_area_code = a$ea_area_code[k], start_time = pmin(as.POSIXct(format(day), tz = "UTC") + runif(n, 0, 86000), Sys.time()), day = day, level = ifelse(!warn, 3L, ifelse(runif(n) < .06, 1L, 2L)), src = src, rank_any = ifelse(gap, 0L, any), rank_before = ifelse(gap, 0L, before),
+             worked = as.integer(day < d0), current = as.integer(runif(n) > .01), ea_area_name = a$ea_area_name[k], first_cover = as.Date(ifelse(gap, NA, as.integer(day) - lead), origin = "1970-01-01"))
+}))
+fetch_issued_counts <- function() demo_issued()[, .(n = .N), by = .(day, level, src, rank_any, rank_before, worked, current)]
+fetch_issued_rows <- function(from, to) utils::head(demo_issued()[day >= as.Date(from) & day <= as.Date(to)][order(-as.numeric(start_time))], NL_F_ROWS)
+fetch_forecast_days <- function() { d <- Sys.Date() - 0:440; g <- fetch_named_events()$impact_start[4L]; data.table(day = d[!(d %in% (g - 0:4))]) }
 
 fetch_data_sources <- function() {
   at <- function(days_ago) format(Sys.time() - days_ago * 86400, "%Y-%m-%d %H:%M:%S")

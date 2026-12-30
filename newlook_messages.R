@@ -4,11 +4,13 @@
 # Every message for every target area, from the live log (job 11) and, before the log began, the history file (job 25), which holds a time and a level but no
 # wording. Each time issued comes from the warning episodes. nl_explore_server() calls nl_messages_server() and draws what it returns.
 #
+# Issued and forecast, the third view, is in newlook_issued.R.
+#
 # The rule of newlook.R holds here too: what could not be read is said to be so, and never shown as nothing.
 # =============================================================================
 
 NL_MESSAGES <- "Warnings and messages"
-NL_M_SETS   <- c("Every message", "Each time issued")
+NL_M_SETS   <- c("Every message", "Each time issued", "Issued and forecast")      # the last is newlook_issued.R
 NL_M_LEVEL  <- c("Severe", "Warning", "Alert", "Ended")
 NL_M_TEXT   <- 2000L      # a download of more messages than this leaves the wording out
 
@@ -57,6 +59,9 @@ nl_m_steps <- function(x, from, to, now = NA_integer_) {
   x <- x[order(as.numeric(x$at)), , drop = FALSE]; t <- pmin(pmax(as.numeric(x$at), as.numeric(from)), as.numeric(to)); first <- if (nrow(x) > 0L) (if (is.na(x$before[1L])) 4L else x$before[1L]) else now
   s <- data.frame(from = c(as.numeric(from), t), to = c(t, as.numeric(to)), level = c(first, x$level)); s[!is.na(s$level) & s$level < 4L & s$to > s$from, , drop = FALSE]
 }
+
+# The three views, as buttons.
+nl_m_sets <- function(now) tags$div(class = "nl-sets", role = "group", `aria-label` = "Rows", lapply(NL_M_SETS, function(k) tags$button(type = "button", `data-nl-x` = paste0("set|", k), `aria-pressed` = if (k == now) "true" else "false", k)))
 
 # ---- What it looks like ------------------------------------------------------------------------------------------------------------------
 
@@ -138,7 +143,7 @@ nl_messages_server <- function(input, output, session, nl, x) {
   }
   clock <- function(t) format(nl_utc(t), "%H:%M", tz = "UTC")
   ui <- reactive({
-    r <- if (every()) msgs() else eps(); unit <- if (days() == 365L) "month" else "day"; sets <- tags$div(class = "nl-sets", role = "group", `aria-label` = "Rows", lapply(NL_M_SETS, function(k) tags$button(type = "button", `data-nl-x` = paste0("set|", k), `aria-pressed` = if (k == x$set()) "true" else "false", k)))
+    r <- if (every()) msgs() else eps(); unit <- if (days() == 365L) "month" else "day"; sets <- nl_m_sets(x$set())
     if (is.null(r)) return(tagList(if (is.null(one())) tags$div(class = "nl-x-bar", sets) else button("one|", "Every target area"), tags$p(class = "nl-x-note", finding())))
     head <- if (is.null(one())) tagList(tags$div(class = "nl-x-bar", sets, tags$span(class = "nl-soft", if (is.null(day())) sprintf("Select a %s to see only that %s.", unit, unit) else tagList(nl_m_bin_name(day()), " only. ", button("day|", "Show the whole period")))), chart(r))
       else { lv <- nl_x_levels(nl$inforce(), one()); fo <- forums(one()); all <- raw()$rows; tags$div(class = "nl-m-one", button("one|", "Every target area"), tags$h2(names_of(one(), all$name[match(one(), all$code)])), tags$p(paste0(if (is.na(fo)) "" else paste0(fo, ". "), if (is.na(lv)) "What is in force could not be read." else c("Severe flood warning in force.", "Flood warning in force.", "Flood alert in force.", "Nothing in force.")[lv], " Each ring is a message.")), steps()) }

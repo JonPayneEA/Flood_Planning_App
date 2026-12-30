@@ -43,21 +43,21 @@ GUIDE_PIPELINE <- list(
 # -----------------------------------------------------------------------------
 
 GUIDE_TABLES <- data.frame(
-  table = c("fgs_statements", "fgs_risk_polygons", "fgs_ea_area_intersections", "fgs_constituency_intersections",
+  table = c("fgs_statements", "fgs_risk_polygons", "fgs_ea_area_intersections", "fgs_constituency_intersections", "fgs_intersections_log",
             "ea_flood_warning_areas", "ea_flood_alert_areas", "parliamentary_constituencies",
             "ea_area_constituency_lookup", "mp_contact_details",
             "fgs_constituency_changes", "fgs_changes_log", "constituency_flood_situation", "mp_briefing_drafts",
             "fgs_constituency_exposure", "pipeline_health", "ea_warning_episodes",
             "ea_rt_measure_register", "ea_rt_readings_all", "ea_rt_readings_bronze", "ea_warning_fgs_coverage", "ea_rt_measures_mapped", "ea_rt_latest", "flood_warnings_current", "ea_fw_threshold_gauge_links", "ea_area_exposure", "ea_area_overlaps", "ea_area_coverage", "constituency_flood_exposure", "exposure_grid_100m", "ea_area_sites", "ea_area_geographies", "constituency_sites", "rfg_updates", "rfg_polygons", "rfg_polygon_exposure", "rfg_polygon_constituencies", "rfg_polygon_areas", "rfg_polygon_sites", "economics_assumptions", "rfg_checks", "ea_area_nafra_bands", "data_sources", "ea_named_events", "job_runs", "lrf_boundaries", "ea_area_lrf_lookup", "ctyua_boundaries", "ea_area_ctyua_lookup", "ea_rain_reference", "ea_area_neighbourhoods", "flood_warnings_log", "ea_warning_messages_history", "radar_pictures", "radar_clusters", "radar_cluster_areas", "gauge_catchments", "catchment_rain_forecast", "catchment_rain_forecast_runs", "catchment_rain_observed", "rain_map_forecast", "rain_map_observed"),
-  notebook = c("01", "01", "07", "07", "03", "03", "05", "06", "04", "18", "18", "19", "20", "21", "22", "25", "09", "23", "10", "26", "16", "23", "11", "28", "35", "35", "35", "35", "34", "35", "35", "35", "36", "36", "37", "37", "37", "37", "38", "36", "39", "30, 39", "40", "30", "41", "41", "42", "42", "44", "35", "11", "25", "45", "45", "45", "46", "47", "47", "48", "47", "48"),
-  refresh = c("Each FGS issue or amendment", "Each FGS issue or amendment", "Each FGS issue", "Each FGS issue",
+  notebook = c("01", "01", "07", "07", "07", "03", "03", "05", "06", "04", "18", "18", "19", "20", "21", "22", "25", "09", "23", "10", "26", "16", "23", "11", "28", "35", "35", "35", "35", "34", "35", "35", "35", "36", "36", "37", "37", "37", "37", "38", "36", "39", "30, 39", "40", "30", "41", "41", "42", "42", "44", "35", "11", "25", "45", "45", "45", "46", "47", "47", "48", "47", "48"),
+  refresh = c("Each FGS issue or amendment", "Each FGS issue or amendment", "Each FGS issue", "Each FGS issue", "Each FGS issue",
               "Weekly", "Weekly", "Quarterly, or after an election", "Weekly and quarterly", "Weekly",
               "Every poll", "Every poll", "Every poll", "Every poll", "Daily", "Every poll", "Every poll",
               "Weekly", "Every 15 minutes", "Daily", "Daily", "When the mapping file changes", "Every 15 minutes", "Every poll", "Manual, when the mapping or thresholds change", "Manual, when the hazard maps or address points change", "Manual, with the table above", "Manual, with the table above", "Manual, with the table above", "Manual, after notebooks 30 to 33", "Manual, with the table above", "Manual, with the table above", "Manual, with the table above", "Every poll, all day", "Every poll, all day", "When an update is stored", "When an update is stored", "When an update is stored", "When an update is stored", "By hand; job 38 only adds missing rows", "Every poll, all day", "Weekly, when the flood areas change", "When each job finishes", "Weekly", "Each run", "Yearly, and when the areas change", "When the areas or the forums change", "Yearly", "When the areas or the authorities change", "After each HadUK-Grid release", "Yearly, and when the areas change", "Every poll", "Once", "Every 15 minutes once scheduled, by hand until then", "Every 15 minutes once scheduled, by hand until then", "Every 15 minutes once scheduled, by hand until then", "By hand, when gauges are added", "Every hour once scheduled, by hand until then", "Every hour once scheduled, by hand until then", "Every hour once scheduled, by hand until then", "Every hour once scheduled, by hand until then", "Every hour once scheduled, by hand until then"),
   holds = c("One row per statement: the headline and the forecast text.",
             "One row per risk polygon, flood source and day, with impact, likelihood and risk level.",
             "Each FGS shape that overlaps an EA flood warning or alert area.",
-            "Each FGS shape that overlaps a parliamentary constituency.",
+            "Each FGS shape that overlaps a parliamentary constituency.", "One row per statement whose overlaps have all been worked out.",
             "EA Flood Warning Areas, with their boundaries.",
             "EA Flood Alert Areas, with their boundaries.",
             "ONS constituency boundaries.",
@@ -1058,16 +1058,19 @@ guide_products <- function(s) {
     list(
       id = "messages", title = "Warnings and messages", where = "Explore",
       answers = "Which alerts and warnings were issued, when did each change, and what did each message say?",
-      tables = c("flood_warnings_log", "ea_warning_messages_history", "ea_warning_episodes", "ea_warning_fgs_coverage"),
+      tables = c("flood_warnings_log", "ea_warning_messages_history", "ea_warning_episodes", "ea_warning_fgs_coverage", "ea_named_events", "fgs_statements", "fgs_intersections_log"),
       steps = c(
         "This page is in the draft of the new look only. Every message lists each time an alert or warning was issued, changed level, changed its wording or ended, by day. Open one to read it.",
         "Search by target area or by wording, and select a column of the chart to see only that day or month. All its messages follows one target area through the period.",
-        "Each time issued has a row for each alert or warning from start to end, with how long before it the flood guidance statement first showed Low risk or higher there."
+        "Each time issued has a row for each alert or warning from start to end, with how long before it the flood guidance statement first showed Low risk or higher there.",
+        "Issued and forecast takes a named storm, with up to 14 days either side, or any two dates. It counts what was issued by day, by flood source, and by the highest risk the statement showed over each target area on the day of issue. The source is read from the target area's code. The risk is worked out by job 26, which compares each area with forecasts for its own source."
       ),
-      read = c("Words marked in a message are new since the message before it for the same target area."),
+      read = c("In Issued and forecast, \"No risk area\" means a forecast was held for the day and showed nothing there. \"Not known\" means none is held, it is not worked out yet, or the target area has been withdrawn.", "Words marked in a message are new since the message before it for the same target area."),
       limits = c(
         "The wording is held only from when the live record began. Before that there is a time and a level.",
-        "A change between two polls of the live feed is not seen, so two quick changes can appear as one."
+        "A change between two polls of the live feed is not seen, so two quick changes can appear as one.",
+        "The storms and their days of impact are read from the Met Office's list. A storm with no days of impact yet is not offered. Two storms close together can share some alerts and warnings.",
+        "The statement forecasts risk across regions and warnings are for particular rivers and coasts, so a warning with no risk area over it is a disagreement, not always a miss."
       )
     )
   ))
