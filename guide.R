@@ -772,6 +772,32 @@ guide_products <- function(s) {
     ),
 
     list(
+      id = "river-network", title = "River network", where = "Rivers and rain, River network (new look only)",
+      answers = "Where along a river are the levels high, which gauges are at or above their threshold, and what feeds each one?",
+      tables = c("gauge_catchments", "ea_rt_readings_all", "ea_rt_measure_register", "ea_fw_threshold_gauge_links", "catchment_rain_observed"),
+      steps = c(
+        "Notebook 46 traces which gauge each gauge leads to, and the land it drains, from the Environment Agency's flow lines.",
+        "The app draws the Eden and its tributaries as a diagram placed by hand. Before drawing, it checks every stored link against the diagram. If one differs it says which, and draws nothing.",
+        "Levels are read every 15 minutes from the real-time readings. The page ends at the newest quarter of an hour that half of the gauges have sent.",
+        "The threshold is the lowest flood warning threshold linked to the gauge by notebook 28, chosen in the same way as on River gauges."
+      ),
+      read = c(
+        "White is below the threshold, amber is within 0.3 m of it, red is at or above it. Grey has no threshold linked. A dashed ring has sent nothing in three hours, so its level is not known.",
+        "Choose a gauge to light the rivers that feed it and see how much of its land has a gauge.",
+        "The level charts have their own scales. Compare when each was highest, not how high the lines are.",
+        "Times are UTC."
+      ),
+      limits = c(
+        "It gives no travel time and no forecast. It does not say when high water will reach the next gauge.",
+        "Streams with no gauge are not drawn. The land they drain is given as one figure for each gauge.",
+        "It covers one river system. Each new one has to be placed by hand.",
+        "A few thresholds may be measured from a different zero than the level, which would put them at the wrong height.",
+        "No hydrologist has checked the links or the areas. Readings are not quality controlled. Experimental, not for use in an incident.",
+        "Gauges and flow lines: Environment Agency, Open Government Licence. The rain may include Met Office radar data, British Crown copyright, under the Creative Commons Attribution-ShareAlike 4.0 licence."
+      )
+    ),
+
+    list(
       id = "watchlist", title = "My watchlist", where = "My watchlist",
       answers = "What is happening to the target areas, constituencies and critical sites I follow?",
       tables = c("flood_warnings_current", "fgs_ea_area_intersections", "constituency_flood_situation", "ea_area_sites", "ea_warning_episodes"),

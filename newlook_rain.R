@@ -5,7 +5,7 @@
 # new_look_server() calls.
 #
 # The map and the two finders are drawn in the browser from three small feeds (JSON), so that searching, sorting and playing back the day never wait for the server. The page
-# for one gauge is drawn on the server. The radar under the map is in newlook_radar.R, and Forecast and observed in newlook_catch.R. A quarter of an hour with no reading is not known, and is never shown as dry.
+# for one gauge is drawn on the server. The radar under the map is in newlook_radar.R, Forecast and observed in newlook_catch.R, and River network in newlook_net.R. A quarter of an hour with no reading is not known, and is never shown as dry.
 # =============================================================================
 
 NL_STEPS <- 96L; NL_LEAD <- 3L        # a day of quarters, and the three before it, so that the first hour drawn is a whole hour
@@ -124,7 +124,7 @@ nl_rain_tab <- function() {
   view <- function(v, label) tags$button(type = "button", `data-nl-view` = v, `aria-pressed` = if (v == "now") "true" else "false", label)
   finder <- function(v, what) tags$aside(class = "nl-r-find", `data-find` = v, `aria-label` = paste("Find a", what), tags$h2(paste("Find a", what)), tags$div(class = "body"))
   shiny::tabPanel("Rivers and rain", tags$div(class = "nl nl-r",
-    tags$div(class = "nl-r-tabs", role = "group", `aria-label` = "Rivers and rain", view("now", "Raining now"), view("river", "River gauges"), view("rain", "Rain gauges"), view("fc", "Forecast and observed")),
+    tags$div(class = "nl-r-tabs", role = "group", `aria-label` = "Rivers and rain", view("now", "Raining now"), view("river", "River gauges"), view("rain", "Rain gauges"), view("fc", "Forecast and observed"), view("net", "River network")),
     tags$section(id = "nl_r_now",
       tags$div(class = "nl-r-hero", tags$canvas(id = "nl_r_cv", role = "img", `aria-label` = "Map of England with rain falling at each gauge that is recording it. The heaviest are listed beside it."),
         tags$div(class = "say", tags$h1(id = "nl_r_h1", "Reading the rain gauges"), tags$p(id = "nl_r_sub"), tags$div(class = "top5", id = "nl_r_topbox", hidden = NA, tags$h2(id = "nl_r_toph", "Heaviest at this moment"), tags$ol(id = "nl_r_top"))),
@@ -141,13 +141,14 @@ nl_rain_tab <- function() {
     tags$section(id = "nl_r_river", hidden = NA, tags$div(class = "split", finder("river", "river gauge"), tags$article(uiOutput("nl_gauge"), uiOutput("nl_river_long")))),
     tags$section(id = "nl_r_rain", hidden = NA, tags$div(class = "split", finder("rain", "rain gauge"), tags$article(uiOutput("nl_rain_gauge"), uiOutput("nl_rain_long"), uiOutput("nl_rain_day")))),
     nl_catch_section(),
-    tags$div(hidden = NA, textOutput("nl_rr_rain"), textOutput("nl_rr_river"), textOutput("nl_rr_month"), textOutput("nl_rr_radar"), textOutput("nl_rr_det"), textOutput("nl_fc_over"), textOutput("nl_fc_det"), textOutput("nl_fc_rec"), textOutput("nl_fc_cnt"), textOutput("nl_fc_map"))))
+    nl_net_section(),
+    tags$div(hidden = NA, textOutput("nl_rr_rain"), textOutput("nl_rr_river"), textOutput("nl_rr_month"), textOutput("nl_rr_radar"), textOutput("nl_rr_det"), textOutput("nl_fc_over"), textOutput("nl_fc_det"), textOutput("nl_fc_rec"), textOutput("nl_fc_cnt"), textOutput("nl_fc_map"), textOutput("nl_nn_feed"))))
 }
 
 nl_rain_css <- function() r"---(
 .nl-r [hidden] { display: none !important; } .nl-r button { font: inherit; cursor: pointer; border-radius: 0; }
 .nl-r-tabs { background: var(--nl-deep); padding: 14px var(--nl-side) 0; display: flex; gap: 4px; flex-wrap: wrap; } .nl-r-tabs button { border: 0; background: none; color: #FFFFFF; padding: 12px 18px; min-height: 48px; } .nl-r-tabs button:hover { background: #FFFFFF1F; }
-.nl-r-tabs button[aria-pressed="true"] { background: var(--nl-bg); color: var(--nl-ink); font-weight: 700; } .nl-r-tabs button:is([data-nl-view="now"], [data-nl-view="fc"])[aria-pressed="true"] { background: #04101F; color: #FFFFFF; }
+.nl-r-tabs button[aria-pressed="true"] { background: var(--nl-bg); color: var(--nl-ink); font-weight: 700; } .nl-r-tabs button:is([data-nl-view="now"], [data-nl-view="fc"], [data-nl-view="net"])[aria-pressed="true"] { background: #04101F; color: #FFFFFF; }
 .nl-r-hero { position: relative; height: clamp(620px, calc(100vh - 150px), 960px); background: radial-gradient(ellipse at 66% 45%, #0E2F55 0, #071C36 45%, #04101F 85%); color: #FFFFFF; overflow: hidden; }
 #nl_r_cv { position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }
 .nl-r-hero::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 640px; background: linear-gradient(90deg, #04101FF2 0, #04101FD9 68%, #04101F00); z-index: 1; pointer-events: none; }
@@ -337,7 +338,7 @@ __RADAR__
   }
   function open(k) { const o = cfg[k]; if (!o.cur && o.all.length) { o.cur = rows({...o, q: '', f: ''})[0].u; tell(k + '|' + o.cur); } const a = document.activeElement, i = o.all.length && a && a.getAttribute && box(k).contains(a) ? a.getAttribute('data-k') : null; if (box(k).firstChild && box(k)._n === o.all.length) fill(k, true); else if (!i) { finder(k); box(k)._n = o.all.length; } else fill(k, true); }
   function go(k) {
-    view1 = k; for (const s of ['now', 'river', 'rain', 'fc']) $('#nl_r_' + s).hidden = s !== k; document.querySelectorAll('[data-nl-view]').forEach(b => b.setAttribute('aria-pressed', b.getAttribute('data-nl-view') === k)); if (k !== 'now') { if (cfg[k]) open(k); if (playing) { stop(); setT(Math.round(Tf)); } }
+    view1 = k; for (const s of ['now', 'river', 'rain', 'fc', 'net']) $('#nl_r_' + s).hidden = s !== k; document.querySelectorAll('[data-nl-view]').forEach(b => b.setAttribute('aria-pressed', b.getAttribute('data-nl-view') === k)); if (k !== 'now') { if (cfg[k]) open(k); if (playing) { stop(); setT(Math.round(Tf)); } }
     if (window.Shiny && Shiny.setInputValue) Shiny.setInputValue('nl_rr_view', k); if (window.jQuery) jQuery('#nl_r_' + k).find('.shiny-bound-output').addBack().trigger('shown'); if (k === 'now') run(); document.dispatchEvent(new CustomEvent('nl:view', {detail: k}));
   }
   const chosen = (k, u) => { cfg[k].cur = u; tell(k + '|' + u); if (box(k).firstChild) fill(k, true); };
@@ -393,6 +394,8 @@ nl_rain_server <- function(input, output, session, nl) {
 
   nl_radar_server(input, output, session, nl, here, json)
   nl_catch_server(input, output, session, nl, here, json)
+  show <- function(id) { river(id); session$sendCustomMessage("nl_rr_open", list(view = "river", u = id)) }
+  nl_net_server(input, output, session, nl, here, json, show)
 
   # The feeds. Each waits until its page is open, and is sent again only when it has changed.
   output$nl_rr_rain <- renderText({
@@ -481,5 +484,5 @@ nl_rain_server <- function(input, output, session, nl) {
   output$nl_rain_long  <- renderUI({ g <- row_of(rain()); if (is.null(g)) NULL else long(g, "Against the long-term pattern") })
   output$nl_river_long <- renderUI({ n <- near(); if (is.null(n$near)) return(NULL); tagList(long(n$near, "Rain here against the long-term pattern"), tags$p(class = "nl-soft", style = "margin-top:14px", sprintf("This is %s, the nearest rain gauge. ", nl_cap(strip(n$near$station))), tags$button(type = "button", class = "lk", `data-ropen` = n$near$measure_uri, "Open it"))) })
 
-  list(open = function(id) { river(id); session$sendCustomMessage("nl_rr_open", list(view = "river", u = id)) })
+  list(open = show)
 }
