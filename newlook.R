@@ -1,6 +1,6 @@
 # =============================================================================
 # newlook.R -- the draft of the new look: Now, Local, Rivers and rain, and a page for each target area.
-# Rivers and rain is in newlook_rain.R its radar in newlook_radar.R, its forecast against observed rain in newlook_catch.R and its river network in newlook_net.R, Rapid guidance in newlook_rapid.R, and Explore in newlook_explore.R, newlook_messages.R and newlook_sites.R.
+# Rivers and rain is in newlook_rain.R its radar in newlook_radar.R, its forecast against observed rain in newlook_catch.R and its river network in newlook_net.R, Rapid guidance in newlook_rapid.R, Explore in newlook_explore.R, newlook_messages.R, newlook_issued.R and newlook_sites.R, and Reports in newlook_report.R.
 #
 # Off unless FGS_NEW_LOOK=1. When it is on the app opens on Now, and the pages people have today stay behind "Record", unchanged. Nothing here
 # writes, and nothing here has a query of its own: every figure comes from the fetch functions in data.R.
@@ -11,7 +11,7 @@
 # The rule for every page: something that could not be read says so. It never shows as a nought or as "nothing in force".
 # =============================================================================
 
-NL_TABS  <- c("Now", "Local", "Rivers and rain", "Rapid guidance", "Explore")
+NL_TABS  <- c("Now", "Local", "Rivers and rain", "Rapid guidance", "Explore", "Reports")
 NL_AREA  <- "Target area"      # one flood warning or alert area. Reached from a link or the search, so it has no place in the menu
 NL_KINDS <- c(`Local Resilience Forum` = "lrf", `Local authority` = "ctyua", Constituency = "const", `EA area` = "ea")
 NL_RISK_CLASS <- c("none", "vlow", "low", "med", "high")                              # rank 0 to 4
@@ -465,6 +465,7 @@ new_look_tabs <- function() list(
     uiOutput("nl_ta_message"), uiOutput("nl_ta_time"), uiOutput("nl_ta_gauges"), uiOutput("nl_ta_who"), uiOutput("nl_ta_spread"), uiOutput("nl_ta_sites"), uiOutput("nl_ta_months"))),
   nl_rapid_tab(),
   nl_explore_tab(),
+  nl_reports_tab(),
   nl_rain_tab())
 
 nl_icon <- function(d) HTML(sprintf("<svg width=\"22\" height=\"22\" viewBox=\"0 0 18 18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" aria-hidden=\"true\">%s</svg>", d))
@@ -490,7 +491,7 @@ new_look_js <- function() sub("__TABS__", jsonlite::toJSON(c(NL_TABS, NL_AREA)),
   var TABS = __TABS__;
   function shut() { document.querySelectorAll('[data-nl-tog]').forEach(function (b) { b.setAttribute('aria-expanded', 'false'); document.body.classList.remove('nl-open-' + b.getAttribute('data-nl-tog')); }); }
   function show(v) {
-    var on = TABS.indexOf(v) > -1; document.body.classList.toggle('nl-on', on); document.body.classList.toggle('nl-places', v === 'Local'); document.body.classList.toggle('nl-rivers-on', v === 'Rivers and rain'); document.body.classList.toggle('nl-rapid-on', v === 'Rapid guidance'); document.body.classList.toggle('nl-explore-on', v === 'Explore'); shut();
+    var on = TABS.indexOf(v) > -1; document.body.classList.toggle('nl-on', on); document.body.classList.toggle('nl-places', v === 'Local'); document.body.classList.toggle('nl-rivers-on', v === 'Rivers and rain'); document.body.classList.toggle('nl-rapid-on', v === 'Rapid guidance'); document.body.classList.toggle('nl-explore-on', v === 'Explore'); document.body.classList.toggle('nl-reports-on', v === 'Reports'); shut();
     document.querySelectorAll('.nl-head nav a').forEach(function (a) { if (a.getAttribute('data-view') === (v === 'Target area' ? 'Local' : v)) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     if (on) window.scrollTo(0, 0);
   }
@@ -656,7 +657,7 @@ body.nl-rivers-on .nl-day-pick { display: none; }
   .nl .nl-big { font-size: 60px; } .nl-two > * { flex-basis: 100% !important; } .nl-bar { font-size: 15px; } .nl-months { gap: 3px; font-size: 13px; }
   .nl-read span:last-child { text-align: left; }
 }
-)---", nl_rapid_css(), nl_explore_css(), nl_rain_css(), nl_radar_css(), nl_catch_css(), nl_net_css())
+)---", nl_rapid_css(), nl_explore_css(), nl_rain_css(), nl_radar_css(), nl_catch_css(), nl_net_css(), nl_reports_css())
 
 # ---- The server --------------------------------------------------------------------------------------------------------------------------
 
@@ -684,7 +685,7 @@ new_look_server <- function(input, output, session, app) {
     was <- isolate(input$nl_when) %||% "now"; updateSelectInput(session, "nl_when", choices = ch, selected = if (was %in% unlist(ch)) was else "now") })
   output$nl_then <- renderUI({
     d <- then_day(); if (is.null(d)) return(NULL); f <- app$inforce(); n <- if (is.null(f)) rep(NA_integer_, 3L) else vapply(1:3, function(l) length(unique(f$flood_area_id[f$severity_level == l])), integer(1))
-    tags$div(class = "nl-past", role = "status", tags$p(tags$strong(if (identical(input$main_tabs, "Rivers and rain")) "Rivers and rain are shown as they are now, not on the day you chose." else if (identical(input$main_tabs, NL_RAPID)) "This page shows guidance in force now, not on the day you chose." else sprintf("You are looking back at %s, not at today.", nl_day(d, "%A %d %B %Y"))),
+    tags$div(class = "nl-past", role = "status", tags$p(tags$strong(if (identical(input$main_tabs, "Rivers and rain")) "Rivers and rain are shown as they are now, not on the day you chose." else if (identical(input$main_tabs, NL_RAPID)) "This page shows guidance in force now, not on the day you chose." else if (identical(input$main_tabs, NL_REPORTS)) "This page counts whole seasons, not the day you chose." else sprintf("You are looking back at %s, not at today.", nl_day(d, "%A %d %B %Y"))),
       " ", if (anyNA(n)) "The warnings in force now could not be read." else sub("^Nothing is in force", "Nothing is in force now", sub(" in force\\.$", " in force now.", nl_inforce_sentence(n)))), tags$a(href = "#", `data-nl-go` = "when|now", "Back to the latest"))
   })
 
@@ -1084,6 +1085,8 @@ new_look_server <- function(input, output, session, app) {
 
   nl_explore_server(input, output, session, list(quiet = quiet, tbl = tbl, strip = strip, today = today, then_day = then_day, links = links, app = app, inforce = inforce, day_areas = day_areas, dates = dates,
     places_of = places_of, forum_of = forum_of, exposure = exposure, board = board, gauges = gauges, traces = traces))
+
+  nl_reports_server(input, output, session, list(tbl = tbl, strip = strip, today = today, app = app, exposure = exposure))
 
   rivers <- nl_rain_server(input, output, session, list(quiet = quiet, tbl = tbl, strip = strip, app = app, board = board, gauges = gauges, traces = traces, forum_of = forum_of))
 

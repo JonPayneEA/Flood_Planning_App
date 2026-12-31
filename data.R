@@ -2195,6 +2195,10 @@ fetch_issued_counts <- function() db_query(sprintf("
 fetch_issued_rows <- function(from, to) db_query(sprintf("
     SELECT * FROM (%s) WHERE day BETWEEN DATE '%s' AND DATE '%s' ORDER BY start_time DESC LIMIT %d
   ", issued_from(), sql_day(from), sql_day(to), NL_F_ROWS))
+# fetch_season_counts(): for the season report (newlook_report.R). How many alerts and warnings each target area had on each day of the whole record, by level.
+fetch_season_counts <- function() db_query(sprintf("
+    SELECT day, ea_area_code AS code, level, src, worked, current, ea_area_name, first_cover, COUNT(*) AS n FROM (%s) GROUP BY day, ea_area_code, level, src, worked, current, ea_area_name, first_cover
+  ", issued_from()))
 fetch_forecast_days <- function() db_query(sprintf("
     SELECT DISTINCT to_date(s.issued_at) AS day
     FROM %s l JOIN %s s ON s.statement_id = l.statement_id AND COALESCE(s.last_modified_at, '') = COALESCE(l.last_modified_at, '')
@@ -2445,6 +2449,7 @@ fetch_message_text <- with_cache(fetch_message_text, "message_text", ttl = max(C
 fetch_message_search <- with_cache(fetch_message_search, "message_search", ttl = min(CACHE_TTL_SECONDS, 300))
 fetch_issued_counts <- with_cache(fetch_issued_counts, "issued_counts", ttl = min(CACHE_TTL_SECONDS, 300))
 fetch_issued_rows <- with_cache(fetch_issued_rows, "issued_rows", ttl = min(CACHE_TTL_SECONDS, 300))
+fetch_season_counts <- with_cache(fetch_season_counts, "season_counts", ttl = max(CACHE_TTL_SECONDS, 0) * 3)
 fetch_forecast_days <- with_cache(fetch_forecast_days, "forecast_days", ttl = min(CACHE_TTL_SECONDS, 300))
 fetch_forecast_notice <- with_cache(fetch_forecast_notice, "forecast_notice", ttl = min(CACHE_TTL_SECONDS, 300))
 fetch_critical_sites <- with_cache(fetch_critical_sites, "critical_sites", ttl = max(CACHE_TTL_SECONDS, 0) * 6)

@@ -297,3 +297,7 @@ test_that("the river network reads take only gauge references and a number", {
   expect_match(q[2L], "IN ('765512', '760101')", fixed = TRUE); expect_match(q[2L], sprintf("timestamp_seconds(%.0f) AND r.date_time <= timestamp_seconds(1792800000)", (1992000 - 228) * 900), fixed = TRUE); expect_match(q[2L], "LEFT JOIN q", fixed = TRUE)
   for (bad in list("1' OR '1'='1", NA, "")) expect_error(d$fetch_network_levels(c("765512", bad), 1), "not a gauge reference"); expect_error(d$fetch_network_levels("765512", "1; DROP"), "must be a number"); expect_error(d$fetch_network_levels(character(), 1), "no gauges")
 })
+
+test_that("the season report reads the whole record once, counted in the warehouse", {
+  d <- load_data_layer(); d$fetch_season_counts(); q <- d$captured; expect_length(q, 1L); expect_match(q, "ea_area_code AS code, level, src", fixed = TRUE); expect_match(q, "GROUP BY day, ea_area_code, level", fixed = TRUE); expect_no_match(q, "geometry")
+})

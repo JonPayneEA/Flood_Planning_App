@@ -1082,6 +1082,25 @@ guide_products <- function(s) {
       )
     ),
     list(
+      id = "season-report", title = "Season report", where = "Reports (new look only)",
+      answers = "Was this a busy season for alerts and warnings, against earlier ones, and where?",
+      tables = c("ea_warning_episodes", "ea_warning_fgs_coverage", "ea_flood_warning_areas", "ea_flood_alert_areas", "ea_area_exposure", "ea_named_events", "fgs_statements", "fgs_intersections_log", "flood_warnings_log", "ea_warning_messages_history"),
+      steps = c(
+        "A season runs from September to August, as the named storms do. The first is the first held in full.",
+        "Each alert or warning counts once, on the day it was issued, at the highest level it reached.",
+        "\"Usual\" is the average of the earlier seasons held. A season still running is set against them to the same day and month."
+      ),
+      read = c(
+        "Below a usual number of 10, no percentage is given.",
+        "Print or save as PDF leaves out the menus and the buttons."
+      ),
+      limits = c(
+        "Where the older file of messages stops before the live record begins, the page names the days with none held. Those seasons are undercounted, and so is the usual number.",
+        "People are those living in the warned areas now, not then, and being in a warned area is not the same as being flooded.",
+        "Target areas are redrawn and added over the years, so more warnings can mean more areas as well as more flooding."
+      )
+    ),
+    list(
       id = "messages", title = "Warnings and messages", where = "Explore",
       answers = "Which alerts and warnings were issued, when did each change, and what did each message say?",
       tables = c("flood_warnings_log", "ea_warning_messages_history", "ea_warning_episodes", "ea_warning_fgs_coverage", "ea_named_events", "fgs_statements", "fgs_intersections_log"),

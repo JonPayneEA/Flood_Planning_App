@@ -1562,7 +1562,13 @@ demo_issued <- function() demo_memo("issued", demo_with_seed(6120, {
 }))
 fetch_issued_counts <- function() demo_issued()[, .(n = .N), by = .(day, level, src, rank_any, rank_before, worked, current)]
 fetch_issued_rows <- function(from, to) utils::head(demo_issued()[day >= as.Date(from) & day <= as.Date(to)][order(-as.numeric(start_time))], NL_F_ROWS)
-fetch_forecast_days <- function() { d <- Sys.Date() - 0:440; g <- fetch_named_events()$impact_start[4L]; data.table(day = d[!(d %in% (g - 0:4))]) }
+# Every season since 2013 for the season report: invented, busier in winter and in some years. The last months are the alerts and warnings of Issued and forecast.
+fetch_season_counts <- function() demo_memo("season_counts", {
+  r <- demo_issued(); old <- demo_with_seed(2013, { a <- demo_ea_areas()$table; d <- seq(as.Date("2013-03-01"), min(r$day) - 1L, by = 1); m <- as.integer(format(d, "%m")); y <- nl_q_year(d); k <- c(1.5, .7, 1.6, .6, .8, .7, 1.7, 1.1, .9, .7, 1.4, 1, 1, 1)[pmin(14L, pmax(1L, y - 2012L))]; day <- rep(d, rpois(length(d), c(5, 4, 2.4, 1.2, .6, .5, .5, .6, 1.2, 2.6, 4, 4.8)[m] * k * rexp(length(d)))); n <- length(day); i <- sample.int(nrow(a), n, replace = TRUE, prob = seq_len(nrow(a))); warn <- a$ea_area_type[i] == "flood_warning"
+    data.table(day = day, ea_area_code = a$ea_area_code[i], level = ifelse(!warn, 3L, ifelse(runif(n) < .04, 1L, 2L)), src = sample(c("F", "C", "T", "B", "G"), nrow(a), TRUE, c(.7, .1, .08, .04, .08))[i], worked = 1L, current = 1L, ea_area_name = a$ea_area_name[i], first_cover = as.Date(ifelse(runif(n) < .3, NA, as.integer(day) - sample(0:3, n, TRUE)), origin = "1970-01-01")) })
+  rbind(old, r[, names(old), with = FALSE])[, .(n = .N), by = .(day, code = ea_area_code, level, src, worked, current, ea_area_name, first_cover)]
+})
+fetch_forecast_days <- function() { d <- seq(as.Date("2013-01-01"), Sys.Date(), by = 1); g <- fetch_named_events()$impact_start[4L]; data.table(day = d[!(d %in% (g - 0:4))]) }
 
 fetch_data_sources <- function() {
   at <- function(days_ago) format(Sys.time() - days_ago * 86400, "%Y-%m-%d %H:%M:%S")

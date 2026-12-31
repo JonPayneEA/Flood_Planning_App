@@ -3,7 +3,7 @@
 source(file.path(app_root, "theme.R"), local = FALSE)
 nn_consts <- load_app_constants()
 for (n in setdiff(ls(nn_consts, all.names = TRUE), ls(globalenv(), all.names = TRUE))) assign(n, get(n, nn_consts), envir = globalenv())
-NN_FILES <- c("newlook.R", "newlook_rapid.R", "newlook_messages.R", "newlook_issued.R", "newlook_sites.R", "newlook_explore.R", "newlook_rain.R", "newlook_radar.R", "newlook_catch.R", "newlook_net.R")
+NN_FILES <- c("newlook.R", "newlook_rapid.R", "newlook_messages.R", "newlook_issued.R", "newlook_sites.R", "newlook_explore.R", "newlook_report.R", "newlook_rain.R", "newlook_radar.R", "newlook_catch.R", "newlook_net.R")
 for (f in NN_FILES) source(file.path(app_root, f), local = FALSE)
 nn_env <- local({
   env <- new.env(parent = globalenv()); for (n in ls(nn_consts, all.names = TRUE)) assign(n, get(n, nn_consts), envir = env)

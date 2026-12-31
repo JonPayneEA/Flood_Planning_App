@@ -7,7 +7,7 @@ source(file.path(app_root, "newlook.R"), local = FALSE)
 source(file.path(app_root, "newlook_rapid.R"), local = FALSE)
 source(file.path(app_root, "newlook_messages.R"), local = FALSE); source(file.path(app_root, "newlook_issued.R"), local = FALSE)
 source(file.path(app_root, "newlook_sites.R"), local = FALSE)
-source(file.path(app_root, "newlook_explore.R"), local = FALSE)
+source(file.path(app_root, "newlook_explore.R"), local = FALSE); source(file.path(app_root, "newlook_report.R"), local = FALSE)
 source(file.path(app_root, "newlook_rain.R"), local = FALSE); source(file.path(app_root, "newlook_radar.R"), local = FALSE); source(file.path(app_root, "newlook_catch.R"), local = FALSE); source(file.path(app_root, "newlook_net.R"), local = FALSE)
 
 nl_now <- as.POSIXct("2026-10-15 12:00:00", tz = "UTC")
@@ -107,7 +107,7 @@ nl_env <- local({
   for (n in ls(consts_nl, all.names = TRUE)) assign(n, get(n, consts_nl), envir = env)
   env$DEMO_MODE <- TRUE; env$NEW_LOOK <- TRUE; env$AUTO_REFRESH_SECONDS <- 0; env$CACHE_TTL_SECONDS <- 0
   old <- setwd(app_root); on.exit(setwd(old))
-  for (f in c("theme.R", "guide.R", "newlook.R", "newlook_rapid.R", "newlook_messages.R", "newlook_issued.R", "newlook_sites.R", "newlook_explore.R", "newlook_rain.R", "app_server.R")) source(f, local = env)
+  for (f in c("theme.R", "guide.R", "newlook.R", "newlook_rapid.R", "newlook_messages.R", "newlook_issued.R", "newlook_sites.R", "newlook_explore.R", "newlook_report.R", "newlook_rain.R", "app_server.R")) source(f, local = env)
   env$db_query <- function(sql) stop("blocked")
   env
 })
