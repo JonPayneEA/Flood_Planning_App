@@ -4,13 +4,13 @@
 # Every message for every target area, from the live log (job 11) and, before the log began, the history file (job 25), which holds a time and a level but no
 # wording. Each time issued comes from the warning episodes. nl_explore_server() calls nl_messages_server() and draws what it returns.
 #
-# Issued and forecast, the third view, is in newlook_issued.R.
+# Issued and forecast is on Reports (newlook_issued.R). Its button here opens it there.
 #
 # The rule of newlook.R holds here too: what could not be read is said to be so, and never shown as nothing.
 # =============================================================================
 
 NL_MESSAGES <- "Warnings and messages"
-NL_M_SETS   <- c("Every message", "Each time issued", "Issued and forecast")      # the last is newlook_issued.R
+NL_M_SETS   <- c("Every message", "Each time issued")
 NL_M_LEVEL  <- c("Severe", "Warning", "Alert", "Ended")
 NL_M_TEXT   <- 2000L      # a download of more messages than this leaves the wording out
 
@@ -60,8 +60,8 @@ nl_m_steps <- function(x, from, to, now = NA_integer_) {
   s <- data.frame(from = c(as.numeric(from), t), to = c(t, as.numeric(to)), level = c(first, x$level)); s[!is.na(s$level) & s$level < 4L & s$to > s$from, , drop = FALSE]
 }
 
-# The three views, as buttons.
-nl_m_sets <- function(now) tags$div(class = "nl-sets", role = "group", `aria-label` = "Rows", lapply(NL_M_SETS, function(k) tags$button(type = "button", `data-nl-x` = paste0("set|", k), `aria-pressed` = if (k == now) "true" else "false", k)))
+# The views, as buttons, and the way to Issued and forecast on Reports.
+nl_m_sets <- function(now) tags$div(class = "nl-sets", role = "group", `aria-label` = "Rows", lapply(NL_M_SETS, function(k) tags$button(type = "button", `data-nl-x` = paste0("set|", k), `aria-pressed` = if (k == now) "true" else "false", k)), tags$button(type = "button", `data-nl-rep` = "issued", NL_F_SET))
 
 # ---- What it looks like ------------------------------------------------------------------------------------------------------------------
 

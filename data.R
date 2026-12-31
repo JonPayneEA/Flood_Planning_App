@@ -34,6 +34,7 @@ DB_CONN_MAX_AGE <- 1800        # seconds before the shared connection is rebuilt
 .fgs_db$con    <- NULL
 .fgs_db$made   <- NULL
 .fgs_db$outage <- outage_new()
+.fgs_db$asked   <- NULL; .fgs_db$refused <- FALSE      # see db_refused()
 
 # The warehouse_id tells brickster which warehouse runs the statement. Host and
 # token come from DATABRICKS_HOST and DATABRICKS_TOKEN, which keeps credentials
@@ -62,6 +63,22 @@ db_connection <- function() {
     .fgs_db$made <- Sys.time()
   }
   .fgs_db$con
+}
+
+# Did Databricks answer, but turn the token down? brickster reports that in the same words as a network failure, so a failed connection asks once more, plainly. TRUE only for a
+# clear refusal; anything else, a time-out included, is FALSE. The answer is kept for a minute, so that many failing reads ask once.
+DB_REFUSED <- "Databricks refused the app's access token. It has probably expired or been deleted. Whoever runs the app needs to set a new DATABRICKS_TOKEN and start it again."
+db_ask <- function() {
+  r <- httr2::request(paste0("https://", sub("^https?://", "", sub("/+$", "", brickster::db_host())), "/api/2.0/sql/warehouses/", Sys.getenv("DATABRICKS_WAREHOUSE_ID")))
+  r <- httr2::req_perform(httr2::req_error(httr2::req_timeout(httr2::req_auth_bearer_token(r, brickster::db_token()), 5), is_error = function(resp) FALSE))
+  list(status = httr2::resp_status(r), body = tryCatch(httr2::resp_body_string(r), error = function(e) ""))
+}
+db_refused <- function(now = Sys.time()) {
+  if (!is.null(.fgs_db$asked) && as.numeric(difftime(now, .fgs_db$asked, units = "secs")) < 60) return(.fgs_db$refused)
+  a <- tryCatch(db_ask(), error = function(e) NULL); .fgs_db$asked <- now
+  .fgs_db$refused <- !is.null(a) && (a$status == 401L || (a$status == 403L && grepl("token|credential", a$body, ignore.case = TRUE)))
+  if (.fgs_db$refused) db_log(DB_REFUSED)
+  .fgs_db$refused
 }
 
 # One line to the console, stamped.
@@ -107,13 +124,15 @@ db_query <- function(sql) {
       })
     },
     retries = DB_RETRIES,
+    retry_if = function(msg) is_connection_error(msg) && !db_refused(),      # a refused token is refused again
     sleep = function(s) db_sleep(s),
     on_failure = function(attempt, total, msg, will_retry, pause) {
+      if (is_connection_error(msg)) db_refused()
       if (is_connection_error(msg)) note(outage_failure(.fgs_db$outage, Sys.time(), msg))
       else                          note(outage_success(.fgs_db$outage, Sys.time()))   # the warehouse answered: it is reachable
     }
   )
-  note(outage_success(.fgs_db$outage, Sys.time()))
+  note(outage_success(.fgs_db$outage, Sys.time())); .fgs_db$refused <- FALSE; .fgs_db$asked <- NULL
   setDT(result); one_utc(result)
   answered <- TRUE
   result[]

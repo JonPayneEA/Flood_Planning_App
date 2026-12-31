@@ -88,6 +88,10 @@ if (file.exists(".env")) {
          "Run install.packages(\"dotenv\"), or remove .env and set the variables another way.")
   }
   dotenv::load_dot_env()
+  # Posit Workbench can hold a Databricks sign-in of its own, and brickster then ignores DATABRICKS_TOKEN. A token in .env is there to be used, so for this R session
+  # it comes first. Only where there is a .env file: on Connect nothing is changed.
+  if (nzchar(Sys.getenv("DATABRICKS_TOKEN")) && nzchar(Sys.getenv("DATABRICKS_CONFIG_FILE"))) message("Using the Databricks token in .env, not the sign-in that Workbench holds.")
+  if (nzchar(Sys.getenv("DATABRICKS_TOKEN"))) Sys.unsetenv(c("DATABRICKS_CONFIG_FILE", "DATABRICKS_CONFIG_PROFILE"))
 }
 
 

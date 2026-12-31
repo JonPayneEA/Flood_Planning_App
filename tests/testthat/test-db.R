@@ -153,3 +153,20 @@ test_that("a warehouse time labelled Etc/UTC compares with a UTC time without a 
   x <- data.table::data.table(a = t, b = l, c = "x"); expect_warning(x$a < as.POSIXct("2026-12-24", tz = "UTC"), "tzone"); d$one_utc(x)
   expect_no_warning(expect_true(x$a < as.POSIXct("2026-12-24", tz = "UTC"))); expect_equal(as.numeric(x$a), as.numeric(t)); expect_equal(attr(x$b, "tzone"), "Europe/London")
 })
+
+test_that("a refused token is told apart from a warehouse that cannot be reached, and is not tried again", {
+  d <- load_data_layer(stub_query = FALSE); lines <- character(); d$db_log <- function(t) lines <<- c(lines, t); d$db_sleep <- function(s) NULL; tries <- 0L; asked <- 0L; d$DB_RETRIES <- 2L; d$DEMO_MODE <- FALSE
+  d$db_connector <- function() { tries <<- tries + 1L; stop("Failed to connect to warehouse x: Failed to parse error body with method defined in `req_error()`.") }
+  d$db_ask <- function() { asked <<- asked + 1L; list(status = 403L, body = "{\"message\":\"Invalid access token.\"}") }
+  expect_error(d$db_query("SELECT 1")); expect_equal(tries, 1L); expect_true(d$.fgs_db$refused); expect_error(d$db_query("SELECT 1")); expect_equal(asked, 1L); expect_equal(sum(lines == d$DB_REFUSED), 1L); expect_false(any(grepl("Invalid", lines)))
+  d$db_connector <- function() list(); d$db_run <- function(con, sql) data.frame(a = 1); d$db_query("SELECT 1"); expect_false(d$.fgs_db$refused)
+  for (a in list(list(status = 403L, body = "Source IP address is blocked"), list(status = 502L, body = "token"), list(status = 200L, body = ""), NULL)) { d$.fgs_db$asked <- NULL; d$db_ask <- function() if (is.null(a)) stop("Timeout was reached") else a; expect_false(d$db_refused()) }
+  d$.fgs_db$asked <- NULL; d$db_ask <- function() list(status = 401L, body = ""); expect_true(d$db_refused()); tries <- 0L; d$.fgs_db$asked <- NULL; d$.fgs_db$con <- NULL; d$db_ask <- function() stop("no"); d$db_connector <- function() { tries <<- tries + 1L; stop("Connection refused") }; expect_error(d$db_query("SELECT 1")); expect_equal(tries, 3L)
+})
+
+test_that("a token in .env comes before a sign-in held by Workbench, and nothing changes without a .env", {
+  g <- readLines(file.path(app_root, "global.R"), warn = FALSE); i <- grep('^if \\(file.exists\\("\\.env"\\)\\)', g); j <- i + which(g[i:length(g)] == "}")[1L] - 1L; code <- parse(text = sub("dotenv::load_dot_env\\(\\)", "NULL", sub('requireNamespace\\("dotenv", quietly = TRUE\\)', "TRUE", g[i:j])))
+  v <- c("DATABRICKS_TOKEN", "DATABRICKS_CONFIG_FILE", "DATABRICKS_CONFIG_PROFILE"); keep <- Sys.getenv(v, unset = NA, names = TRUE); dir <- tempfile(); dir.create(dir); wd <- setwd(dir); on.exit({ setwd(wd); for (n in v) if (is.na(keep[[n]])) Sys.unsetenv(n) else do.call(Sys.setenv, stats::setNames(list(keep[[n]]), n)) })
+  put <- function(token) Sys.setenv(DATABRICKS_TOKEN = token, DATABRICKS_CONFIG_FILE = "/x/posit-workbench/cfg", DATABRICKS_CONFIG_PROFILE = "workbench")
+  put("t"); eval(code); expect_equal(Sys.getenv("DATABRICKS_CONFIG_PROFILE"), "workbench"); file.create(".env"); expect_message(eval(code), "Using the Databricks token in .env"); expect_equal(unname(Sys.getenv(v[2:3])), c("", "")); put(""); eval(code); expect_equal(Sys.getenv("DATABRICKS_CONFIG_PROFILE"), "workbench")
+})

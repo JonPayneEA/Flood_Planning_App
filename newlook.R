@@ -501,8 +501,8 @@ new_look_js <- function() sub("__TABS__", jsonlite::toJSON(c(NL_TABS, NL_AREA)),
     jQuery(document).on('shiny:connected', function () { Shiny.addCustomMessageHandler('nl_ticks', function (ids) { document.querySelectorAll('.nl-x-main .tk input').forEach(function (b) { b.checked = [].concat(ids).indexOf(b.getAttribute('data-nl-x').slice(5)) > -1; }); }); Shiny.addCustomMessageHandler('nl_show', function (id) { setTimeout(function () { var e = document.getElementById(id); if (e) e.scrollIntoView({block: 'center'}); }, 500); }); });
     // A button in the Explore table is drawn again after it is pressed: the keyboard goes back to it.
     var held = null;
-    document.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('#nl_x_top button, #nl_x_tools button, #nl_x_above button, #nl_x_table button'); held = b ? b.getAttribute('data-nl-x') : null; });
-    jQuery(document).on('shiny:value', '#nl_x_table, #nl_x_top, #nl_x_tools, #nl_s_grid', function (e) { if (!held) return; var box = e.target; setTimeout(function () { if (document.activeElement && document.activeElement !== document.body) return; if (held[0] === '@') { var s = box.querySelector('[data-nl-xs="' + held.slice(1) + '"]'); if (s) s.focus({preventScroll: true}); return; } box.querySelectorAll('[data-nl-x]').forEach(function (b) { if (b.getAttribute('data-nl-x') === held) b.focus({preventScroll: true}); }); }, 0); });
+    document.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('#nl_x_top button, #nl_x_tools button, #nl_x_above button, #nl_x_table button, #nl_i_tools button, #nl_i_body button'); held = b ? b.getAttribute('data-nl-x') : null; });
+    jQuery(document).on('shiny:value', '#nl_x_table, #nl_x_top, #nl_x_tools, #nl_s_grid, #nl_i_tools, #nl_i_body', function (e) { if (!held) return; var box = e.target; setTimeout(function () { if (document.activeElement && document.activeElement !== document.body) return; if (held[0] === '@') { var s = box.querySelector('[data-nl-xs="' + held.slice(1) + '"]'); if (s) s.focus({preventScroll: true}); return; } box.querySelectorAll('[data-nl-x]').forEach(function (b) { if (b.getAttribute('data-nl-x') === held) b.focus({preventScroll: true}); }); }, 0); });
     document.addEventListener('change', function (e) { var k = e.target.getAttribute && e.target.getAttribute('data-nl-xs'); if (k) held = '@' + k; if (k) Shiny.setInputValue('nl_x', k + '|' + e.target.value, {priority: 'event'}); });
     jQuery(document).on('shown.bs.tab', '#main_tabs a', function (e) { show(jQuery(e.target).attr('data-value')); });
   });
@@ -527,6 +527,11 @@ new_look_js <- function() sub("__TABS__", jsonlite::toJSON(c(NL_TABS, NL_AREA)),
     }
     var p = e.target.closest && e.target.closest('[data-nl-rapid]');
     if (p) { e.preventDefault(); if (p.closest('#nl_rg_past')) window.scrollTo(0, 0); Shiny.setInputValue('nl_rapid', p.getAttribute('data-nl-rapid'), {priority: 'event'}); return; }
+    var r = e.target.closest && e.target.closest('[data-nl-rep]');
+    if (r) {      // one of the pages of Reports, from there or from Explore
+      var k = r.getAttribute('data-nl-rep'); ['season', 'issued'].forEach(function (v) { document.getElementById('nl_rep_' + v).hidden = v !== k; }); document.querySelectorAll('.nl-q-tabs button').forEach(function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-nl-rep') === k ? 'true' : 'false'); });
+      Shiny.setInputValue('nl_rep', k); if (active() !== 'Reports') jQuery('#main_tabs a[data-value="Reports"]').tab('show'); jQuery('#nl_rep_' + k).find('.shiny-bound-output').trigger('shown'); return;
+    }
     var x = e.target.closest && e.target.closest('[data-nl-x]');
     if (x) { Shiny.setInputValue('nl_x', x.getAttribute('data-nl-x'), {priority: 'event'}); return; }
     var g = e.target.closest && e.target.closest('[data-nl-go]');
@@ -657,7 +662,7 @@ body.nl-rivers-on .nl-day-pick { display: none; }
   .nl .nl-big { font-size: 60px; } .nl-two > * { flex-basis: 100% !important; } .nl-bar { font-size: 15px; } .nl-months { gap: 3px; font-size: 13px; }
   .nl-read span:last-child { text-align: left; }
 }
-)---", nl_rapid_css(), nl_explore_css(), nl_rain_css(), nl_radar_css(), nl_catch_css(), nl_net_css(), nl_reports_css())
+)---", nl_rapid_css(), nl_explore_css(), nl_rain_css(), nl_radar_css(), nl_catch_css(), nl_net_css(), nl_reports_css(), nl_issued_css())
 
 # ---- The server --------------------------------------------------------------------------------------------------------------------------
 

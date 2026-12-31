@@ -93,8 +93,9 @@ server <- function(input, output, session) {
         g <- isolate(data_gaps())
         if (!(gap$table %in% names(g))) { g[[gap$table]] <- gap$job; data_gaps(g) }
       } else if (is_connection_error(msg)) {
-        showNotification("Could not reach the Databricks warehouse. Anything already on screen may be out of date.",
-                         type = "warning", id = "warehouse_unreachable", duration = 12)
+        refused <- isTRUE(.fgs_db$refused)
+        showNotification(if (refused) DB_REFUSED else "Could not reach the Databricks warehouse. Anything already on screen may be out of date.",
+                         type = if (refused) "error" else "warning", id = "warehouse_unreachable", duration = if (refused) NULL else 12)
       }
       if (!is.null(.on_error)) .on_error(e)
       NULL

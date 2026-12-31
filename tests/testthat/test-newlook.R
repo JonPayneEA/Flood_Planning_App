@@ -413,7 +413,7 @@ test_that("messages list, filter, search their wording and open one target area,
 })
 
 test_that("messages that cannot be read are never none", {
-  e <- nl_env; n <- c("fetch_message_log", "fetch_message_text", "fetch_message_search", "fetch_forecast_notice", "fetch_message_file", "fetch_issued_between", "fetch_issued_counts", "fetch_issued_rows"); keep <- mget(n, envir = e); on.exit(for (k in n) assign(k, keep[[k]], envir = e)); down <- function(...) stop("down")
+  e <- nl_env; n <- c("fetch_message_log", "fetch_message_text", "fetch_message_search", "fetch_forecast_notice", "fetch_message_file", "fetch_issued_between"); keep <- mget(n, envir = e); on.exit(for (k in n) assign(k, keep[[k]], envir = e)); down <- function(...) stop("down")
   for (k in n[2:4]) assign(k, down, envir = e)
   shiny::testServer(e$server, { nl_start(session, NL_EXPLORE); session$setInputs(nl_x = paste0("subj|", NL_MESSAGES)); expect_match(nl_txt(output$nl_x_table), "The wording could not be read"); session$setInputs(nl_x_find = "peak"); session$elapse(400); expect_match(nl_txt(output$nl_x_table), "search of names only|Nothing matches"); session$setInputs(nl_x_find = ""); session$elapse(400); session$setInputs(nl_x = "set|Each time issued", nl_x_period = "365"); expect_match(nl_txt(output$nl_x_table), "Not worked out"); expect_no_match(nl_txt(output$nl_x_table), "Not forecast there"); expect_match(output$nl_x_find_say, "is not worked out") })
   assign(n[1L], down, envir = e); shiny::testServer(e$server, { nl_start(session, NL_EXPLORE); session$setInputs(nl_x = paste0("subj|", NL_MESSAGES)); expect_match(output$nl_x_find_say, "could not be read. Some may have been sent"); session$setInputs(nl_x_period = "365"); expect_match(output$nl_x_find_say, "recent messages are missing") })
@@ -447,17 +447,16 @@ test_that("critical sites with a feed down say so", {
 })
 
 test_that("quiet days draw: no forecast on some days or on any, nothing in force, no sites and no messages", {
-  e <- nl_env; n <- c("fetch_ea_areas_for_statement", "fetch_risk_polygons", "fetch_warnings_in_force", "fetch_critical_sites", "fetch_sites_no_warning", "fetch_message_log", "fetch_message_file", "fetch_issued_between", "fetch_forecast_notice", "fetch_issued_counts", "fetch_issued_rows", "fetch_forecast_days", "fetch_named_events"); keep <- mget(n, envir = e); on.exit(for (k in n) assign(k, keep[[k]], envir = e)); none <- function(k) { f <- keep[[k]]; assign(k, function(...) f(...)[0], envir = e) }
+  e <- nl_env; n <- c("fetch_ea_areas_for_statement", "fetch_risk_polygons", "fetch_warnings_in_force", "fetch_critical_sites", "fetch_sites_no_warning", "fetch_message_log", "fetch_message_file", "fetch_issued_between", "fetch_forecast_notice"); keep <- mget(n, envir = e); on.exit(for (k in n) assign(k, keep[[k]], envir = e)); none <- function(k) { f <- keep[[k]]; assign(k, function(...) f(...)[0], envir = e) }
   look <- function(say, all = TRUE) shiny::testServer(e$server, {
     nl_start(session, NL_EXPLORE); session$setInputs(nl_x = paste0("subj|", NL_SITES)); expect_match(output$nl_x_find_say, say)
     if (all) for (w in NL_S_SHOW) { session$setInputs(nl_x_show = w); for (k in NL_S_SETS) { session$setInputs(nl_x = paste0("set|", k)); expect_no_match(paste(output$nl_x_find_say, nl_txt(output$nl_x_table), nl_txt(output$nl_s_grid)), "could not be read|Not read", info = paste(w, k)); expect_match(output$nl_s_map, "leaflet|setView|fitBounds"); expect_true(is.data.frame(suppressWarnings(fread(output$nl_x_csv)))) } }
-    session$setInputs(nl_x = paste0("subj|", NL_MESSAGES)); for (k in NL_M_SETS) for (p in c("14", "365")) { session$setInputs(nl_x = paste0("set|", k), nl_x_period = p); expect_no_match(output$nl_x_find_say, "could not be read"); expect_match(paste(nl_txt(output$nl_x_tools), nl_txt(output$nl_x_table)), "Each time issued") }      # the view just drawn is Issued and forecast
-    expect_match(nl_txt(output$nl_x_table), "alerts and warnings issued"); expect_true(is.data.frame(suppressWarnings(fread(output$nl_x_csv))))
+    session$setInputs(nl_x = paste0("subj|", NL_MESSAGES)); for (k in NL_M_SETS) for (p in c("14", "365")) { session$setInputs(nl_x = paste0("set|", k), nl_x_period = p); expect_no_match(output$nl_x_find_say, "could not be read"); expect_match(nl_txt(output$nl_x_table), "Each time issued") }
   })
   e$fetch_ea_areas_for_statement <- function(id, day, ...) { x <- keep[[1L]](id, day, ...); if (day %in% c(1L, 4L)) x[0] else x }; look("critical sites are in a target area")                       # two of the five days are quiet
   none("fetch_ea_areas_for_statement"); e$fetch_risk_polygons <- function(id, day, ...) keep[[2L]](id, day, ...)[0, ]; look("critical sites are in a target area", FALSE)                             # no risk on any day
   none("fetch_warnings_in_force"); look("^No critical site is in a target area", FALSE)                                                                                                               # and nothing in force
-  for (k in n[4:13]) none(k); look("^No critical site is in a target area")                                                                                                                            # and nothing held at all
+  for (k in n[4:9]) none(k); look("^No critical site is in a target area")                                                                                                                            # and nothing held at all
 })
 
 test_that("the map on Now marks what is in force: one symbol where several are close, the most serious on top, and what cannot be placed is said", {

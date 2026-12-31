@@ -1101,21 +1101,31 @@ guide_products <- function(s) {
       )
     ),
     list(
+      id = "issued-forecast", title = "Issued and forecast", where = "Reports (new look only)",
+      answers = "What was issued in a named storm or between two dates, where did the water come from, and what did the forecast show there that day?",
+      tables = c("ea_warning_episodes", "ea_warning_fgs_coverage", "ea_flood_warning_areas", "ea_flood_alert_areas", "ea_named_events", "fgs_statements", "fgs_intersections_log"),
+      steps = c(
+        "It takes a named storm, with up to 14 days either side, or any two dates. It counts what was issued by day, by flood source, and by the highest risk the statement showed over each target area on the day of issue. The source is read from the target area's code. The risk is worked out by job 26, which compares each area with forecasts for its own source."
+      ),
+      read = c("\"Very Low, no polygon\" means a forecast was held for the day and drew nothing over the area. In the Flood Guidance Statement that is Very Low risk, the same as under a Very Low polygon. \"Not known\" means none is held, it is not worked out yet, or the target area has been withdrawn."),
+      limits = c(
+        "The storms and their days of impact are read from the Met Office's list. A storm with no days of impact yet is not offered. Two storms close together can share some alerts and warnings.",
+        "The statement forecasts risk across regions and warnings are for particular rivers and coasts, so a warning where the risk was Very Low is a disagreement, not always a miss."
+      )
+    ),
+    list(
       id = "messages", title = "Warnings and messages", where = "Explore",
       answers = "Which alerts and warnings were issued, when did each change, and what did each message say?",
-      tables = c("flood_warnings_log", "ea_warning_messages_history", "ea_warning_episodes", "ea_warning_fgs_coverage", "ea_named_events", "fgs_statements", "fgs_intersections_log"),
+      tables = c("flood_warnings_log", "ea_warning_messages_history", "ea_warning_episodes", "ea_warning_fgs_coverage"),
       steps = c(
         "This page is in the draft of the new look only. Every message lists each time an alert or warning was issued, changed level, changed its wording or ended, by day. Open one to read it.",
         "Search by target area or by wording, and select a column of the chart to see only that day or month. All its messages follows one target area through the period.",
-        "Each time issued has a row for each alert or warning from start to end, with how long before it the flood guidance statement first showed Low risk or higher there.",
-        "Issued and forecast takes a named storm, with up to 14 days either side, or any two dates. It counts what was issued by day, by flood source, and by the highest risk the statement showed over each target area on the day of issue. The source is read from the target area's code. The risk is worked out by job 26, which compares each area with forecasts for its own source."
+        "Each time issued has a row for each alert or warning from start to end, with how long before it the flood guidance statement first showed Low risk or higher there."
       ),
-      read = c("In Issued and forecast, \"No risk area\" means a forecast was held for the day and showed nothing there. \"Not known\" means none is held, it is not worked out yet, or the target area has been withdrawn.", "Words marked in a message are new since the message before it for the same target area."),
+      read = c("Words marked in a message are new since the message before it for the same target area."),
       limits = c(
         "The wording is held only from when the live record began. Before that there is a time and a level.",
-        "A change between two polls of the live feed is not seen, so two quick changes can appear as one.",
-        "The storms and their days of impact are read from the Met Office's list. A storm with no days of impact yet is not offered. Two storms close together can share some alerts and warnings.",
-        "The statement forecasts risk across regions and warnings are for particular rivers and coasts, so a warning with no risk area over it is a disagreement, not always a miss."
+        "A change between two polls of the live feed is not seen, so two quick changes can appear as one."
       )
     )
   ))
