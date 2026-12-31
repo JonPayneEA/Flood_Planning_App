@@ -793,7 +793,7 @@ fetch_radar_areas <- function(t) db_query(sprintf("SELECT cluster_id, kind, code
 
 # Forecast and observed (notebook jobs 46, 47 and 48, newlook_catch.R). Times are whole seconds since 1970, UTC, and an hour is named by its end. Catchments go by the
 # reference of the gauge they drain to.
-# fetch_catchments(): the outlines. fetch_catchment_rain(): what fell on each in every hour of the 75 up to the newest stored: the 48 the page looks back, and the 24 before
+# fetch_catchments(): the outlines of the catchments that jobs 47 and 48 work out rain for: those with rain grid cells. The table itself holds all of England. fetch_catchment_rain(): what fell on each in every hour of the 75 up to the newest stored: the 48 the page looks back, and the 24 before
 #   them for the totals. fetch_catchment_gauge_rain(): the rain gauges in a box, given in longitude and latitude and in kilometres of National Grid because some gauges have only one of the two, over the same 75 hours, as "hours before the end:mm". An hour counts only with its four readings.
 # fetch_forecast_runs(): the forecast runs of a period. fetch_run_hours(): the first 40 hours of the runs given, "hours ahead:mm" in one string for each run and catchment.
 # fetch_catchment_runs(): everything the runs said about one catchment in a period, as "hours ahead:length of the step:mm".
@@ -804,8 +804,8 @@ fetch_radar_areas <- function(t) db_query(sprintf("SELECT cluster_id, kind, code
 catch_code <- function(k) { k <- as.character(k)[1L]; if (is.na(k) || !grepl("^[A-Za-z0-9_.-]{1,30}$", k)) stop("not a gauge reference"); k }
 fetch_catchments <- function() db_query(sprintf("
     SELECT station_reference AS code, station_name AS name, river_name AS river, km2, published_km2, quality, reason, downstream_reference AS downstream, geometry
-    FROM %s WHERE geometry IS NOT NULL
-  ", TBL_CATCHMENTS))
+    FROM %s WHERE geometry IS NOT NULL AND station_reference IN (SELECT station_reference FROM %s)
+  ", TBL_CATCHMENTS, TBL_CATCHMENT_CELLS))
 # River network (newlook_net.R). fetch_network_gauges(): every gauge job 46 stored, with the next one downstream, also those with no outline: the links run through them.
 # fetch_network_levels(): the level at each of these gauges in every quarter of an hour, joined as "step:level" with step 0 NET_STEPS_BACK quarters before `last_step`. One row for each
 #   level measure, also with no reading. A quarter with no reading is absent. 48 hours, 6 before them for the trend, and 3 for gauges that report late.

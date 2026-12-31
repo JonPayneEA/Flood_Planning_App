@@ -292,6 +292,10 @@ test_that("issued and forecast reads whole days, counts in the warehouse and tak
   expect_error(d$fetch_issued_rows("x' OR 1=1", "2026-11-05"))
 })
 
+test_that("the catchments read are the ones with rain grid cells: the table holds all of England", {
+  d <- load_data_layer(); d$fetch_catchments(); expect_match(d$captured, "station_reference IN (SELECT station_reference FROM", fixed = TRUE); expect_match(d$captured, "gauge_catchment_cells)", fixed = TRUE)
+})
+
 test_that("the river network reads take only gauge references and a number", {
   d <- load_data_layer(); d$fetch_river_diagrams(); expect_length(d$captured, 1L); expect_match(d$captured, "river_diagrams ORDER BY diagram_id, branch, stop_x", fixed = TRUE)
   d <- load_data_layer(); d$fetch_network_gauges(); d$fetch_network_levels(c("765512", "760101"), 1992000); q <- d$captured; expect_length(q, 2L); expect_false(grepl("geometry", q[1L])); expect_match(q[1L], "downstream_reference AS downstream", fixed = TRUE)
