@@ -813,6 +813,11 @@ NET_STEPS_BACK <- 228L
 fetch_network_gauges <- function() db_query(sprintf("
     SELECT station_reference AS code, station_name AS name, river_name AS river, km2, quality, reason, downstream_reference AS downstream FROM %s
   ", TBL_CATCHMENTS))
+# fetch_river_diagrams(): one row for each gauge on each diagram that job 46 laid out. nl_net_stored() in newlook_net.R turns them into layouts.
+fetch_river_diagrams <- function() db_query(sprintf("
+    SELECT diagram_id, diagram_name, flows_to, gauges_traced, width, height, branch, branch_y, branch_x0, joins_branch, join_x, station_reference, stop_x, river_label, stands_for
+    FROM %s ORDER BY diagram_id, branch, stop_x
+  ", TBL_RIVER_DIAGRAMS))
 fetch_network_levels <- function(codes, last_step) {
   codes <- vapply(codes, catch_code, "", USE.NAMES = FALSE); if (length(codes) == 0L) stop("no gauges asked for"); last <- suppressWarnings(as.numeric(last_step)[1L]); if (is.na(last) || !is.finite(last)) stop("last_step must be a number"); first <- floor(last) - NET_STEPS_BACK
   db_query(sprintf("
@@ -2485,6 +2490,7 @@ fetch_radar_clusters               <- with_cache(fetch_radar_clusters,          
 fetch_radar_spots                  <- with_cache(fetch_radar_spots,                  "radar_spots", ttl = min(CACHE_TTL_SECONDS, 600), group = "radar")
 fetch_catchments                   <- with_cache(fetch_catchments,                   "catchments", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_network_gauges               <- with_cache(fetch_network_gauges,               "network_gauges", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
+fetch_river_diagrams               <- with_cache(fetch_river_diagrams,               "river_diagrams", ttl = max(CACHE_TTL_SECONDS, 0) * 6)
 fetch_network_levels               <- with_cache(fetch_network_levels,               "network_levels", ttl = min(CACHE_TTL_SECONDS, 120))
 fetch_catchment_rain               <- with_cache(fetch_catchment_rain,               "catchment_rain", ttl = min(CACHE_TTL_SECONDS, 300))
 fetch_catchment_gauge_rain         <- with_cache(fetch_catchment_gauge_rain,         "catchment_gauge_rain", ttl = min(CACHE_TTL_SECONDS, 300))

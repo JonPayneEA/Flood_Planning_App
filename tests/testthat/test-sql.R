@@ -293,6 +293,7 @@ test_that("issued and forecast reads whole days, counts in the warehouse and tak
 })
 
 test_that("the river network reads take only gauge references and a number", {
+  d <- load_data_layer(); d$fetch_river_diagrams(); expect_length(d$captured, 1L); expect_match(d$captured, "river_diagrams ORDER BY diagram_id, branch, stop_x", fixed = TRUE)
   d <- load_data_layer(); d$fetch_network_gauges(); d$fetch_network_levels(c("765512", "760101"), 1992000); q <- d$captured; expect_length(q, 2L); expect_false(grepl("geometry", q[1L])); expect_match(q[1L], "downstream_reference AS downstream", fixed = TRUE)
   expect_match(q[2L], "IN ('765512', '760101')", fixed = TRUE); expect_match(q[2L], sprintf("timestamp_seconds(%.0f) AND r.date_time <= timestamp_seconds(1792800000)", (1992000 - 228) * 900), fixed = TRUE); expect_match(q[2L], "LEFT JOIN q", fixed = TRUE)
   for (bad in list("1' OR '1'='1", NA, "")) expect_error(d$fetch_network_levels(c("765512", bad), 1), "not a gauge reference"); expect_error(d$fetch_network_levels("765512", "1; DROP"), "must be a number"); expect_error(d$fetch_network_levels(character(), 1), "no gauges")

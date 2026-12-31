@@ -1,8 +1,10 @@
 # =============================================================================
 # newlook_net.R -- River network, on Rivers and rain in the new look: the gauges of one river system drawn as a line diagram, with the water moving down it.
 #
-# Only the Eden for now. The diagram is placed by hand (NL_NETS). Which gauge leads to which comes from notebook job 46, and the page refuses to draw when the two disagree.
+# The Eden is placed by hand (NL_NETS). The other rivers are laid out by notebook job 46 (nl_net_stored). Which gauge leads to which comes from that job too, and the page refuses to draw
+# a diagram that disagrees with it.
 #
+#   nl_net_stored()      the layouts job 46 stored, in the same shape as NL_NETS
 #   nl_net_next()        the next stop below each stop, read from the layout itself
 #   nl_net_check()       the stops whose stored links do not lead where the diagram says
 #   nl_net_thresholds()  the threshold used for each measure: the same rule as River gauges
@@ -28,6 +30,25 @@ NL_NETS <- list(eden = list(w = 1240, h = 610, branches = list(
   list(id = "caldew",   y = 80,  x0 = 580, stops = c("765005" = 628, "765052" = 758, "765013" = 906, "765045" = 1034), to = "eden", at = 1102),
   list(id = "roe",      y = 184, x0 = 720, stops = c("765850" = 772), to = "caldew", at = 850))))
 
+# `d` is fetch_river_diagrams(). NL_NETS plus one layout for each diagram in it, by id. A stored layout also has its name, the river it flows to, how many gauges its system has, the river
+# names to write under its gauges, and `same`: the gauges on the same stretch as one that is drawn, each with the one that stands for it. A diagram with a missing figure is left out.
+nl_net_stored <- function(d, nets = NL_NETS) {
+  nets$eden <- c(nets$eden, list(name = "River Eden", flows = "The sea")); if (is.null(d) || nrow(d) == 0L) return(nets); d <- as.data.frame(d); txt <- function(v) { v <- as.character(v)[1L]; if (is.na(v)) "" else trimws(v) }; num <- c("width", "height", "branch", "branch_y", "branch_x0", "stop_x")
+  for (k in c(num, "joins_branch", "join_x", "gauges_traced")) d[[k]] <- suppressWarnings(as.numeric(d[[k]]))
+  for (p in split(d, d$diagram_id)) {
+    if (!all(is.finite(as.matrix(p[num]))) || anyDuplicated(p$station_reference) || !(0 %in% p$branch) || any(!is.na(p$joins_branch) & !(p$joins_branch %in% p$branch))) next
+    lists <- strsplit(ifelse(is.na(p$stands_for), "", as.character(p$stands_for)), ",", fixed = TRUE); foot <- txt(p$diagram_id); name <- txt(p$diagram_name)
+    nets[[foot]] <- list(w = p$width[1L], h = p$height[1L], stored = TRUE, traced = p$gauges_traced[1L], flows = txt(p$flows_to), same = stats::setNames(rep(as.character(p$station_reference), lengths(lists)), unlist(lists)),
+      name = if (foot == utils::tail(names(nets$eden$branches[[1L]]$stops), 1L)) paste0(name, " (automatic layout)") else name,
+      branches = lapply(split(p, p$branch), function(b) { b <- b[order(b$stop_x), ]; at <- !is.na(b$river_label); c(list(id = paste0("b", b$branch[1L]), y = b$branch_y[1L], x0 = b$branch_x0[1L], stops = stats::setNames(b$stop_x, b$station_reference),
+        labels = stats::setNames(as.character(b$river_label)[at], b$station_reference[at])), if (!is.na(b$joins_branch[1L])) list(to = paste0("b", b$joins_branch[1L]), at = b$join_x[1L])) }))
+    names(nets[[foot]]$branches) <- NULL
+  }
+  c(nets["eden"], nets[-1L][order(vapply(nets[-1L], `[[`, "", "name"))])
+}
+# The name of a gauge as a stored layout left room for it: short_name() in the notebooks' utils/river_diagram.py.
+nl_net_short <- function(name, most = 24L) vapply(name, function(n) { n <- trimws(strsplit(n, ",| \\(")[[1L]][1L]); if (is.na(n)) return(""); while (nchar(n) > most && grepl(" ", n, fixed = TRUE)) n <- sub(" [^ ]*$", "", n); n }, "", USE.NAMES = FALSE)
+
 nl_net_codes <- function(net) unlist(lapply(net$branches, function(b) names(b$stops)))
 # The stop below each stop: the next on its branch, or the first on the branch it joins after the join. NA for the last.
 nl_net_next <- function(net) {
@@ -40,7 +61,7 @@ nl_net_check <- function(net, d) {
   want <- nl_net_next(net); down <- stats::setNames(as.character(d$downstream), d$code); name <- function(k) { v <- as.character(d$name)[match(k, d$code)]; ifelse(is.na(v), k, v) }
   unname(unlist(lapply(names(want), function(k) {
     if (!(k %in% d$code)) return(sprintf("Gauge %s is not in the stored network", k)); at <- k; seen <- character()
-    repeat { seen <- c(seen, at); at <- unname(down[at]); if (is.na(at) || at %in% names(want)) break; if (at %in% seen) { at <- NA_character_; break } }
+    repeat { seen <- c(seen, at); at <- unname(down[at]); if (at %in% names(net$same)) at <- unname(net$same[at]); if (is.na(at) || at %in% names(want)) break; if (at %in% seen) { at <- NA_character_; break } }
     if (identical(at, unname(want[k])) || (is.na(at) && is.na(want[k]))) NULL else sprintf("%s leads to %s, not %s", name(k), if (is.na(at)) "no gauge on the diagram" else name(at), if (is.na(want[k])) "the end of the river" else name(unname(want[k])))
   })))
 }
@@ -66,14 +87,14 @@ nl_net_feed <- function(net, d, levels, first, thr, rain, board = character(), n
   for (k in which(!is.na(i))) { p <- strsplit(strsplit(txt(levels$steps[i[k]]), ",", fixed = TRUE)[[1L]], ":", fixed = TRUE); p <- p[lengths(p) == 2L]; if (length(p) == 0L) next; at <- suppressWarnings(as.integer(vapply(p, `[`, "", 1L))) + 1L; v <- suppressWarnings(as.numeric(vapply(p, `[`, "", 2L))); ok <- !is.na(at) & at >= 1L & at <= size; all[k, at[ok]] <- v[ok] }
   has <- colSums(!is.na(all)); live <- sum(rowSums(!is.na(all)) > 0L); end <- if (live == 0L) NA_integer_ else max(which(has >= live / 2), -1L); if (!is.na(end) && end < 1L) end <- max(which(has > 0L))
   v <- if (is.na(end)) matrix(NA_real_, length(codes), n) else { j <- end - (n - 1L):0; m <- matrix(NA_real_, length(codes), n); m[, j >= 1L] <- all[, j[j >= 1L]]; m }
-  name <- strip(trimws(txt(g$name))); short <- NL_NET_SHORT[codes]; name <- ifelse(!is.na(short) & startsWith(name, ifelse(is.na(short), "", short)), short, name); name <- ifelse(nzchar(name), name, codes)
+  name <- strip(trimws(txt(g$name))); short <- NL_NET_SHORT[codes]; name <- ifelse(!is.na(short) & startsWith(name, ifelse(is.na(short), "", short)), short, name); name <- ifelse(nzchar(name), name, codes); full <- name; if (isTRUE(net$stored)) name <- nl_net_short(name)
   hours <- 75L; re <- if (is.null(rain) || nrow(rain) == 0L) NA_real_ else suppressWarnings(max(as.numeric(rain$t)[!is.na(rain$mm)])); if (!is.finite(re)) re <- NA_real_
   mm <- matrix(NA_real_, length(codes), hours); if (!is.na(re)) { a <- match(rain$code, codes); b <- hours - round((re - as.numeric(rain$t)) / 3600); ok <- !is.na(a) & b >= 1L & b <= hours; mm[cbind(a[ok], b[ok])] <- round(as.numeric(rain$mm)[ok], 2) }
   limit <- nl_net_thresholds(thr, uri); below <- nl_net_next(net)[codes]
-  list(read = TRUE, now = now, end = if (is.na(end)) NA else (first + end - 1L) * 900, back = NL_NET_BACK, lead = NL_NET_LEAD, levels = !is.null(levels), limits = !is.null(thr), rain = if (is.na(re)) NA else re, w = net$w, h = net$h,
-       river = strip(txt(g$river[match(utils::tail(names(net$branches[[1L]]$stops), 1L), codes)])),
-       branches = lapply(net$branches, function(b) list(y = b$y, x0 = b$x0, id = b$id, to = b$to %||% NA, at = b$at %||% NA, stops = as.list(names(b$stops)))),
-       stops = lapply(seq_along(codes), function(k) list(k = codes[k], n = unname(name[k]), r = strip(txt(g$river[k])), x = unname(unlist(lapply(net$branches, `[[`, "stops"))[k]), km = as.numeric(g$km2[k]), q = txt(g$quality[k]), why = txt(g$reason[k]), nx = unname(below[k]),
+  list(read = TRUE, now = now, end = if (is.na(end)) NA else (first + end - 1L) * 900, back = NL_NET_BACK, lead = NL_NET_LEAD, levels = !is.null(levels), limits = !is.null(thr), rain = if (is.na(re)) NA else re, w = net$w, h = net$h, flows = strip(net$flows %||% "The sea"), traced = net$traced %||% NA,
+       river = if (isTRUE(net$stored)) sub(",.*| \\(.*", "", strip(net$name)) else strip(txt(g$river[match(utils::tail(names(net$branches[[1L]]$stops), 1L), codes)])),
+       branches = lapply(net$branches, function(b) list(y = b$y, x0 = b$x0, id = b$id, to = b$to %||% NA, at = b$at %||% NA, stops = as.list(names(b$stops)), labels = if (is.null(b$labels)) NA else lapply(names(b$labels), function(k) list(k = k, t = strip(b$labels[[k]]))))),
+       stops = lapply(seq_along(codes), function(k) list(k = codes[k], n = unname(name[k]), f = unname(full[k]), r = strip(txt(g$river[k])), x = unname(unlist(lapply(net$branches, `[[`, "stops"))[k]), km = as.numeric(g$km2[k]), q = txt(g$quality[k]), why = txt(g$reason[k]), nx = unname(below[k]),
          u = uri[k], page = uri[k] %in% board, lim = limit[k], v = round(v[k, ], 3), mm = mm[k, ])))
 }
 
@@ -84,12 +105,14 @@ nl_net_section <- function() {
   tags$section(id = "nl_r_net", class = "nl-n idle", hidden = NA,
     tags$div(class = "nh",
       tags$div(class = "nt", tags$div(tags$h1(id = "nl_nn_h1", "Reading the river network"), tags$p(id = "nl_nn_sub"), tags$ul(id = "nl_nn_bad", hidden = NA)),
+        tags$div(class = "pk", id = "nl_nn_pk", hidden = NA, tags$label(`for` = "nl_nn_pick", "River"), tags$select(id = "nl_nn_pick")),
         tags$div(class = "onn sw", role = "group", `aria-label` = "Figures on the diagram", tags$button(type = "button", `data-nnf` = "lev", `aria-pressed` = "true", "Level"), tags$button(type = "button", `data-nnf` = "rain", `aria-pressed` = "false", "Rain in 24 hours"))),
       tags$div(class = "onn", tags$div(class = "nm", tabindex = "0", role = "region", `aria-label` = "Diagram of the river and its gauges. The table below holds the same facts.", tags$div(id = "nl_nn_map")),
         tags$div(class = "nb", tags$button(type = "button", id = "nl_nn_play", "Play the last 48 hours"),
           tags$div(class = "tlx", HTML("<svg id=\"nl_nn_bars\" viewBox=\"0 0 193 40\" preserveAspectRatio=\"none\" aria-hidden=\"true\"></svg>"), HTML(sprintf("<input type=\"range\" id=\"nl_nn_t\" min=\"0\" max=\"%d\" step=\"1\" value=\"%d\" aria-label=\"Time shown on the diagram, UTC\">", NL_NET_BACK, NL_NET_BACK)), tags$div(id = "nl_nn_ax")),
           tags$b(id = "nl_nn_clock")),
         tags$div(class = "nk", key("ok", "Below its threshold"), key("near", "Within 0.3 m of it"), key("sev", "At or above it"), key("none", "No threshold to compare with"), key("gone", "No reading in 3 hours"), tags$span("A thicker line drains more land")),
+        tags$p(class = "mk", id = "nl_nn_of", hidden = NA),
         tags$p(class = "mk", "The bars count the gauges within 0.3 m of their threshold or above it. Arrows show a level that has changed by more than 0.01 m an hour over 3 hours."))),
     tags$div(class = "onn", tags$div(class = "nl-r-pad two",
         tags$div(tags$h2(id = "nl_nn_wh"), tags$p(class = "nl-lede", id = "nl_nn_wp"), tags$div(id = "nl_nn_wb"), tags$div(class = "nl-scroll", tags$table(id = "nl_nn_wt")), tags$p(class = "nl-note", id = "nl_nn_wn"), tags$div(id = "nl_nn_go")),
@@ -103,6 +126,7 @@ nl_net_css <- function() r"---(
 .nl-n .nh { background: radial-gradient(ellipse at 60% 45%, #0E2F55 0, #071C36 55%, #04101F 95%); color: #FFFFFF; padding: 34px var(--nl-side) 26px; } .nl-n.idle .nh { min-height: 320px; } .nl-n .nt { display: flex; justify-content: space-between; gap: 32px; align-items: start; flex-wrap: wrap; } .nl-n .nt > div:first-child { flex: 1 1 420px; max-width: 46em; }
 .nl.nl-r .nl-n .nh h1 { font-size: 42px; line-height: 1.06; color: #FFFFFF; margin: 0; } .nl.nl-r .nl-n .nh #nl_nn_sub { font-size: 18px; line-height: 1.45; color: #D5E2F0; margin: 12px 0 0; min-height: 52px; } #nl_nn_bad { color: #D5E2F0; margin: 12px 0 0; padding-left: 20px; }
 .nl-n .sw { display: flex; border: 2px solid #FFFFFF; } .nl-n .sw button { border: 0; background: none; color: #FFFFFF; padding: 8px 16px; min-height: 44px; } .nl-n .sw button[aria-pressed="true"] { background: #FFFFFF; color: #0B2545; font-weight: 700; }
+.nl-n .pk label { display: block; font-size: 14px; color: #D5E2F0; margin-bottom: 4px; } .nl-n .pk select { background: #FFFFFF; color: #0B2545; border: 2px solid #FFFFFF; min-height: 44px; padding: 6px 12px; font: inherit; font-weight: 600; max-width: 100%; } .nl-n .pk select:focus-visible { outline: 3px solid #FFDD00; }
 .nl-n .nm { overflow-x: auto; margin-top: 10px; } .nl-n .nm:focus-visible { outline: 3px solid #FFDD00; } #nl_nn_map svg { display: block; width: 100%; min-width: 1040px; height: auto; } #nl_nn_map path { fill: none; stroke: #2F6391; stroke-linejoin: round; } #nl_nn_map path.up { stroke: #5DB9EA; }
 .nl.nl-r #nl_nn_map text { fill: #FFFFFF; text-anchor: middle; font-size: 15px; paint-order: stroke; stroke: #08203D; stroke-width: 4px; stroke-linejoin: round; } .nl.nl-r #nl_nn_map text.nm1 { font-weight: 700; } .nl.nl-r #nl_nn_map text.rv { fill: #A9C6E2; text-anchor: start; font-size: 14px; }
 #nl_nn_map .st { cursor: pointer; } #nl_nn_map .st:focus { outline: none; } #nl_nn_map .st:focus-visible .hit { stroke: #FFDD00; stroke-width: 3; } #nl_nn_map .hit { fill: transparent; } #nl_nn_map .dot { stroke: #04101F; stroke-width: 2; } #nl_nn_map .ring { fill: none; stroke: none; } #nl_nn_map .st[aria-pressed="true"] .ring { stroke: #FFDD00; stroke-width: 3; }
@@ -142,11 +166,11 @@ nl_net_js <- function() r"---(
       const ev = [...b.stops.map(k => ({x: S[k].x, a: S[k].km || 0, set: 1})), ...D.branches.filter(q => q.to === b.id).map(q => ({x: q.at, a: last(q).km || 0}))].sort((p, q) => p.x - q.x); let x = b.x0, a = (S[b.stops[0]].km || 0) * .6;
       const seg = (d, x0) => { lines += `<path data-to="${next(b, x0) || ''}" d="${d}" stroke-width="${wide(a).toFixed(1)}"/>`; };
       for (const v of ev) { seg(`M${x} ${b.y}H${v.x}`, x); x = v.x; a = v.set ? v.a : a + v.a; }
-      if (b.to) { const y = B[b.to].y, s = y > b.y ? 1 : -1; seg(`M${x} ${b.y}H${b.at - 22}L${b.at} ${b.y + 22 * s}V${y}`, x); } else { seg(`M${x} ${b.y}H${D.w - 14}`, x); names += `<text class="rv" x="${D.w - 14}" y="${b.y + 32}" style="text-anchor:end">To the sea</text>`; }
-      names += `<text class="rv" x="${b.x0}" y="${b.y + 28}">${esc(S[b.stops[0]].r || last(b).r)}</text>`;
+      if (b.to) { const y = B[b.to].y, s = y > b.y ? 1 : -1; seg(`M${x} ${b.y}H${b.at - 22}L${b.at} ${b.y + 22 * s}V${y}`, x); } else { seg(`M${x} ${b.y}H${D.w - 14}`, x); if (D.flows) names += `<text class="rv" x="${D.w - 14}" y="${b.y + 32}" style="text-anchor:end">To ${esc(D.flows.replace(/^The /, 'the '))}</text>`; }
+      if (Array.isArray(b.labels)) for (const l of b.labels) names += `<text class="rv" x="${l.k === b.stops[0] ? b.x0 : S[l.k].x - 26}" y="${b.y + 28}">${esc(l.t)}</text>`; else names += `<text class="rv" x="${b.x0}" y="${b.y + 28}">${esc(S[b.stops[0]].r || last(b).r)}</text>`;
     }
     const y = {}; for (const b of D.branches) for (const k of b.stops) y[k] = b.y;
-    $('map').innerHTML = `<svg viewBox="0 0 ${D.w} ${D.h}" role="group" aria-label="River network">${lines}${names}${D.stops.map(s => `<g class="st" data-nns="${esc(s.k)}" tabindex="0" role="button" aria-pressed="false"><circle class="hit" cx="${s.x}" cy="${y[s.k]}" r="22"/><circle class="ring" cx="${s.x}" cy="${y[s.k]}" r="14"/><circle class="dot" cx="${s.x}" cy="${y[s.k]}" r="8.5"/><text class="nm1" x="${s.x}" y="${y[s.k] - 37}">${esc(s.n)}</text><text class="fg" x="${s.x}" y="${y[s.k] - 19}"></text></g>`).join('')}</svg>`;
+    $('map').innerHTML = `<svg viewBox="0 0 ${D.w} ${D.h}" style="min-width:${Math.round(D.w * .84)}px;max-width:${Math.round(D.w * 1.25)}px" role="group" aria-label="River network">${lines}${names}${D.stops.map(s => `<g class="st" data-nns="${esc(s.k)}" tabindex="0" role="button" aria-pressed="false"><circle class="hit" cx="${s.x}" cy="${y[s.k]}" r="22"/><circle class="ring" cx="${s.x}" cy="${y[s.k]}" r="14"/><circle class="dot" cx="${s.x}" cy="${y[s.k]}" r="8.5"/><text class="nm1" x="${s.x}" y="${y[s.k] - 37}">${esc(s.n)}</text><text class="fg" x="${s.x}" y="${y[s.k] - 19}"></text></g>`).join('')}</svg>`;
     let bars = ''; for (let t = 0; t <= NB; t++) { const n = D.stops.filter(s => ['near', 'sev'].includes(state(s, t).c)).length, h = n / D.stops.length * 36; bars += n ? `<rect x="${t}" y="${39 - h}" width="1.03" height="${h}"/>` : ''; }
     $('bars').innerHTML = `<rect class="b" x="0" y="39" width="${NB + 1}" height="1"/>${bars}<path id="nl_nn_now"/>`;
     let ax = ''; for (let t = 0; t <= NB; t++) { const e = when(t); if (e % 43200 === 0) ax += t > NB * (innerWidth > 900 ? .9 : .7) ? '' : `<span style="left:${t / (NB + 1) * 100}%">${wh(e)}</span>`; } $('ax').innerHTML = ax + '<span style="right:0">' + (fresh() ? 'Now' : 'Newest') + '</span>';
@@ -166,7 +190,7 @@ nl_net_js <- function() r"---(
   const SW = ['var(--w1)', 'var(--w2)', 'var(--w3)', 'var(--nl-soft)'];
   function feeds() {
     const s = S[sel], up = D.stops.filter(q => q.nx === sel).sort((a, b) => (b.km || 0) - (a.km || 0)), e = rainEnd(T), sum = up.reduce((a, q) => a == null || q.km == null ? null : a + q.km, 0), rest = s.km == null || sum == null ? null : s.km - sum, off = rest != null && rest < -.02 * s.km, l = state(s, T);
-    $('wh').textContent = 'What feeds ' + s.n; const own = `${esc(s.r || 'This river')}, level ${l.c === 'gone' ? 'not known' : l.m.toFixed(2) + ' m'}${s.lim == null || l.c === 'gone' ? '' : ', ' + against(l).toLowerCase() + (l.h && Math.abs(l.h) >= .005 ? ' its threshold' : '')}. `;
+    $('wh').textContent = 'What feeds ' + s.f; const own = `${esc(s.r || 'This river')}, level ${l.c === 'gone' ? 'not known' : l.m.toFixed(2) + ' m'}${s.lim == null || l.c === 'gone' ? '' : ', ' + against(l).toLowerCase() + (l.h && Math.abs(l.h) >= .005 ? ' its threshold' : '')}. `;
     $('wp').innerHTML = own + (!up.length ? `It drains ${km(s.km)}, with no gauge above it on this diagram.` : `It drains ${km(s.km)}. ${rest == null ? 'How much of that has a gauge is not known.' : off ? 'The gauges above it are stored as draining more than that, so the shares cannot be given.' : `The ${pl(up.length, 'gauge', num(up.length).toLowerCase() + ' gauges')} directly above ${pl(up.length, 'covers', 'cover')} ${km(sum)}. The other ${km(Math.max(0, rest))}, ${Math.round(Math.max(0, rest) / s.km * 100)}%, joins below ${pl(up.length, 'it', 'them')} and is not measured until here.`}`);
     const ok = up.length && rest != null && !off; $('wb').innerHTML = !ok ? '' : up.map((q, i) => `<div style="flex:${q.km} 1 0;background:${SW[i % 4]}" title="${esc(q.n)}, ${km(q.km)}"></div>`).join('') + (rest > 0 ? `<div style="flex:${rest} 1 0;background:var(--w4)" title="No gauge, ${km(rest)}"></div>` : '');
     $('wt').innerHTML = `<thead><tr><th scope="col">${up.length ? 'Source' : 'Gauge'}</th><th scope="col" class="n">Land drained</th><th scope="col" class="n">Rain, 24 hours</th><th scope="col">Level</th></tr></thead><tbody>` + (up.length ? up : [s]).map((q, i) => `<tr><th scope="row">${ok ? `<i style="background:${SW[i % 4]}"></i>` : ''}${up.length ? `<button type="button" class="lk" data-nns="${esc(q.k)}">${esc(q.n)}</button>` : esc(q.n)}${q.r && q.r !== s.r ? ', ' + esc(q.r) : ''}</th><td class="n">${km(q.km)}</td><td class="n">${mm(rain(q, T))}</td><td>${against(state(q, T))}</td></tr>`).join('') + (ok && rest > 0 ? `<tr><th scope="row"><i style="background:var(--w4)"></i>No gauge</th><td class="n">${km(rest)}</td><td class="n">Not worked out</td><td>No gauge</td></tr>` : '') + '</tbody>';
@@ -182,7 +206,7 @@ nl_net_js <- function() r"---(
   }
   function table() {
     const e = rainEnd(T); $('tt').textContent = `At ${hm(when(T))} UTC on ${dn(when(T))}.` + (e == null ? ' The rain is not known.' : ` Rain in the 24 hours to ${hm(e)}.`);
-    $('tb').innerHTML = '<thead><tr><th scope="col">Gauge</th><th scope="col">River</th><th scope="col">Leads to</th><th scope="col" class="n">Level</th><th scope="col">Against its threshold</th><th scope="col">Over 3 hours</th><th scope="col" class="n">Rain</th><th scope="col" class="n">Land drained</th></tr></thead><tbody>' + D.stops.map(s => { const l = state(s, T); return `<tr><th scope="row"><button type="button" class="lk" data-nns="${esc(s.k)}">${esc(s.n)}</button></th><td>${esc(s.r)}</td><td>${s.nx ? esc(S[s.nx].n) : 'The sea'}</td><td class="n">${l.c === 'gone' ? 'Not known' : l.m.toFixed(2) + ' m'}</td><td${l.c === 'sev' ? ' class="t-sev"' : ''}>${l.c === 'none' ? unlinked() : against(l)}</td><td>${trend(l)}</td><td class="n">${mm(rain(s, T))}</td><td class="n">${km(s.km)}${s.q === 'doubtful' ? ', doubtful' : ''}</td></tr>`; }).join('') + '</tbody>';
+    $('tb').innerHTML = '<thead><tr><th scope="col">Gauge</th><th scope="col">River</th><th scope="col">Leads to</th><th scope="col" class="n">Level</th><th scope="col">Against its threshold</th><th scope="col">Over 3 hours</th><th scope="col" class="n">Rain</th><th scope="col" class="n">Land drained</th></tr></thead><tbody>' + D.stops.map(s => { const l = state(s, T); return `<tr><th scope="row"><button type="button" class="lk" data-nns="${esc(s.k)}">${esc(s.f)}</button></th><td>${esc(s.r)}</td><td>${s.nx ? esc(S[s.nx].n) : esc(D.flows || 'No gauge below')}</td><td class="n">${l.c === 'gone' ? 'Not known' : l.m.toFixed(2) + ' m'}</td><td${l.c === 'sev' ? ' class="t-sev"' : ''}>${l.c === 'none' ? unlinked() : against(l)}</td><td>${trend(l)}</td><td class="n">${mm(rain(s, T))}</td><td class="n">${km(s.km)}${s.q === 'doubtful' ? ', doubtful' : ''}</td></tr>`; }).join('') + '</tbody>';
   }
   function set() {
     if (!D || D.end == null) return; const m = $('map'); m.classList.toggle('rain', fig === 'rain');
@@ -192,7 +216,13 @@ nl_net_js <- function() r"---(
   }
   function stop() { clearInterval(playing); playing = 0; $('play').textContent = 'Play the last 48 hours'; set(); }
   function play() { if (playing) return stop(); if (T >= NB) T = 0; $('play').textContent = 'Pause'; playing = setInterval(() => { T = Math.min(NB, T + 2); if (T >= NB) stop(); else set(); }, 160); set(); }
+  // the rivers to choose from. Hidden while there is only one
+  function rivers(d) {
+    const p = $('pick'), n = d.nets || []; $('pk').hidden = n.length < 2; p.innerHTML = n.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join(''); p.value = d.net;
+    const of = d.stops && d.stops.length && d.traced > d.stops.length; $('of').hidden = !of; $('of').textContent = of ? `${d.stops.length} of the ${d.traced} gauges traced on this river are drawn. Of gauges close together one is drawn, and then those that drain the most land.` : '';
+  }
   function over(d) {
+    rivers(d);
     const box = document.querySelector('#nl_r_net'), idle = (a, b, bad) => { D = null; box.classList.add('idle'); $('h1').textContent = a; $('sub').textContent = b; $('bad').hidden = !bad; $('bad').innerHTML = (bad || []).map(x => `<li>${esc(x)}</li>`).join(''); }; const keep = D && T < NB ? when(T) : null; if (playing) stop();
     if (!d.read) return idle('The river network could not be read', 'This page needs the table that notebook 46 builds. If it has been run, the warehouse may be out of reach.'); if (d.bad) return idle('The stored network does not match this diagram', 'Notebook 46 now links some gauges differently, so nothing is drawn. The diagram or the links need checking.', d.bad); if (!d.stops.length) return idle('No river network yet', 'Notebook 46 has not stored any gauges.');
     if (d.end == null) return idle(d.levels ? 'No gauge on this river has sent a level in the last two days' : 'The river levels could not be read', 'So the state of the river is not known.');
@@ -202,7 +232,7 @@ nl_net_js <- function() r"---(
   function choose(k, from) { if (!S[k]) return; sel = k; if (playing) stop(); else set(); if (from && !$('map').contains(from)) { const w = $('wh'); if (from.closest('#nl_nn_wt')) { w.tabIndex = -1; w.focus({preventScroll: true}); } else w.scrollIntoView({block: 'center'}); } }
   document.addEventListener('nl:view', e => { shown = e.detail === 'net'; if (!shown && playing) stop(); });
   document.addEventListener('DOMContentLoaded', () => {
-    if (!$('t')) return; $('t').oninput = e => { if (playing) stop(); T = +e.target.value; set(); }; $('play').onclick = play;
+    if (!$('t')) return; $('pick').onchange = e => { if (playing) stop(); D = null; document.querySelector('#nl_r_net').classList.add('idle'); $('h1').textContent = 'Reading the ' + e.target.selectedOptions[0].textContent; $('sub').textContent = ''; $('bad').hidden = $('of').hidden = true; if (window.Shiny) Shiny.setInputValue('nl_nn_pick', e.target.value); }; $('t').oninput = e => { if (playing) stop(); T = +e.target.value; set(); }; $('play').onclick = play;
     document.addEventListener('click', e => { if (!e.target.closest) return; const k = e.target.closest('[data-nns]'), f = e.target.closest('[data-nnf]'); if (k) choose(k.getAttribute('data-nns'), k); if (f) { fig = f.getAttribute('data-nnf'); document.querySelectorAll('[data-nnf]').forEach(q => q.setAttribute('aria-pressed', q === f)); set(); } if (e.target.closest('#nl_nn_open') && window.Shiny) Shiny.setInputValue('nl_nn', 'open|' + S[sel].u, {priority: 'event'}); });
     $('map').addEventListener('keydown', e => { const g = e.target.closest('.st'); if (g && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); choose(g.getAttribute('data-nns'), g); } });
     if (window.jQuery) jQuery(document).on('shiny:value', e => { if (e.name !== 'nl_nn_feed') return; e.preventDefault(); if (e.value) over(JSON.parse(e.value)); });
@@ -213,11 +243,14 @@ nl_net_js <- function() r"---(
 # ---- The server --------------------------------------------------------------------------------------------------------------------------
 
 # `nl` is what nl_rain_server() was given, and `show` opens one gauge on River gauges. Nothing is read until the page is open.
-nl_net_server <- function(input, output, session, nl, here, json, show, net = NL_NETS$eden) {
-  open  <- function() { here(); req(identical(input$nl_rr_view, "net"), cancelOutput = TRUE) }; codes <- nl_net_codes(net)
+nl_net_server <- function(input, output, session, nl, here, json, show) {
+  open  <- function() { here(); req(identical(input$nl_rr_view, "net"), cancelOutput = TRUE) }
+  nets <- reactive({ nl$app$data_version(); nl_net_stored(nl$tbl(fetch_river_diagrams())) })
   board <- reactive({ b <- nl$board(); if (is.null(b)) character() else unique(as.character(as.data.frame(b)$measure_uri)) })
   output$nl_nn_feed <- renderText({
     open(); invalidateLater(120000, session); nl$app$data_version(); last <- floor(as.numeric(nl_utc()) / 900)
+    all <- nets(); pick <- as.character(input$nl_nn_pick %||% "eden")[1L]; if (!(pick %in% names(all))) pick <- "eden"; net <- all[[pick]]; codes <- nl_net_codes(net)
+    json <- local({ j <- json; function(x) j(c(x, list(net = pick, nets = lapply(names(all), function(k) list(id = k, name = nl$strip(all[[k]]$name)))))) })
     d <- nl$tbl(fetch_network_gauges()); if (is.null(d) || nrow(d) == 0L) return(json(nl_net_feed(net, d, NULL, 0, NULL, NULL)))
     lev <- nl$tbl(fetch_network_levels(codes, last)); uri <- if (is.null(lev)) character() else stats::na.omit(as.character(lev$measure_uri)[nl_net_measures(lev, codes)]); thr <- if (length(uri) == 0L) NULL else nl$tbl(fetch_fw_thresholds(uri))
     json(nl_net_feed(net, d, lev, last - NET_STEPS_BACK, thr, nl$tbl(fetch_catchment_rain()), board(), strip = nl$strip))

@@ -1722,6 +1722,35 @@ DEMO_NET <- fread("code|name|river|km2|quality|downstream|same|peak|rise|limit
 764070|Carter Bridge|River Pettle|161.6|unchecked|765512||2|0.9|1.5
 762510|Perch Bridge|Perch Beck|11.5|unchecked|762540||-6|0.5|1.5
 763308|Heatherholme|River Irth|336.7|checked|762540|DC09|3|1.3|", sep = "|", colClasses = c(code = "character", downstream = "character", same = "character"), na.strings = "")
+# What job 46 would lay out for that river, made by its own code: the largest gauges, and one big tributary on its own.
+DEMO_DIAGRAMS <- fread("diagram_id|diagram_name|flows_to|gauges_traced|width|height|branch|branch_y|branch_x0|joins_branch|join_x|station_reference|stop_x|river_label|stands_for
+765512|River Garrow||24|923|658|0|512|34|||760101|82|River Garrow|
+765512|River Garrow||24|923|658|0|512|34|||760112|202||
+765512|River Garrow||24|923|658|0|512|34|||760115|322||
+765512|River Garrow||24|923|658|0|512|34|||760502|442||
+765512|River Garrow||24|923|658|0|512|34|||762505|576||
+765512|River Garrow||24|923|658|0|512|34|||762540|696||
+765512|River Garrow||24|923|658|0|512|34|||765512|864||
+765512|River Garrow||24|923|658|1|72|428|0|798|765005|476|Gill Sike|
+765512|River Garrow||24|923|658|1|72|428|0|798|765052|596|River Corrie|
+765512|River Garrow||24|923|658|1|72|428|0|798|765045|724||
+765512|River Garrow||24|923|658|2|248|508|0|758|764050|556|River Pettle|
+765512|River Garrow||24|923|658|2|248|508|0|758|764070|684||
+765512|River Garrow||24|923|658|3|600|543|0|660|763308|591|River Irth|
+765512|River Garrow||24|923|658|4|336|143|0|513|761605|191|River Elder|
+765512|River Garrow||24|923|658|4|336|143|0|513|761659|320||
+765512|River Garrow||24|923|658|4|336|143|0|513|762007|440||
+765512|River Garrow||24|923|658|5|160|576|1|688|765850|624|Roan Beck|
+765512|River Garrow||24|923|658|6|424|150|4|404|761260|198|River Lowan|
+765512|River Garrow||24|923|658|6|424|150|4|404|761104|326||
+765512|River Garrow||24|923|658|7|248|146|4|258|761706|194|Tarn Beck|
+762007|River Elder|River Garrow|6|399|306|0|160|39|||761605|87|River Elder|
+762007|River Elder|River Garrow|6|399|306|0|160|39|||761659|216||
+762007|River Elder|River Garrow|6|399|306|0|160|39|||762007|336||
+762007|River Elder|River Garrow|6|399|306|1|248|46|0|300|761260|94|River Lowan|
+762007|River Elder|River Garrow|6|399|306|1|248|46|0|300|761104|222||
+762007|River Elder|River Garrow|6|399|306|2|72|41|0|154|761706|89|Tarn Beck|", sep = "|", colClasses = c(diagram_id = "character", station_reference = "character", stands_for = "character"), na.strings = "")
+fetch_river_diagrams <- function() copy(DEMO_DIAGRAMS)
 demo_net_level <- function(i, h) { g <- DEMO_NET[i]; x <- -h - g$peak; round(0.35 + 0.1 * demo_wobble(i, 2) + demo_catch_size() * g$rise * exp(-(x / ifelse(x < 0, 7, 14))^2), 3) }      # `h` hours before now. It rises faster than it falls
 demo_net_thresholds <- function(uris) { g <- DEMO_NET[sprintf("demo:net:%s", code) %in% uris & !is.na(limit)]; g[, .(measure_uri = sprintf("demo:net:%s", code), type = "RES", purpose = "FW", season = "All", label_prefix = "RES FW", target_area = paste0("DEMO-NET-", code), value = round(0.4 + rise * limit, 2), unit_name = "m", unit_match = "exact")] }
 fetch_network_gauges <- function() DEMO_NET[, .(code, name, river, km2, quality, reason = ifelse(quality == "doubtful", "Two rivers are within 160 m of the gauge", ""), downstream)]

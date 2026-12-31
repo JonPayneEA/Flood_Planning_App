@@ -77,3 +77,31 @@ test_that("the script escapes what it is given and the page names its parts", {
   h <- as.character(nl_net_section()); for (i in c("nl_nn_map", "nl_nn_t", "nl_nn_play", "nl_nn_tb", "nl_nn_wt", "nl_nn_ch")) expect_match(h, sprintf('id="%s"', i), fixed = TRUE); expect_match(h, "not for use in an incident", fixed = TRUE)
   expect_false(grepl("\\$\\{s\\.(n|r|k)\\}(<|\")", gsub("textContent = `[^`]*`|aria-label', `[^`]*`", "", nl_net_js())))
 })
+
+nn_stored <- function() nl_net_stored(nn_env$fetch_river_diagrams())
+test_that("the layouts job 46 stored come out in the same shape as the one placed by hand, and agree with the links", {
+  all <- nn_stored(); expect_equal(names(all)[1L], "eden"); expect_equal(unname(vapply(all, `[[`, "", "name")), c("River Eden", "River Elder", "River Garrow (automatic layout)")); g <- as.data.frame(nn_env$fetch_network_gauges())
+  for (n in all[-1L]) { expect_length(nl_net_check(n, g), 0L); id <- vapply(n$branches, `[[`, "", "id"); for (b in n$branches) { expect_true(all(diff(c(b$x0, b$stops, b$at)) > 0)); expect_true(all(diff(b$stops) >= 119)); if (!is.null(b$to)) expect_true(b$at < max(n$branches[[match(b$to, id)]]$stops)) } }
+  f <- nl_net_feed(all[["762007"]], g, nn_lev(nn_steps(0:228, 1), nl_net_codes(all[["762007"]])), 1000, NULL, NULL); expect_equal(f$flows, "River Garrow"); expect_equal(f$river, "River Elder"); expect_equal(f$branches[[1L]]$labels[[1L]]$t, "River Elder"); expect_gt(f$traced, 0)
+  expect_equal(names(nl_net_stored(NULL)), "eden"); expect_equal(names(nl_net_stored(nn_env$fetch_river_diagrams()[0L, ])), "eden")
+})
+
+test_that("a stored diagram with a missing or doubled figure is left out, and the others stay", {
+  d <- as.data.frame(nn_env$fetch_river_diagrams()); foot <- unique(d$diagram_id); x <- d; x$stop_x[x$diagram_id == foot[1L]][1L] <- NA; expect_equal(names(nl_net_stored(x)), c("eden", foot[2L]))
+  x <- rbind(d, d[1L, ]); expect_equal(names(nl_net_stored(x)), c("eden", foot[2L])); x <- d; x$joins_branch[which(!is.na(x$joins_branch))[1L]] <- 99; expect_equal(names(nl_net_stored(x)), c("eden", foot[2L]))
+})
+
+test_that("a link to a gauge on the same stretch counts as a link to the one that is drawn", {
+  net <- list(branches = list(list(id = "b0", y = 72, x0 = 10, stops = c(A = 60, B = 200)))); d <- data.frame(code = c("A", "B", "B2"), name = c("A", "B", "B2"), downstream = c("B2", NA, NA))
+  expect_length(nl_net_check(net, d), 1L); net$same <- c(B2 = "B"); expect_length(nl_net_check(net, d), 0L)
+})
+
+test_that("names are shortened as the notebook does", {
+  expect_equal(nl_net_short(c("Seaton Mill, Barepot, Workington", "Ox Mill (level)", "Leeds Knostrop Weir Flood Alleviation Scheme", "", NA)), c("Seaton Mill", "Ox Mill", "Leeds Knostrop Weir", "", ""))
+})
+
+test_that("the page offers the rivers, draws the one chosen, and falls back to the Eden", {
+  shiny::testServer(nn_env$server, { nn_start(session); go <- function() jsonlite::fromJSON(output$nl_nn_feed, simplifyVector = FALSE); f <- go(); expect_equal(f$net, "eden"); expect_length(f$nets, 3L); expect_length(f$stops, 23L); expect_equal(f$flows, "The sea"); expect_null(f$branches[[1L]]$labels)      # not an empty object: the script would try to read labels from it
+    k <- f$nets[[2L]]$id; session$setInputs(nl_nn_pick = k); f <- go(); expect_equal(f$net, k); expect_lt(length(f$stops), 10L); expect_null(f$bad); expect_equal(f$flows, "River Garrow"); session$setInputs(nl_nn_pick = "x' OR 1=1"); expect_equal(go()$net, "eden") })
+  nn_with(list(fetch_river_diagrams = function() stop("no such table")), shiny::testServer(nn_env$server, { nn_start(session); f <- jsonlite::fromJSON(output$nl_nn_feed, simplifyVector = FALSE); expect_length(f$nets, 1L); expect_length(f$stops, 23L); expect_null(f$bad) }))
+})
